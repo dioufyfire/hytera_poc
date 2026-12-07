@@ -4,7 +4,7 @@ Durées indicatives pour 1 développeur à temps plein ; elles seront affinées 
 
 ## Phase 0 — Validation technique (1 à 2 semaines)
 Objectif : lever les risques avant d'écrire le produit.
-- [ ] Capturer les événements des touches **PTT** et **urgence** sur PNC360S (`getevent`, `logcat`, récepteur de diffusions) et vérifier si l'app PoC Hytera peut être désactivée.
+- [ ] Capturer les événements des touches **PTT** et **urgence** sur PNC360S **et PNC550** (`getevent`, `logcat`, récepteur de diffusions) et vérifier si l'app PoC Hytera peut être désactivée.
 - [ ] Prototype Android : enregistrement micro → Opus (NDK) → UDP → lecture sur une 2e radio. Mesurer latence et consommation data.
 - [ ] Vérifier que l'UDP passe sur les SIM utilisées (sinon repli WSS prioritaire).
 - [ ] Préparer le serveur d'hébergement (Docker, domaine, TLS).
@@ -27,6 +27,9 @@ Objectif : lever les risques avant d'écrire le produit.
 - [ ] GPS : remontée périodique, carte temps réel, historique de trajets.
 - [ ] Alarmes SOS : touche d'urgence, alerte console sonore, acquittement, micro ouvert optionnel.
 - [ ] Historique des appels avec enregistrement et réécoute.
+- [ ] Poste dispatcher web : parole/écoute depuis le navigateur, appels privés, carte et alarmes.
+- [ ] Personnalisation logo + nom de l'organisation.
+- [ ] Interface tactile de l'app pour la PNC550.
 
 **Livrable** : périmètre fonctionnel demandé couvert pour une organisation.
 
@@ -41,7 +44,6 @@ Objectif : lever les risques avant d'écrire le produit.
 ## Phase 4 — Industrialisation et extensions
 - [ ] Mises à jour OTA de l'app Android.
 - [ ] Prise en charge d'autres modèles de radios (table de touches configurable, mode apprentissage).
-- [ ] Poste dispatcher web avec PTT navigateur (WebRTC ou WebSocket audio).
 - [ ] 2FA admins, rôles fins, rapports (temps de parole, alarmes).
 - [ ] Sauvegardes automatisées, supervision Prometheus/Grafana, tests de charge.
 - [ ] Étude d'une instance multi-organisations si le nombre de clients le justifie.

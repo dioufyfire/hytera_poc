@@ -1,6 +1,6 @@
 # Plateforme PoC TENEZIS — Architecture
 
-> Statut : **proposition v0.1** (à valider). Aucune ligne de code serveur n'est écrite tant que les questions de la section 11 ne sont pas tranchées.
+> Statut : **v0.2** — mise à jour avec les réponses de Mamadou du 07/12/2026 (section 11).
 
 ## 1. Objectif
 
@@ -14,10 +14,11 @@ Fonctions de base :
 | Données | Messagerie texte (groupe et privé), accusés de réception |
 | Localisation | Remontée GPS périodique, carte temps réel, historique de trajets |
 | Sécurité | Alarme SOS (touche d'urgence), acquittement par un superviseur |
-| Administration org. | Historique des appels (avec réécoute), activation/désactivation des radios, carte GPS |
+| Administration org. | Historique des appels (avec réécoute), activation/désactivation des radios, carte GPS, **personnalisation logo + nom** |
+| Dispatcher | Poste web de l'organisation pouvant **parler et écouter** dans les groupes et en privé |
 | Administration TENEZIS | Création/activation des organisations, attribution des radios, durée de validité (abonnement), fonctionnalités activées |
 
-Hypothèse de simplification retenue : **une instance serveur = une organisation**.
+Hypothèse de simplification retenue : **une instance serveur = une organisation**, chaque instance tournant dans ses **conteneurs Docker**. Modèle commercial : location à des sociétés, **jusqu'à 1 000 radios par organisation**.
 
 ## 2. Vue d'ensemble
 
@@ -60,7 +61,7 @@ Hypothèse de simplification retenue : **une instance serveur = une organisation
 | **3GPP MCPTT** | Standard officiel | Exige IMS/SIP complexe, aucun client open source mûr pour ces radios | ❌ trop lourd |
 | **SIP + Asterisk/FreeSWITCH** | Mature, open source | Pensé pour le full-duplex ; contrôle de parole (BFCP) quasi absent côté clients ; latence d'établissement | ❌ |
 | **Mumble (murmur)** | Open source (BSD), Opus, faible latence, canaux = groupes | Pas de contrôle de parole natif, pas de GPS/SOS/historique ; clients Android (Mumla/Humla) en **GPL v3** ; on devrait de toute façon construire tout le plan de contrôle autour | ⚠️ utile pour un prototype jetable, pas comme socle |
-| **WebRTC (LiveKit, mediasoup)** | Excellent pour le navigateur | Pile native lourde pour une radio 1 Go RAM sous Android 7 ; ICE/DTLS superflus pour du half-duplex relayé | ⚠️ à réserver au **poste dispatcher web** (phase 4) |
+| **WebRTC (LiveKit, mediasoup)** | Excellent pour le navigateur | Pile native lourde pour une radio 1 Go RAM sous Android 7 ; ICE/DTLS superflus pour du half-duplex relayé | ⚠️ inutile : le dispatcher web passe par le même canal WSS (voir 4.3) |
 | **Serveur sur mesure (recommandé)** | Contrôle de parole, priorités, SOS, enregistrement par prise de parole, licences : tout est natif ; très faible conso data/batterie | Plus de code à écrire et à maintenir | ✅ |
 
 Le PoC half-duplex est simple sur le plan média : **un seul flux actif par groupe**, que le serveur relaie à N auditeurs. Pas de mixage, pas de transcodage. C'est ce qui rend un serveur maison raisonnable.
@@ -116,12 +117,21 @@ positions(device_id, ts, lat, lon, accuracy, speed, battery)     -- table partit
 alarms(id, device_id, type[sos], raised_at, lat, lon, acked_by, acked_at, closed_at)
 audit_log(id, actor, action, target, ts)
 licence(raw_token, expires_at, features jsonb, max_devices)
+org_settings(display_name, logo_path, primary_color, timezone, language)
 ```
 
 ### 4.2 Console web de l'organisation
 SPA **React + Vite + TypeScript**, carte **Leaflet + OpenStreetMap** (aucun coût de licence de carte), servie par `ptt-server`.
 
+**Personnalisation** : chaque organisation définit son **nom affiché** et son **logo** (et une couleur principale) depuis ses paramètres ; ils apparaissent sur la page de connexion, l'en-tête de la console, le poste dispatcher et, en option, l'écran d'accueil de l'app radio. TENEZIS peut aussi les pré-remplir à la création.
+
 Écrans MVP : tableau de bord (radios en ligne, alarmes actives) · radios (activer/désactiver, renommer, affecter aux groupes) · groupes · historique des appels (filtre, réécoute) · messages · carte temps réel + trajet d'une radio · alarmes (son + pop-up, acquittement).
+
+### 4.3 Poste dispatcher web
+- Intégré à la console de l'organisation, réservé au rôle `dispatcher`.
+- Audio navigateur : micro capturé et encodé en **Opus** dans le navigateur (WebCodecs, ou libopus compilé en WebAssembly en repli), transporté en trames binaires sur la **même WebSocket** que le repli voix des radios. Le serveur traite le dispatcher comme une radio de priorité `dispatcher` : pas de passerelle ni de transcodage.
+- Fonctions : PTT clavier (barre espace) ou bouton, écoute simultanée de plusieurs groupes, appel privé vers une radio, messages, carte et alarmes sur le même écran.
+- Navigateurs ciblés : Chrome/Edge récents (Firefox et Safari validés en phase 2).
 
 ## 5. Console TENEZIS (`tenezis-admin`)
 
@@ -138,6 +148,17 @@ Ce découpage permet de garder « une instance = une organisation » maintenant,
 
 ## 6. Application Android « TENEZIS PTT »
 
+**Parc actuel** : **20 × Hytera PNC360S** et **1 × Hytera PNC550**. Les deux acceptent l'installation d'APK par ADB et la désactivation de l'app PoC d'origine (confirmé par Mamadou).
+
+| | PNC360S | PNC550 |
+|---|---|---|
+| Android | 7.0 (API 24) | 8.1 (API 27) |
+| Écran | 1,77" 160×128, **non tactile** | 5" 1280×720, **tactile** (gants, mouillé) |
+| RAM / ROM | 1 Go / 8 Go | 3 Go / 32 Go |
+| Touches | PTT, urgence, programmable, pavé | PTT, urgence, volume |
+
+L'app aura donc **deux interfaces** sur le même cœur (service, audio, protocole) : une interface compacte au pavé directionnel pour les petits écrans, une interface tactile pour les écrans type smartphone. Le choix se fait automatiquement selon le modèle/la taille d'écran.
+
 **Contraintes des Hytera PNC360S** (fiche technique / manuel) : Android **7.0** (API 24), écran **1,77" 160×128 non tactile**, 1 Go RAM / 8 Go ROM, LTE + Wi-Fi 2,4 GHz + BT 4.2, GPS/Galileo/AGPS, batterie 4000 mAh, **touche PTT**, **touche d'urgence**, touche programmable, installation d'APK via **ADB** (`adb install -r app.apk`).
 
 Choix :
@@ -152,8 +173,25 @@ Choix :
 
 ## 7. Déploiement et exploitation
 
-- **Docker Compose** par instance : `caddy` (TLS Let's Encrypt automatique), `ptt-server`, `postgres`. Port UDP voix exposé (ex. 50000/udp).
-- Dimensionnement d'une instance jusqu'à ~300 radios : **2 vCPU / 4 Go RAM / 40 Go SSD** (Linux Debian/Ubuntu).
+### 7.1 Docker
+Oui, **chaque instance est un ensemble Docker Compose** indépendant : `ptt-server` + `postgres`, avec ses volumes (base, enregistrements, logos). Un **Caddy partagé** par machine fait le TLS (Let's Encrypt automatique) et route chaque sous-domaine (`orgA.ptt.<domaine>`, `orgB.ptt.<domaine>`) vers la bonne instance. Chaque instance reçoit **son propre port UDP** voix (50001, 50002…), inscrit dans sa configuration et transmis aux radios à la connexion. Plusieurs organisations peuvent donc partager une même machine, puis être déplacées vers une machine dédiée sans changement côté radio (le nom de domaine suit).
+
+### 7.2 Dimensionnement
+
+Hypothèses : Opus 16 kbit/s, ~25 kbit/s par flux avec les en-têtes, enregistrement de chaque prise de parole (~7 Mo par heure de parole), rétention 90 jours. La voix est relayée sans transcodage, donc le processeur n'est presque pas sollicité : ce sont **la bande passante et le disque** qui dimensionnent.
+
+| Charge | vCPU | RAM | Disque SSD | Réseau |
+|---|---|---|---|---|
+| **1 organisation, 200 radios simultanées (minimum)** | 2 | 4 Go | 80 Go | 100 Mbit/s, ~1 To/mois |
+| **Recommandé pour démarrer** (marge + 2-3 petites orgs) | 4 | 8 Go | 160 Go NVMe | 1 Gbit/s, trafic ≥ 5 To/mois |
+| 1 organisation, 1 000 radios | 4 | 8 Go | 300 Go | 1 Gbit/s |
+| Plusieurs organisations (~10 × 200 radios) | 8 | 16–32 Go | 500 Go + stockage objet pour les enregistrements | 1 Gbit/s |
+
+Détail pour 200 radios : pic réaliste ~20 groupes qui parlent en même temps vers 200 auditeurs ≈ 5 Mbit/s sortants ; ~100 h de parole par jour ≈ 0,7 Go/jour, soit ~65 Go sur 90 jours. Les enregistrements peuvent ensuite basculer vers un stockage objet S3 (moins cher) si la rétention s'allonge.
+
+Critères pour choisir l'hébergeur : **datacenter proche du pays des radios** (la latence compte plus que la puissance), IPv4 publique fixe, ports UDP entrants autorisés, trafic mensuel inclus suffisant, sauvegardes/snapshots, Ubuntu 24.04 LTS ou Debian 12.
+
+### 7.3 Exploitation
 - Sauvegardes quotidiennes PostgreSQL + enregistrements (rétention configurable, ex. 90 jours).
 - Observabilité : métriques Prometheus exposées (radios connectées, latence d'obtention de parole, pertes UDP), logs structurés.
 - CI GitHub Actions : tests, build du binaire, image Docker, APK signé.
@@ -184,14 +222,19 @@ hytera_poc/
 
 Voir [ROADMAP.md](ROADMAP.md).
 
-## 11. Questions ouvertes (à trancher avant de coder)
+## 11. Décisions et questions
 
-1. **Modèles exacts en stock** : uniquement PNC360S ou d'autres (PNC370, PNC380, PNC460, autres marques) ? Version Android de chacun et quantités.
-2. **Accès ADB** : peut-on installer un APK et désactiver l'app PoC Hytera préinstallée sur vos unités ?
-3. **Hébergement** : fournisseur et caractéristiques du serveur (OS, CPU/RAM, IP publique, ports UDP ouverts), nom de domaine disponible.
-4. **Stack** : Go (serveur) + React (consoles) + Kotlin (Android) vous convient-il, ou avez-vous une préférence (Node.js, Java/Kotlin, PHP/Laravel…) ?
-5. **Taille** : nombre de radios par organisation et nombre d'organisations visés la 1re année.
-6. **Enregistrement des appels** : souhaité dès le MVP ? Durée de conservation ?
-7. **Poste dispatcher** : faut-il pouvoir parler depuis la console web (PTT navigateur) ?
-8. **SIM / opérateur** : APN privé ? L'UDP sortant est-il autorisé ?
-9. **Langues** de l'interface (français seul, français + anglais…).
+Réponses de Mamadou (07/12/2026) :
+1. Parc : **20 PNC360S + 1 PNC550**.
+2. ADB et désactivation de l'app PoC d'origine : **oui**.
+3. Hébergement : serveur à choisir (voir 7.2), **Docker**, **ports UDP disponibles**.
+4. Stack **Go + React + Kotlin validée**, à condition que le code reste facile à modifier : code simple et commenté, documentation de développement, environnement local en une commande (`docker compose up`).
+5. Location aux sociétés, **≤ 1 000 radios par organisation**, **enregistrement des appels activé**.
+6. **Dispatcher web avec parole** : oui (section 4.3).
+7. Ajout : **logo et nom personnalisables** par organisation (section 4.2).
+
+Encore ouvert :
+- Hébergeur et pays du datacenter retenus, nom de domaine.
+- Durée de conservation des enregistrements (90 jours par défaut).
+- SIM / opérateur : APN privé ? (l'UDP sortant sera vérifié en phase 0).
+- Langues de l'interface (français par défaut, anglais ensuite ?).
