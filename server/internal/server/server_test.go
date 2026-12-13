@@ -1,0 +1,208 @@
+package server_test
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"io"
+	"log/slog"
+	"net"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dioufyfire/hytera_poc/server/internal/client"
+	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/proto"
+	"github.com/dioufyfire/hytera_poc/server/internal/server"
+	"github.com/dioufyfire/hytera_poc/server/internal/store"
+)
+
+// bench démarre un vrai serveur (TLS et UDP) sur la machine locale.
+type bench struct {
+	t     *testing.T
+	store *store.Store
+	http  *httptest.Server
+}
+
+func newBench(t *testing.T) *bench {
+	path := filepath.Join(t.TempDir(), "ptt.json")
+	if err := store.Create(path, "Général"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	udp, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := server.New(st, hub.New(hub.DefaultLimits, time.Now), udp, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, cancel := context.WithCancel(context.Background())
+	go s.Run(ctx)
+	b := &bench{t, st, httptest.NewTLSServer(s.Handler())}
+	t.Cleanup(func() { cancel(); b.http.CloseClientConnections(); b.http.Close() })
+	return b
+}
+
+type radio struct {
+	*client.Client
+	t       *testing.T
+	control chan proto.Message
+	voice   chan voice
+}
+
+type voice struct {
+	proto.Frame
+	udp bool
+}
+
+func (b *bench) options(id, token string) client.Options {
+	roots := x509.NewCertPool()
+	roots.AddCert(b.http.Certificate())
+	return client.Options{
+		URL: "wss" + strings.TrimPrefix(b.http.URL, "https") + "/v1/radio",
+		TLS: &tls.Config{RootCAs: roots}, Device: id, Token: token,
+	}
+}
+
+// radio enregistre une radio, la connecte et la place dans le groupe 1.
+func (b *bench) radio(id string, priority int, udp bool) *radio {
+	b.t.Helper()
+	token, err := b.store.Enroll(store.Device{ID: id, Label: "Radio " + id, Priority: priority, Groups: []uint16{1}})
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return b.connect(id, token, udp)
+}
+
+func (b *bench) connect(id, token string, udp bool) *radio {
+	b.t.Helper()
+	r := &radio{t: b.t, control: make(chan proto.Message, 100), voice: make(chan voice, 100)}
+	opt := b.options(id, token)
+	opt.NoUDP = !udp
+	opt.OnControl = func(m proto.Message) { r.control <- m }
+	opt.OnVoice = func(f proto.Frame, udp bool) { r.voice <- voice{f, udp} }
+	var err error
+	if r.Client, err = client.Dial(context.Background(), opt); err != nil {
+		b.t.Fatal(err)
+	}
+	b.t.Cleanup(r.Close)
+	for deadline := time.Now().Add(3 * time.Second); udp && !r.UDPReady(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			b.t.Fatal("l'UDP ne s'établit pas")
+		}
+	}
+	r.send(proto.Message{Type: proto.TypeJoin, Group: 1})
+	r.wait(proto.TypeJoined)
+	return r
+}
+
+func (r *radio) send(m proto.Message) {
+	r.t.Helper()
+	if err := r.Send(m); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// wait attend un type de message en ignorant les autres.
+func (r *radio) wait(kind string) proto.Message {
+	r.t.Helper()
+	timeout := time.After(3 * time.Second)
+	for {
+		select {
+		case m := <-r.control:
+			if m.Type == kind {
+				return m
+			}
+		case <-timeout:
+			r.t.Fatalf("%s non reçu", kind)
+		}
+	}
+}
+
+func (r *radio) hear(text string, udp bool) {
+	r.t.Helper()
+	select {
+	case v := <-r.voice:
+		if string(v.Opus) != text || v.udp != udp {
+			r.t.Fatalf("entendu %q (udp=%v), attendu %q (udp=%v)", v.Opus, v.udp, text, udp)
+		}
+	case <-time.After(3 * time.Second):
+		r.t.Fatalf("voix %q non reçue", text)
+	}
+}
+
+func TestVoixEntreRadiosUDPEtRepli(t *testing.T) {
+	b := newBench(t)
+	alice, bob, carol := b.radio("A", 0, true), b.radio("B", 0, true), b.radio("C", 0, false)
+
+	alice.send(proto.Message{Type: proto.TypeRequest})
+	alice.wait(proto.TypeGranted)
+	if who := bob.wait(proto.TypeTaken).Speaker; who == nil || who.Label != "Radio A" {
+		t.Fatalf("orateur annoncé : %+v", who)
+	}
+	if err := alice.Voice(1, 0, []byte("bonjour")); err != nil {
+		t.Fatal(err)
+	}
+	bob.hear("bonjour", true)
+	carol.hear("bonjour", false)
+	alice.send(proto.Message{Type: proto.TypeRelease})
+	carol.wait(proto.TypeIdle)
+
+	carol.send(proto.Message{Type: proto.TypeRequest}) // sans UDP, dans l'autre sens
+	carol.wait(proto.TypeGranted)
+	if err := carol.Voice(1, 0, []byte("recu")); err != nil {
+		t.Fatal(err)
+	}
+	alice.hear("recu", true)
+}
+
+func TestPrioriteSurLeReseau(t *testing.T) {
+	b := newBench(t)
+	a, chief := b.radio("A", 0, false), b.radio("CHEF", 10, false)
+	a.send(proto.Message{Type: proto.TypeRequest})
+	a.wait(proto.TypeGranted)
+	chief.send(proto.Message{Type: proto.TypeRequest})
+	if m := a.wait(proto.TypeRevoked); m.Reason != proto.RevokedPriority {
+		t.Errorf("raison : %s", m.Reason)
+	}
+	chief.wait(proto.TypeGranted)
+}
+
+func TestAccesRefuse(t *testing.T) {
+	b := newBench(t)
+	b.radio("A", 0, false)
+	for _, c := range [][2]string{{"A", "faux"}, {"INCONNUE", "faux"}, {"", ""}} {
+		if r, err := client.Dial(context.Background(), b.options(c[0], c[1])); err == nil {
+			r.Close()
+			t.Errorf("accès accordé à tort à %q", c[0])
+		}
+	}
+	opt := b.options("A", "faux")
+	opt.TLS = nil // certificat inconnu
+	if _, err := client.Dial(context.Background(), opt); err == nil {
+		t.Error("un certificat inconnu doit être refusé")
+	}
+}
+
+func TestReconnexionFermeLAncienne(t *testing.T) {
+	b := newBench(t)
+	token, err := b.store.Enroll(store.Device{ID: "A", Groups: []uint16{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := b.connect("A", token, false)
+	b.connect("A", token, false)
+	if m := old.wait(proto.TypeError); m.Code != proto.ErrReplaced {
+		t.Errorf("code : %s", m.Code)
+	}
+	select {
+	case <-old.Done():
+	case <-time.After(3 * time.Second):
+		t.Error("l'ancienne liaison reste ouverte")
+	}
+}

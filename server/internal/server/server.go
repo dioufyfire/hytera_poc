@@ -1,0 +1,215 @@
+// Package server relie le hub au réseau : WebSocket pour le contrôle, UDP chiffré pour la voix.
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/proto"
+	"github.com/dioufyfire/hytera_poc/server/internal/store"
+)
+
+const (
+	authTimeout  = 5 * time.Second
+	writeTimeout = 10 * time.Second
+	pingEvery    = 30 * time.Second
+	tickEvery    = 200 * time.Millisecond
+	readLimit    = 4096
+)
+
+type Server struct {
+	store *store.Store
+	hub   *hub.Hub
+	udp   *net.UDPConn
+	port  int // port UDP annoncé aux radios
+	log   *slog.Logger
+
+	mu    sync.RWMutex
+	conns map[uint32]*conn // par session
+}
+
+// New prépare le serveur. advertisedPort est le port UDP vu par les radios
+// (0 : celui de udp), différent seulement derrière une redirection de port.
+func New(st *store.Store, h *hub.Hub, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
+	if advertisedPort == 0 {
+		advertisedPort = udp.LocalAddr().(*net.UDPAddr).Port
+	}
+	return &Server{store: st, hub: h, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/radio", s.radio)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	return mux
+}
+
+// Run fait tourner la réception UDP et les délais de parole jusqu'à la fin de ctx.
+func (s *Server) Run(ctx context.Context) {
+	go func() {
+		tick := time.NewTicker(tickEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				s.udp.Close()
+				return
+			case <-tick.C:
+				s.hub.Tick()
+			}
+		}
+	}()
+	buf := make([]byte, proto.MaxDatagram+1)
+	for {
+		n, from, err := s.udp.ReadFromUDPAddrPort(buf)
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if err != nil {
+			s.log.Warn("lecture UDP", "err", err)
+			continue
+		}
+		s.datagram(from, buf[:n])
+	}
+}
+
+func (s *Server) datagram(from netip.AddrPort, packet []byte) {
+	id, counter, ok := proto.ParseHeader(packet)
+	if !ok {
+		return
+	}
+	s.mu.RLock()
+	c := s.conns[id]
+	s.mu.RUnlock()
+	if c == nil {
+		return
+	}
+	frame, ok := c.openUDP(from, counter, packet)
+	if !ok {
+		return
+	}
+	switch frame.Kind {
+	case proto.KindHello:
+		c.sendUDP(from, proto.Frame{Kind: proto.KindHello})
+	case proto.KindVoice:
+		s.hub.Voice(c.session, frame)
+	}
+}
+
+// radio gère la WebSocket d'une radio, de l'authentification à la déconnexion.
+func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
+	ws, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return // Accept a déjà répondu
+	}
+	defer ws.CloseNow()
+	ws.SetReadLimit(readLimit)
+
+	device, ok := s.authenticate(r.Context(), ws)
+	if !ok {
+		return
+	}
+	key := make([]byte, proto.KeySize)
+	rand.Read(key) // ne renvoie jamais d'erreur
+	cipher, err := proto.NewCipher(key)
+	if err != nil {
+		s.log.Error("chiffrement", "err", err)
+		return
+	}
+
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	c := &conn{
+		session: &hub.Session{
+			Device: device.ID, Label: device.Label, Priority: device.Priority, Allowed: device.Groups,
+		},
+		udp: s.udp, cipher: cipher, out: make(chan outgoing, queueSize), cancel: cancel,
+	}
+	groups := []proto.Group{}
+	for _, g := range s.store.GroupsOf(device) {
+		groups = append(groups, proto.Group(g))
+	}
+	s.hub.Connect(c.session, c, func() {
+		s.mu.Lock()
+		s.conns[c.session.ID] = c
+		s.mu.Unlock()
+		c.Control(proto.Message{
+			Type: proto.TypeWelcome, Session: c.session.ID, VoiceKey: key, UDPPort: s.port, Groups: groups,
+		})
+	})
+	log := s.log.With("radio", device.ID, "session", c.session.ID)
+	log.Info("radio connectée")
+	defer func() {
+		s.hub.Disconnect(c.session)
+		s.mu.Lock()
+		delete(s.conns, c.session.ID)
+		s.mu.Unlock()
+		log.Info("radio déconnectée")
+	}()
+
+	go func() {
+		defer cancel()
+		c.writeLoop(ctx, ws)
+	}()
+	s.readLoop(ctx, ws, c)
+}
+
+func (s *Server) authenticate(ctx context.Context, ws *websocket.Conn) (store.Device, bool) {
+	ctx, cancel := context.WithTimeout(ctx, authTimeout)
+	defer cancel()
+	var m proto.Message
+	kind, data, err := ws.Read(ctx)
+	if err != nil {
+		return store.Device{}, false
+	}
+	if kind == websocket.MessageText && json.Unmarshal(data, &m) == nil && m.Type == proto.TypeAuth {
+		if d, ok := s.store.Authenticate(m.Device, m.Token); ok {
+			return d, true
+		}
+	}
+	s.log.Warn("authentification refusée", "radio", m.Device)
+	data, _ = json.Marshal(proto.Message{Type: proto.TypeError, Code: proto.ErrAuth})
+	ws.Write(ctx, websocket.MessageText, data)
+	ws.Close(websocket.StatusPolicyViolation, proto.ErrAuth)
+	return store.Device{}, false
+}
+
+func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {
+	for {
+		kind, data, err := ws.Read(ctx)
+		if err != nil {
+			return
+		}
+		if kind == websocket.MessageBinary { // voix de repli, sans UDP
+			if f, err := proto.DecodeFrame(data); err == nil && f.Kind == proto.KindVoice {
+				s.hub.Voice(c.session, f)
+			}
+			continue
+		}
+		var m proto.Message
+		if err := json.Unmarshal(data, &m); err != nil {
+			m.Type = ""
+		}
+		switch m.Type {
+		case proto.TypeJoin:
+			s.hub.Join(c.session, m.Group)
+		case proto.TypeRequest:
+			s.hub.Request(c.session)
+		case proto.TypeRelease:
+			s.hub.Release(c.session)
+		default:
+			c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
+		}
+	}
+}

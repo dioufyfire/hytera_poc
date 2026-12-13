@@ -1,0 +1,220 @@
+// Package hub contient les règles du service : présence, groupes et prise de parole.
+// Il ne connaît ni le réseau ni le chiffrement, ce qui le rend simple à tester.
+package hub
+
+import (
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/dioufyfire/hytera_poc/server/internal/proto"
+)
+
+// Limits règle la prise de parole.
+type Limits struct {
+	MaxTalk time.Duration // durée maximale d'une prise de parole
+	Silence time.Duration // sans voix reçue, la parole est libérée
+}
+
+var DefaultLimits = Limits{MaxTalk: 60 * time.Second, Silence: 3 * time.Second}
+
+// Peer est la liaison vers une radio. Ses méthodes ne doivent jamais bloquer.
+type Peer interface {
+	Control(proto.Message)
+	Voice(proto.Frame)
+	Close(code string)
+}
+
+// Session est une radio connectée. Ses champs privés sont protégés par le verrou du hub.
+type Session struct {
+	ID       uint32
+	Device   string
+	Label    string
+	Priority int
+	Allowed  []uint16
+
+	peer  Peer
+	group uint16 // 0 : aucun
+}
+
+type floor struct {
+	holder *Session
+	since  time.Time
+	last   time.Time // dernière voix reçue
+}
+
+type Hub struct {
+	limits Limits
+	now    func() time.Time
+
+	mu       sync.Mutex
+	nextID   uint32
+	byDevice map[string]*Session
+	members  map[uint16]map[*Session]bool
+	floors   map[uint16]*floor
+}
+
+func New(limits Limits, now func() time.Time) *Hub {
+	return &Hub{
+		limits:   limits,
+		now:      now,
+		byDevice: map[string]*Session{},
+		members:  map[uint16]map[*Session]bool{},
+		floors:   map[uint16]*floor{},
+	}
+}
+
+// Connect enregistre une radio. Si elle était déjà connectée, l'ancienne liaison est fermée.
+// ready est appelé avec la session avant que tout autre message puisse partir.
+func (h *Hub) Connect(s *Session, peer Peer, ready func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if old := h.byDevice[s.Device]; old != nil {
+		h.leave(old)
+		old.peer.Close(proto.ErrReplaced)
+	}
+	h.nextID++
+	s.ID, s.peer = h.nextID, peer
+	h.byDevice[s.Device] = s
+	ready()
+}
+
+func (h *Hub) Disconnect(s *Session) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.leave(s)
+	if h.byDevice[s.Device] == s { // sinon : déjà remplacée
+		delete(h.byDevice, s.Device)
+	}
+}
+
+// Join place la radio dans un groupe et la retire du précédent.
+func (h *Hub) Join(s *Session, group uint16) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.byDevice[s.Device] != s {
+		return
+	}
+	if !slices.Contains(s.Allowed, group) {
+		s.peer.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrGroup, Group: group})
+		return
+	}
+	if s.group != group {
+		h.leave(s)
+		s.group = group
+		if h.members[group] == nil {
+			h.members[group] = map[*Session]bool{}
+		}
+		h.members[group][s] = true
+	}
+	joined := proto.Message{Type: proto.TypeJoined, Group: group}
+	if f := h.floors[group]; f != nil {
+		joined.Speaker = speaker(f.holder)
+	}
+	s.peer.Control(joined)
+	h.presence(group)
+}
+
+// Request demande la parole dans le groupe courant.
+func (h *Hub) Request(s *Session) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s.group == 0 {
+		s.peer.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrGroup})
+		return
+	}
+	f := h.floors[s.group]
+	if f != nil && f.holder != s {
+		if s.Priority <= f.holder.Priority {
+			s.peer.Control(proto.Message{Type: proto.TypeDenied, Group: s.group, Speaker: speaker(f.holder)})
+			return
+		}
+		f.holder.peer.Control(proto.Message{Type: proto.TypeRevoked, Group: s.group, Reason: proto.RevokedPriority})
+		f = nil
+	}
+	if f == nil { // une demande répétée ne remet pas la durée maximale à zéro
+		now := h.now()
+		h.floors[s.group] = &floor{holder: s, since: now, last: now}
+		h.broadcast(s.group, s, proto.Message{Type: proto.TypeTaken, Group: s.group, Speaker: speaker(s)})
+	}
+	s.peer.Control(proto.Message{Type: proto.TypeGranted, Group: s.group})
+}
+
+func (h *Hub) Release(s *Session) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if f := h.floors[s.group]; f != nil && f.holder == s {
+		h.free(s.group)
+	}
+}
+
+// Voice relaie une trame au groupe, seulement si la radio a la parole dans ce groupe.
+func (h *Hub) Voice(s *Session, frame proto.Frame) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	f := h.floors[s.group]
+	if f == nil || f.holder != s || frame.Group != s.group {
+		return
+	}
+	f.last = h.now()
+	frame.Speaker = s.ID
+	for m := range h.members[s.group] {
+		if m != s {
+			m.peer.Voice(frame)
+		}
+	}
+}
+
+// Tick libère la parole des orateurs muets ou trop longs. À appeler plusieurs fois par seconde.
+func (h *Hub) Tick() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := h.now()
+	for group, f := range h.floors {
+		if now.Sub(f.since) >= h.limits.MaxTalk || now.Sub(f.last) >= h.limits.Silence {
+			f.holder.peer.Control(proto.Message{Type: proto.TypeRevoked, Group: group, Reason: proto.RevokedTimeout})
+			h.free(group)
+		}
+	}
+}
+
+func (h *Hub) leave(s *Session) {
+	group := s.group
+	if group == 0 {
+		return
+	}
+	delete(h.members[group], s)
+	s.group = 0
+	if f := h.floors[group]; f != nil && f.holder == s {
+		h.free(group)
+	}
+	if len(h.members[group]) == 0 {
+		delete(h.members, group)
+		return
+	}
+	h.presence(group)
+}
+
+func (h *Hub) free(group uint16) {
+	delete(h.floors, group)
+	h.broadcast(group, nil, proto.Message{Type: proto.TypeIdle, Group: group})
+}
+
+func (h *Hub) presence(group uint16) {
+	var online []string
+	for m := range h.members[group] {
+		online = append(online, m.Label)
+	}
+	slices.Sort(online)
+	h.broadcast(group, nil, proto.Message{Type: proto.TypePresence, Group: group, Online: online})
+}
+
+func (h *Hub) broadcast(group uint16, except *Session, m proto.Message) {
+	for member := range h.members[group] {
+		if member != except {
+			member.peer.Control(m)
+		}
+	}
+}
+
+func speaker(s *Session) *proto.Speaker { return &proto.Speaker{Session: s.ID, Label: s.Label} }

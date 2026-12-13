@@ -1,0 +1,74 @@
+# Protocole v1 entre radios et serveur
+
+Référence dans le code : `server/internal/proto`.
+
+Une radio garde une WebSocket sécurisée (`wss://hôte/v1/radio`) pour le contrôle. La voix passe en UDP chiffré, ou par la WebSocket si l'UDP est bloqué.
+
+## Contrôle
+
+Messages JSON, en texte. JSON remplace le Protobuf prévu au départ : ces messages sont petits et rares, et JSON se lit et se modifie sans outil. La voix, elle, est en binaire.
+
+### Connexion
+
+1. La radio envoie, dans les 5 secondes : `{"type":"auth","device":"NUMERO","token":"JETON"}`
+2. Le serveur répond `welcome` avec `session`, `voice_key` (clé AES-128 en base64), `udp_port` et `groups`, ou `error` avec le code `auth` puis ferme.
+
+Une seule connexion par radio : la nouvelle remplace l'ancienne, qui reçoit `error` / `replaced`. Le serveur envoie un ping WebSocket toutes les 30 secondes.
+
+### Radio vers serveur
+
+| Type | Champs | Effet |
+|---|---|---|
+| `join` | `group` | rejoint un groupe et quitte le précédent |
+| `floor_request` | | demande la parole dans le groupe courant |
+| `floor_release` | | rend la parole |
+
+### Serveur vers radio
+
+| Type | Champs | Sens |
+|---|---|---|
+| `joined` | `group`, `speaker` éventuel | groupe rejoint |
+| `presence` | `group`, `online` | radios présentes, à chaque changement |
+| `floor_granted` | `group` | vous avez la parole |
+| `floor_denied` | `group`, `speaker` | parole refusée, quelqu'un parle |
+| `floor_revoked` | `group`, `reason` | parole retirée : `priority` ou `timeout` |
+| `floor_taken` | `group`, `speaker` | quelqu'un prend la parole |
+| `floor_idle` | `group` | la parole est libre |
+| `error` | `code` | `auth`, `group`, `bad_message`, `replaced` |
+
+### Règles de parole
+
+- Une seule personne parle par groupe.
+- Une priorité strictement supérieure prend la parole à l'orateur en cours.
+- La parole est retirée après 60 secondes, ou après 3 secondes sans voix.
+- `floor_idle` peut arriver avant les derniers paquets voix : la radio finit de jouer sa réserve.
+
+## Voix
+
+Trame de 60 ms d'Opus, entiers en gros-boutiste :
+
+| Octets | Champ |
+|---|---|
+| 1 | nature : 0 = hello, 1 = voix |
+| 2 | groupe |
+| 4 | session de l'orateur, remplie par le serveur |
+| 4 | numéro de trame, depuis 0 à chaque prise de parole |
+| reste | Opus, 1000 octets au plus |
+
+Sur la WebSocket, la trame est envoyée telle quelle en message binaire. En UDP, elle est chiffrée :
+
+| Octets | Champ |
+|---|---|
+| 1 | version : 1 |
+| 4 | session |
+| 8 | compteur |
+| reste | trame chiffrée en AES-128-GCM et son étiquette de 16 octets |
+
+- Les 13 octets d'en-tête sont authentifiés (données associées).
+- Nonce de 12 octets : sens (1 = vers le serveur, 2 = vers la radio), trois zéros, puis le compteur.
+- Chaque côté incrémente son compteur, à partir de 1. Un compteur ne sert jamais deux fois.
+- Un paquet déjà vu, ou en retard de 64 paquets ou plus, est refusé.
+
+### Choix entre UDP et WebSocket
+
+La radio envoie un hello UDP toutes les 500 ms jusqu'à la réponse du serveur, puis toutes les 15 secondes. Le serveur lui envoie la voix en UDP tant qu'il a reçu un paquet valide depuis moins de 40 secondes, sinon par la WebSocket. Il suit les changements d'adresse de la radio.
