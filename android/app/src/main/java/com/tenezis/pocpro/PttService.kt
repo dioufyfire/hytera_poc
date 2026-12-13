@@ -224,11 +224,16 @@ class PttService : Service(), ServerLink.Listener {
                 stopTalking()
                 player.speakerDone()
                 state = state.copy(group = group, call = speaker, speaker = null, contacts = emptyList())
-                playTone(Tone.CALL)
-                if (!message.optBoolean("caller")) showScreen()
+                if (message.optBoolean("caller")) {
+                    playTone(Tone.CALL)
+                } else {
+                    ring.run()
+                    showScreen()
+                }
                 Log.i(TAG, "appel prive")
             }
             "call_ended" -> {
+                main.removeCallbacks(ring)
                 stopTalking()
                 player.speakerDone()
                 state = state.copy(group = 0, call = null, speaker = null) // « joined » suit
@@ -265,6 +270,19 @@ class PttService : Service(), ServerLink.Listener {
     }
 
     override fun onVoice(frame: Frame) = player.add(frame)
+
+    /** Sonne jusqu'à ce qu'on réponde avec le PTT, mais se tait pendant que le correspondant parle. */
+    private val ring = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            if (state.call == null) return
+            if (state.speaker == null) {
+                Log.i(TAG, "sonnerie")
+                playTone(Tone.CALL)
+            }
+            main.postDelayed(this, RING_MS)
+        }
+    }
 
     private fun join(group: Int) {
         if (state.connection == Connection.CONNECTED && group != state.group) {
@@ -351,6 +369,7 @@ class PttService : Service(), ServerLink.Listener {
             playTone(Tone.DENIED)
             return
         }
+        main.removeCallbacks(ring)
         state = state.copy(talk = Talk.WAITING)
         lateinit var t: Talker
         t = Talker(state.group, link::sendVoice) { result ->
@@ -418,6 +437,7 @@ class PttService : Service(), ServerLink.Listener {
         private const val ACTION_HANG_UP = "com.tenezis.pocpro.HANG_UP"
         private const val EXTRA_GROUP = "group"
         private const val EXTRA_CONTACT = "contact"
+        private const val RING_MS = 5000L
         private const val SCREEN_MS = 15_000L
 
         fun start(context: Context) {
