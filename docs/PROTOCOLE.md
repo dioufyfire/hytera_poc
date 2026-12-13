@@ -15,6 +15,8 @@ Messages JSON, en texte. JSON remplace le Protobuf prévu au départ : ces messa
 
 Une seule connexion par radio : la nouvelle remplace l'ancienne, qui reçoit `error` / `replaced`. Le serveur envoie un ping WebSocket toutes les 30 secondes.
 
+Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `error` / `updated` puis ferme : la radio se reconnecte et reçoit ses nouveaux réglages. Une radio désactivée, supprimée ou dont le jeton est renouvelé reçoit `error` / `auth`.
+
 ### Radio vers serveur
 
 | Type | Champs | Effet |
@@ -34,7 +36,7 @@ Une seule connexion par radio : la nouvelle remplace l'ancienne, qui reçoit `er
 | `floor_revoked` | `group`, `reason` | parole retirée : `priority` ou `timeout` |
 | `floor_taken` | `group`, `speaker` | quelqu'un prend la parole |
 | `floor_idle` | `group` | la parole est libre |
-| `error` | `code` | `auth`, `group`, `bad_message`, `replaced` |
+| `error` | `code` | `auth`, `group`, `bad_message`, `replaced`, `updated` |
 
 ### Règles de parole
 

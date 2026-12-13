@@ -116,10 +116,11 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 	defer ws.CloseNow()
 	ws.SetReadLimit(readLimit)
 
-	device, ok := s.authenticate(r.Context(), ws)
+	settings, ok := s.authenticate(r.Context(), ws)
 	if !ok {
 		return
 	}
+	device := settings.Device
 	key := make([]byte, proto.KeySize)
 	rand.Read(key) // ne renvoie jamais d'erreur
 	cipher, err := proto.NewCipher(key)
@@ -137,7 +138,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		udp: s.udp, cipher: cipher, out: make(chan outgoing, queueSize), cancel: cancel,
 	}
 	groups := []proto.Group{}
-	for _, g := range s.store.GroupsOf(device) {
+	for _, g := range settings.Groups {
 		groups = append(groups, proto.Group(g))
 	}
 	s.hub.Connect(c.session, c, func() {
@@ -148,6 +149,12 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 			Type: proto.TypeWelcome, Session: c.session.ID, VoiceKey: key, UDPPort: s.port, Groups: groups,
 		})
 	})
+	// Un administrateur a pu modifier la radio pendant la connexion.
+	if now, ok := s.store.Settings(device.ID); !ok || now.Device.TokenHash != device.TokenHash {
+		s.hub.Kick(device.ID, proto.ErrAuth)
+	} else if !now.Equal(settings) {
+		s.hub.Kick(device.ID, proto.ErrUpdated)
+	}
 	log := s.log.With("radio", device.ID, "session", c.session.ID)
 	log.Info("radio connectée")
 	defer func() {
@@ -165,24 +172,24 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 	s.readLoop(ctx, ws, c)
 }
 
-func (s *Server) authenticate(ctx context.Context, ws *websocket.Conn) (store.Device, bool) {
+func (s *Server) authenticate(ctx context.Context, ws *websocket.Conn) (store.Settings, bool) {
 	ctx, cancel := context.WithTimeout(ctx, authTimeout)
 	defer cancel()
 	var m proto.Message
 	kind, data, err := ws.Read(ctx)
 	if err != nil {
-		return store.Device{}, false
+		return store.Settings{}, false
 	}
 	if kind == websocket.MessageText && json.Unmarshal(data, &m) == nil && m.Type == proto.TypeAuth {
-		if d, ok := s.store.Authenticate(m.Device, m.Token); ok {
-			return d, true
+		if settings, ok := s.store.Authenticate(m.Device, m.Token); ok {
+			return settings, true
 		}
 	}
 	s.log.Warn("authentification refusée", "radio", m.Device)
 	data, _ = json.Marshal(proto.Message{Type: proto.TypeError, Code: proto.ErrAuth})
 	ws.Write(ctx, websocket.MessageText, data)
 	ws.Close(websocket.StatusPolicyViolation, proto.ErrAuth)
-	return store.Device{}, false
+	return store.Settings{}, false
 }
 
 func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {

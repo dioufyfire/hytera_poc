@@ -88,6 +88,35 @@ func (h *Hub) Disconnect(s *Session) {
 	}
 }
 
+// Kick ferme la liaison d'une radio, si elle est connectée, en lui donnant la raison.
+func (h *Hub) Kick(device, code string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.byDevice[device]; s != nil {
+		h.leave(s)
+		delete(h.byDevice, device)
+		s.peer.Close(code)
+	}
+}
+
+// Status décrit une radio connectée.
+type Status struct {
+	Group   uint16 // 0 : aucun
+	Talking bool
+}
+
+// Online donne l'état des radios connectées, par numéro de série.
+func (h *Hub) Online() map[string]Status {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make(map[string]Status, len(h.byDevice))
+	for id, s := range h.byDevice {
+		f := h.floors[s.group]
+		out[id] = Status{Group: s.group, Talking: f != nil && f.holder == s}
+	}
+	return out
+}
+
 // Join place la radio dans un groupe et la retire du précédent.
 func (h *Hub) Join(s *Session, group uint16) {
 	h.mu.Lock()

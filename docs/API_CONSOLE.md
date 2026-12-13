@@ -1,0 +1,29 @@
+# API de la console
+
+Utilisée par `console-web`. Code côté serveur : `server/internal/admin`.
+
+Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"texte à afficher"}`. Sans connexion, toutes les adresses sauf `login` et `logout` répondent 401.
+
+| Demande | Corps | Effet |
+|---|---|---|
+| `POST /api/login` | `user`, `password` | ouvre une connexion de 12 heures, gardée dans un cookie |
+| `POST /api/logout` | | ferme la connexion |
+| `POST /api/password` | `current`, `new` | change le mot de passe et ferme les autres connexions |
+| `GET /api/state` | | groupes, radios et leur activité en direct |
+| `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled` | ajoute une radio et renvoie son `token` |
+| `PUT /api/devices/{id}` | les mêmes champs, `id` ignoré | remplace les réglages d'une radio |
+| `POST /api/devices/{id}/token` | | renvoie un nouveau `token`, l'ancien est refusé |
+| `DELETE /api/devices/{id}` | | supprime la radio |
+| `POST /api/groups` | `name` | ajoute un groupe |
+| `PUT /api/groups/{id}` | `name` | renomme un groupe |
+| `DELETE /api/groups/{id}` | | supprime le groupe et le retire des radios |
+
+La console redemande `state` toutes les 2 secondes. Un changement s'applique tout de suite : les radios concernées sont coupées et se reconnectent avec leurs nouveaux réglages.
+
+## Sécurité
+
+- Mots de passe dérivés avec PBKDF2-SHA256, 600 000 tours. Après 10 essais faux, une adresse est bloquée 5 minutes.
+- Cookie `HttpOnly`, `Secure` et `SameSite=Strict`. Les demandes venant d'un autre site sont refusées.
+- Le jeton d'une radio n'est montré qu'à sa création. Le serveur n'en garde qu'une empreinte.
+- Chaque modification est inscrite dans le journal du serveur avec le nom de l'administrateur.
+- Derrière un proxy, celui-ci doit remplir `X-Forwarded-For`, ce que Caddy fait par défaut.

@@ -32,7 +32,7 @@ func newBench(t *testing.T) *bench {
 	if err := store.Create(path, "Général"); err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Load(path)
+	st, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func (b *bench) options(id, token string) client.Options {
 // radio enregistre une radio, la connecte et la place dans le groupe 1.
 func (b *bench) radio(id string, priority int, udp bool) *radio {
 	b.t.Helper()
-	token, err := b.store.Enroll(store.Device{ID: id, Label: "Radio " + id, Priority: priority, Groups: []uint16{1}})
+	token, err := b.store.AddDevice(store.Device{ID: id, Label: "Radio " + id, Priority: priority, Groups: []uint16{1}})
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestAccesRefuse(t *testing.T) {
 
 func TestReconnexionFermeLAncienne(t *testing.T) {
 	b := newBench(t)
-	token, err := b.store.Enroll(store.Device{ID: "A", Groups: []uint16{1}})
+	token, err := b.store.AddDevice(store.Device{ID: "A", Label: "A", Groups: []uint16{1}})
 	if err != nil {
 		t.Fatal(err)
 	}
