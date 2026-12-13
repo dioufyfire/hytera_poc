@@ -1,0 +1,147 @@
+import { useState } from 'react'
+import { api, type Device, type Group, type State } from './api'
+import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
+import { GroupDialog, RemoveGroupDialog } from './GroupDialogs'
+import { PasswordDialog } from './PasswordDialog'
+
+/** Fenêtre ouverte par-dessus la console. */
+type Open =
+  | { kind: 'device'; device?: Device }
+  | { kind: 'remove-device' | 'renew-token'; device: Device }
+  | { kind: 'token'; id: string; token: string }
+  | { kind: 'group'; group?: Group }
+  | { kind: 'remove-group'; group: Group }
+  | { kind: 'password' }
+
+type Props = { state: State; offline: boolean; refresh: () => Promise<void> }
+
+export function Console({ state, offline, refresh }: Props) {
+  const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
+  const [search, setSearch] = useState('')
+  const [open, setOpen] = useState<Open | null>(null)
+  const close = () => setOpen(null)
+
+  const group = state.groups.find(g => g.id === selected)
+  const text = search.trim().toLowerCase()
+  const devices = state.devices
+    .filter(d => !group || d.groups.includes(group.id))
+    .filter(d => (d.label + ' ' + d.id).toLowerCase().includes(text))
+    .sort((a, b) => Number(b.online) - Number(a.online) || a.label.localeCompare(b.label, 'fr', { numeric: true }))
+
+  return (
+    <>
+      <header className="top">
+        <strong>PoC Pro</strong>
+        {offline && <span className="warning" role="status">Connexion au serveur perdue, état non à jour</span>}
+        <nav>
+          <button onClick={() => setOpen({ kind: 'password' })}>Mot de passe</button>
+          <button onClick={async () => { await api.logout().catch(() => {}); await refresh() }}>Se déconnecter</button>
+        </nav>
+      </header>
+
+      <div className="layout">
+        <aside>
+          <div className="heading">
+            <h2>Groupes</h2>
+            <button onClick={() => setOpen({ kind: 'group' })}>Ajouter</button>
+          </div>
+          <ul className="groups">
+            <GroupRow name="Toutes les radios" devices={state.devices} online={state.devices.filter(d => d.online)}
+              active={!group} onSelect={() => setSelected(0)} />
+            {state.groups.map(g => (
+              <GroupRow key={g.id} name={g.name}
+                devices={state.devices.filter(d => d.groups.includes(g.id))}
+                online={state.devices.filter(d => d.online && d.group === g.id)}
+                active={g === group} onSelect={() => setSelected(g.id)} />
+            ))}
+          </ul>
+        </aside>
+
+        <main>
+          <div className="heading">
+            <h1>{group?.name ?? 'Toutes les radios'}</h1>
+            {group && (
+              <>
+                <button onClick={() => setOpen({ kind: 'group', group })}>Renommer</button>
+                <button onClick={() => setOpen({ kind: 'remove-group', group })}>Supprimer</button>
+              </>
+            )}
+            <input type="search" placeholder="Nom ou numéro de série" aria-label="Chercher une radio"
+              value={search} onChange={e => setSearch(e.target.value)} />
+            <button className="primary" onClick={() => setOpen({ kind: 'device' })}>Ajouter une radio</button>
+          </div>
+          {devices.length === 0 ? (
+            <p className="empty">{text ? 'Aucune radio ne correspond à cette recherche.' : 'Aucune radio ici pour le moment.'}</p>
+          ) : (
+            <div className="scroll">
+              <table>
+                <thead>
+                  <tr><th>Radio</th><th>État</th><th>Groupes autorisés</th><th>Priorité</th><th /></tr>
+                </thead>
+                <tbody>
+                  {devices.map(d => (
+                    <tr key={d.id} className={d.disabled ? 'disabled' : undefined}>
+                      <td><b>{d.label}</b><small>{d.id}</small></td>
+                      <td><Status device={d} groups={state.groups} /></td>
+                      <td>{state.groups.filter(g => d.groups.includes(g.id)).map(g => g.name).join(', ') || 'Aucun'}</td>
+                      <td>{d.priority}</td>
+                      <td className="actions">
+                        <button onClick={() => setOpen({ kind: 'device', device: d })} aria-label={`Modifier ${d.label}`}>Modifier</button>
+                        <button onClick={() => setOpen({ kind: 'renew-token', device: d })} aria-label={`Nouveau jeton pour ${d.label}`}>Jeton</button>
+                        <button onClick={() => setOpen({ kind: 'remove-device', device: d })} aria-label={`Supprimer ${d.label}`}>Supprimer</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </main>
+      </div>
+
+      {open?.kind === 'device' && (
+        <DeviceDialog device={open.device} groups={state.groups} defaultGroup={group?.id ?? state.groups[0]?.id}
+          refresh={refresh} onClose={() => setOpen(o => (o === open ? null : o))}
+          onToken={(id, token) => setOpen({ kind: 'token', id, token })} />
+      )}
+      {open?.kind === 'renew-token' && (
+        <RenewTokenDialog device={open.device} refresh={refresh} onClose={() => setOpen(o => (o === open ? null : o))}
+          onToken={(id, token) => setOpen({ kind: 'token', id, token })} />
+      )}
+      {open?.kind === 'token' && <TokenDialog id={open.id} token={open.token} onClose={close} />}
+      {open?.kind === 'remove-device' && <RemoveDeviceDialog device={open.device} refresh={refresh} onClose={close} />}
+      {open?.kind === 'group' && <GroupDialog group={open.group} refresh={refresh} onClose={close} />}
+      {open?.kind === 'remove-group' && (
+        <RemoveGroupDialog group={open.group} refresh={refresh} onClose={close}
+          count={state.devices.filter(d => d.groups.includes(open.group.id)).length} />
+      )}
+      {open?.kind === 'password' && <PasswordDialog onClose={close} />}
+    </>
+  )
+}
+
+type GroupRowProps = { name: string; devices: Device[]; online: Device[]; active: boolean; onSelect: () => void }
+
+function GroupRow({ name, devices, online, active, onSelect }: GroupRowProps) {
+  const speakers = online.filter(d => d.talking).map(d => d.label)
+  return (
+    <li>
+      <button aria-pressed={active} onClick={onSelect}>
+        <span>{name}</span>
+        <span className="count">{online.length} en ligne sur {devices.length}</span>
+        {speakers.length > 0 && <span className="talking">{speakers.join(', ')} {speakers.length > 1 ? 'parlent' : 'parle'}</span>}
+      </button>
+    </li>
+  )
+}
+
+function Status({ device, groups }: { device: Device; groups: Group[] }) {
+  const where = groups.find(g => g.id === device.group)?.name
+  if (device.disabled) return <span className="status">Désactivée</span>
+  if (!device.online) return <span className="status">Hors ligne</span>
+  return (
+    <span className={device.talking ? 'status talking' : 'status online'}>
+      {device.talking ? 'Parle' : 'En ligne'}{where && <small>{where}</small>}
+    </span>
+  )
+}

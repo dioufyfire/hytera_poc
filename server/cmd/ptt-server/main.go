@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,9 +12,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	"github.com/dioufyfire/hytera_poc/server/internal/admin"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/server"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
@@ -22,6 +25,7 @@ import (
 const usage = `Usage : ptt-server <commande> [options]
 
   init      crée le fichier de données avec un premier groupe
+  admin     crée un administrateur de la console, ou lui donne un nouveau mot de passe
   enroll    ajoute une radio et affiche son jeton
   dev-cert  crée un certificat de test pour le réseau local
   serve     démarre le serveur
@@ -35,7 +39,7 @@ func main() {
 		os.Exit(2)
 	}
 	commands := map[string]func([]string) error{
-		"init": initData, "enroll": enroll, "dev-cert": devCert, "serve": serve,
+		"init": initData, "admin": setAdmin, "enroll": enroll, "dev-cert": devCert, "serve": serve,
 	}
 	run, ok := commands[os.Args[1]]
 	if !ok {
@@ -56,6 +60,25 @@ func initData(args []string) error {
 	return store.Create(*data, *group)
 }
 
+func setAdmin(args []string) error {
+	f := flag.NewFlagSet("admin", flag.ExitOnError)
+	data := f.String("data", "ptt.json", "fichier de données")
+	user := f.String("user", "admin", "nom d'utilisateur")
+	f.Parse(args)
+	st, err := store.Open(*data)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	password := rand.Text()
+	if err := st.SetAdmin(*user, password); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "Mot de passe de %s, affiché une seule fois (à changer dans la console) :\n", *user)
+	fmt.Println(password)
+	return nil
+}
+
 func enroll(args []string) error {
 	f := flag.NewFlagSet("enroll", flag.ExitOnError)
 	data := f.String("data", "ptt.json", "fichier de données")
@@ -70,17 +93,18 @@ func enroll(args []string) error {
 	if *label == "" {
 		*label = *id
 	}
-	st, err := store.Load(*data)
+	st, err := store.Open(*data)
 	if err != nil {
 		return err
 	}
-	token, err := st.Enroll(store.Device{
+	defer st.Close()
+	token, err := st.AddDevice(store.Device{
 		ID: *id, Label: *label, Priority: *priority, Groups: []uint16{uint16(*group)},
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "Jeton de la radio, affiché une seule fois (redémarrer le serveur pour l'activer) :")
+	fmt.Fprintln(os.Stderr, "Jeton de la radio, affiché une seule fois :")
 	fmt.Println(token)
 	return nil
 }
@@ -94,16 +118,18 @@ func serve(args []string) error {
 	cert := f.String("cert", "", "certificat TLS")
 	key := f.String("key", "", "clé privée TLS")
 	proxy := f.Bool("behind-proxy", false, "HTTP sans TLS, uniquement derrière un proxy qui fait le TLS")
+	web := f.String("console", "", "dossier de la console web compilée (console-web/dist)")
 	f.Parse(args)
 	if *proxy == (*cert != "" && *key != "") {
 		return errors.New("indiquer soit -cert et -key, soit -behind-proxy")
 	}
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	st, err := store.Load(*data)
+	st, err := store.Open(*data)
 	if err != nil {
 		return err
 	}
+	defer st.Close()
 	addr, err := net.ResolveUDPAddr("udp", *voice)
 	if err != nil {
 		return err
@@ -115,15 +141,29 @@ func serve(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	s := server.New(st, hub.New(hub.DefaultLimits, time.Now), udp, *publicPort, log)
+	h := hub.New(hub.DefaultLimits, time.Now)
+	s := server.New(st, h, udp, *publicPort, log)
 	go s.Run(ctx)
-	hs := &http.Server{Addr: *listen, Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	mux := http.NewServeMux()
+	mux.Handle("/", s.Handler())
+	mux.Handle("/api/", admin.New(st, h, *proxy, log).Handler())
+	if *web != "" {
+		if _, err := os.Stat(filepath.Join(*web, "index.html")); err != nil {
+			return fmt.Errorf("console web introuvable, la compiler d'abord : %w", err)
+		}
+		mux.Handle("GET /{$}", admin.Static(*web))
+		mux.Handle("GET /assets/", admin.Static(*web))
+	}
+	if !st.HasAdmin() {
+		log.Warn("aucun administrateur : en créer un avec « ptt-server admin », serveur arrêté")
+	}
+	hs := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
 		hs.Close() // les radios se reconnectent d'elles-mêmes
 	}()
 
-	log.Info("serveur prêt", "https", *listen, "voix", *voice, "radios", len(st.Devices))
+	log.Info("serveur prêt", "https", *listen, "voix", *voice, "radios", len(st.Devices()))
 	if *proxy {
 		err = hs.ListenAndServe()
 	} else {

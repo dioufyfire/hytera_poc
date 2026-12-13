@@ -10,12 +10,15 @@ Il faut Go 1.27 ou plus récent.
 go build ./cmd/ptt-server
 go build ./cmd/radio-sim
 ./ptt-server init
+./ptt-server admin
 ./ptt-server enroll -id SERIE -label "Radio 1"
 ./ptt-server dev-cert -host 192.168.1.13,127.0.0.1
-./ptt-server serve -cert dev-cert.pem -key dev-key.pem
+./ptt-server serve -cert dev-cert.pem -key dev-key.pem -console ../console-web/dist
 ```
 
-`enroll` affiche le jeton de la radio une seule fois. Après un enrôlement, il faut redémarrer le serveur.
+`admin` et `enroll` affichent le mot de passe et le jeton une seule fois. La console est sur https://127.0.0.1:8443, une fois compilée comme l'explique [console-web/README.md](../console-web/README.md). Le navigateur avertit que le certificat de test est inconnu.
+
+Quand le serveur tourne, il réserve le fichier de données : radios et groupes se gèrent alors dans la console. En cas de mot de passe perdu, arrêter le serveur et relancer `./ptt-server admin`.
 
 Pour simuler une radio qui renvoie ce qu'elle entend :
 
@@ -27,10 +30,11 @@ En production, un proxy comme Caddy fait le TLS et le serveur se lance avec `ser
 
 ## Code
 
+- `internal/admin` : API de la console et connexion des administrateurs
 - `internal/hub` : règles des groupes et de la prise de parole, sans réseau
 - `internal/proto` : messages, trames voix et chiffrement
 - `internal/server` : WebSocket et UDP
-- `internal/store` : radios et groupes, dans un fichier JSON en attendant PostgreSQL
+- `internal/store` : radios, groupes et administrateurs, dans un fichier JSON en attendant PostgreSQL
 - `internal/client` : client radio en Go, pour les tests et `radio-sim`
 
 ```bash

@@ -1,0 +1,299 @@
+// Package admin est l'API de la console web : connexion des administrateurs, radios et groupes.
+// Elle est décrite dans docs/API_CONSOLE.md.
+package admin
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+
+	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/proto"
+	"github.com/dioufyfire/hytera_poc/server/internal/store"
+)
+
+const maxBody = 64 << 10
+
+type API struct {
+	store    *store.Store
+	hub      *hub.Hub
+	log      *slog.Logger
+	sessions *sessions
+	logins   *limiter
+	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
+}
+
+func New(st *store.Store, h *hub.Hub, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+}
+
+func (a *API) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/login", a.login)
+	mux.HandleFunc("POST /api/logout", a.logout)
+	for pattern, h := range map[string]func(http.ResponseWriter, *http.Request, string) error{
+		"GET /api/state":               a.state,
+		"POST /api/password":           a.password,
+		"POST /api/devices":            a.addDevice,
+		"PUT /api/devices/{id}":        a.setDevice,
+		"DELETE /api/devices/{id}":     a.removeDevice,
+		"POST /api/devices/{id}/token": a.renewToken,
+		"POST /api/groups":             a.addGroup,
+		"PUT /api/groups/{id}":         a.renameGroup,
+		"DELETE /api/groups/{id}":      a.removeGroup,
+	} {
+		mux.HandleFunc(pattern, a.private(h))
+	}
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		fail(w, http.StatusNotFound, "adresse inconnue")
+	})
+	// Refuse les requêtes envoyées par un autre site avec le cookie de l'administrateur.
+	return http.NewCrossOriginProtection().Handler(mux)
+}
+
+// private réserve une adresse aux administrateurs connectés et traduit les erreurs.
+func (a *API) private(h func(w http.ResponseWriter, r *http.Request, user string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := a.sessions.user(r)
+		if !ok {
+			fail(w, http.StatusUnauthorized, "connexion nécessaire")
+			return
+		}
+		err := h(w, r, user)
+		var invalid store.InvalidError
+		switch {
+		case err == nil:
+		case errors.As(err, &invalid):
+			fail(w, http.StatusBadRequest, invalid.Error())
+		case errors.Is(err, store.ErrNotFound):
+			fail(w, http.StatusNotFound, err.Error())
+		case errors.Is(err, store.ErrExists):
+			fail(w, http.StatusConflict, err.Error())
+		default:
+			a.log.Error("console", "err", err)
+			fail(w, http.StatusInternalServerError, "erreur du serveur, modification non enregistrée")
+		}
+	}
+}
+
+// audit garde une trace de chaque modification dans le journal du serveur.
+func (a *API) audit(user, action string, target any) {
+	a.log.Info("administration", "admin", user, "action", action, "cible", target)
+}
+
+// --- État ---
+
+type deviceState struct {
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Priority int      `json:"priority"`
+	Groups   []uint16 `json:"groups"`
+	Disabled bool     `json:"disabled"`
+	Online   bool     `json:"online"`
+	Group    uint16   `json:"group"` // groupe écouté, 0 : aucun
+	Talking  bool     `json:"talking"`
+}
+
+type state struct {
+	User    string        `json:"user"`
+	Groups  []store.Group `json:"groups"`
+	Devices []deviceState `json:"devices"`
+}
+
+func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
+	online := a.hub.Online()
+	out := state{User: user, Groups: a.store.Groups(), Devices: []deviceState{}}
+	for _, d := range a.store.Devices() {
+		s, ok := online[d.ID]
+		if d.Groups == nil {
+			d.Groups = []uint16{}
+		}
+		out.Devices = append(out.Devices, deviceState{
+			d.ID, d.Label, d.Priority, d.Groups, d.Disabled, ok, s.Group, s.Talking,
+		})
+	}
+	reply(w, http.StatusOK, out)
+	return nil
+}
+
+// --- Radios ---
+
+type deviceInput struct {
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Priority int      `json:"priority"`
+	Groups   []uint16 `json:"groups"`
+	Disabled bool     `json:"disabled"`
+}
+
+type tokenReply struct {
+	Token string `json:"token"`
+}
+
+func (a *API) addDevice(w http.ResponseWriter, r *http.Request, user string) error {
+	var in deviceInput
+	if err := read(w, r, &in); err != nil {
+		return err
+	}
+	token, err := a.store.AddDevice(store.Device{
+		ID: in.ID, Label: in.Label, Priority: in.Priority, Groups: in.Groups, Disabled: in.Disabled,
+	})
+	if err != nil {
+		return err
+	}
+	a.audit(user, "ajout radio", in.ID)
+	reply(w, http.StatusCreated, tokenReply{token})
+	return nil
+}
+
+func (a *API) setDevice(w http.ResponseWriter, r *http.Request, user string) error {
+	var in deviceInput
+	if err := read(w, r, &in); err != nil {
+		return err
+	}
+	id := r.PathValue("id")
+	before, active := a.store.Settings(id)
+	err := a.store.SetDevice(store.Device{
+		ID: id, Label: in.Label, Priority: in.Priority, Groups: in.Groups, Disabled: in.Disabled,
+	})
+	if err != nil {
+		return err
+	}
+	a.audit(user, "modification radio", id)
+	if after, ok := a.store.Settings(id); !ok {
+		a.hub.Kick(id, proto.ErrAuth)
+	} else if active && !after.Equal(before) {
+		a.hub.Kick(id, proto.ErrUpdated)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (a *API) renewToken(w http.ResponseWriter, r *http.Request, user string) error {
+	id := r.PathValue("id")
+	token, err := a.store.RenewToken(id)
+	if err != nil {
+		return err
+	}
+	a.audit(user, "nouveau jeton", id)
+	a.hub.Kick(id, proto.ErrAuth)
+	reply(w, http.StatusOK, tokenReply{token})
+	return nil
+}
+
+func (a *API) removeDevice(w http.ResponseWriter, r *http.Request, user string) error {
+	id := r.PathValue("id")
+	if err := a.store.RemoveDevice(id); err != nil {
+		return err
+	}
+	a.audit(user, "suppression radio", id)
+	a.hub.Kick(id, proto.ErrAuth)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// --- Groupes ---
+
+type groupInput struct {
+	Name string `json:"name"`
+}
+
+func (a *API) addGroup(w http.ResponseWriter, r *http.Request, user string) error {
+	var in groupInput
+	if err := read(w, r, &in); err != nil {
+		return err
+	}
+	g, err := a.store.AddGroup(in.Name)
+	if err != nil {
+		return err
+	}
+	a.audit(user, "ajout groupe", g.ID)
+	reply(w, http.StatusCreated, g)
+	return nil
+}
+
+func (a *API) renameGroup(w http.ResponseWriter, r *http.Request, user string) error {
+	var in groupInput
+	if err := read(w, r, &in); err != nil {
+		return err
+	}
+	id, err := groupID(r)
+	if err != nil {
+		return err
+	}
+	members := a.members(id)
+	if err := a.store.RenameGroup(id, in.Name); err != nil {
+		return err
+	}
+	a.audit(user, "modification groupe", id)
+	a.refresh(members)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (a *API) removeGroup(w http.ResponseWriter, r *http.Request, user string) error {
+	id, err := groupID(r)
+	if err != nil {
+		return err
+	}
+	members := a.members(id)
+	if err := a.store.RemoveGroup(id); err != nil {
+		return err
+	}
+	a.audit(user, "suppression groupe", id)
+	a.refresh(members)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func groupID(r *http.Request) (uint16, error) {
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 16)
+	if err != nil {
+		return 0, store.ErrNotFound
+	}
+	return uint16(id), nil
+}
+
+// members donne les radios qui ont accès à un groupe.
+func (a *API) members(group uint16) []string {
+	var out []string
+	for _, d := range a.store.Devices() {
+		for _, g := range d.Groups {
+			if g == group {
+				out = append(out, d.ID)
+			}
+		}
+	}
+	return out
+}
+
+// refresh fait reconnecter des radios pour qu'elles reçoivent leurs nouveaux groupes.
+func (a *API) refresh(devices []string) {
+	for _, id := range devices {
+		a.hub.Kick(id, proto.ErrUpdated)
+	}
+}
+
+// --- JSON ---
+
+func read(w http.ResponseWriter, r *http.Request, into any) error {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	d.DisallowUnknownFields()
+	if d.Decode(into) != nil {
+		return store.InvalidError("demande illisible")
+	}
+	return nil
+}
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, status int, message string) {
+	reply(w, status, map[string]string{"error": message})
+}

@@ -1,0 +1,33 @@
+# Console web
+
+Administration d'une organisation : radios, groupes et activité en direct. Faite avec React, TypeScript et Vite. L'API est décrite dans [docs/API_CONSOLE.md](../docs/API_CONSOLE.md).
+
+Il faut Node.js 22 ou plus récent et pnpm.
+
+## Développer
+
+Lancer d'abord `ptt-server` sur le port 8443 (voir [server/README.md](../server/README.md)), puis :
+
+```bash
+pnpm install
+pnpm dev
+```
+
+La console s'ouvre sur http://localhost:5173 et se met à jour à chaque fichier enregistré. Utiliser Chrome, Edge ou Firefox : Safari refuse le cookie de connexion sur une adresse `http`.
+
+## Compiler
+
+```bash
+pnpm build
+```
+
+Le serveur sert ensuite le résultat avec `ptt-server serve -console ../console-web/dist`.
+
+## Code
+
+- `src/api.ts` : appels au serveur et types
+- `src/App.tsx` : connexion et mise à jour de l'état
+- `src/Console.tsx` : écran principal
+- `src/DeviceDialogs.tsx`, `src/GroupDialogs.tsx`, `src/PasswordDialog.tsx` : fenêtres
+- `src/ui.tsx` : éléments partagés
+- `src/style.css` : couleurs et mise en page

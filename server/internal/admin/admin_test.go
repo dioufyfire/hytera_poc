@@ -1,0 +1,212 @@
+package admin
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/proto"
+	"github.com/dioufyfire/hytera_poc/server/internal/store"
+)
+
+const password = "un mot de passe de test"
+
+type bench struct {
+	t      *testing.T
+	store  *store.Store
+	hub    *hub.Hub
+	api    http.Handler
+	cookie *http.Cookie
+}
+
+func newBench(t *testing.T) *bench {
+	path := filepath.Join(t.TempDir(), "ptt.json")
+	if err := store.Create(path, "Général"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if err := st.SetAdmin("admin", password); err != nil {
+		t.Fatal(err)
+	}
+	h := hub.New(hub.DefaultLimits, time.Now)
+	return &bench{t: t, store: st, hub: h, api: New(st, h, false, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler()}
+}
+
+// call envoie une demande, vérifie le code de réponse et décode la réponse dans out.
+func (b *bench) call(method, path, body string, status int, out any) *httptest.ResponseRecorder {
+	b.t.Helper()
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	if b.cookie != nil {
+		r.AddCookie(b.cookie)
+	}
+	w := httptest.NewRecorder()
+	b.api.ServeHTTP(w, r)
+	if w.Code != status {
+		b.t.Fatalf("%s %s : %d %s, attendu %d", method, path, w.Code, w.Body, status)
+	}
+	if out != nil {
+		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+	return w
+}
+
+func (b *bench) login(password string, status int) {
+	b.t.Helper()
+	w := b.call("POST", "/api/login", `{"user":"admin","password":"`+password+`"}`, status, nil)
+	if status == 204 {
+		b.cookie = w.Result().Cookies()[0]
+	}
+}
+
+type peer struct{ closed string }
+
+func (p *peer) Control(proto.Message) {}
+func (p *peer) Voice(proto.Frame)     {}
+func (p *peer) Close(code string)     { p.closed = code }
+
+func (b *bench) connect(id string) *peer {
+	p := &peer{}
+	s := &hub.Session{Device: id, Label: id, Allowed: []uint16{1}}
+	b.hub.Connect(s, p, func() {})
+	b.hub.Join(s, 1)
+	return p
+}
+
+func TestToutExigeUneConnexion(t *testing.T) {
+	b := newBench(t)
+	for _, c := range []string{
+		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
+		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
+	} {
+		method, path, _ := strings.Cut(c, " ")
+		b.call(method, path, "{}", 401, nil)
+	}
+	b.cookie = &http.Cookie{Name: cookieName, Value: "invente"}
+	b.call("GET", "/api/state", "", 401, nil)
+}
+
+func TestConnexion(t *testing.T) {
+	b := newBench(t)
+	b.login("faux", 403)
+	b.login(password, 204)
+	if c := b.cookie; !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode {
+		t.Errorf("cookie mal protégé : %+v", c)
+	}
+	b.call("GET", "/api/state", "", 200, nil)
+
+	old := b.cookie
+	b.call("POST", "/api/password", `{"current":"faux","new":"un autre mot de passe"}`, 403, nil)
+	b.call("POST", "/api/password", `{"current":"`+password+`","new":"court"}`, 400, nil)
+	w := b.call("POST", "/api/password", `{"current":"`+password+`","new":"un autre mot de passe"}`, 204, nil)
+	b.call("GET", "/api/state", "", 401, nil) // l'ancienne connexion est fermée
+	b.cookie = w.Result().Cookies()[0]
+	b.call("GET", "/api/state", "", 200, nil)
+	b.call("POST", "/api/logout", "", 204, nil)
+	b.call("GET", "/api/state", "", 401, nil)
+	b.cookie = old
+	b.login(password, 403)
+}
+
+func TestTropDEssais(t *testing.T) {
+	b := newBench(t)
+	for range maxFailures {
+		b.login("faux", 403)
+	}
+	b.login(password, 429)
+}
+
+func TestAutreSiteRefuse(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	r := httptest.NewRequest("POST", "/api/groups", strings.NewReader(`{"name":"Pirate"}`))
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	r.AddCookie(b.cookie)
+	w := httptest.NewRecorder()
+	b.api.ServeHTTP(w, r)
+	if w.Code != 403 || len(b.store.Groups()) != 1 {
+		t.Errorf("demande d'un autre site : %d", w.Code)
+	}
+}
+
+func TestRadiosEnDirect(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	var added tokenReply
+	b.call("POST", "/api/devices", `{"id":"A","label":"Accueil","groups":[1]}`, 201, &added)
+	b.call("POST", "/api/devices", `{"id":"A","label":"Accueil","groups":[1]}`, 409, nil)
+	b.call("POST", "/api/devices", `{"id":"B","label":"","groups":[1]}`, 400, nil)
+	b.call("POST", "/api/devices", `pas du json`, 400, nil)
+	if _, ok := b.store.Authenticate("A", added.Token); !ok {
+		t.Error("le jeton donné doit marcher")
+	}
+
+	p := b.connect("A")
+	var got state
+	b.call("GET", "/api/state", "", 200, &got)
+	if d := got.Devices[0]; !d.Online || d.Group != 1 || d.Label != "Accueil" {
+		t.Errorf("état : %+v", d)
+	}
+	if body := b.call("GET", "/api/state", "", 200, nil).Body.String(); strings.Contains(body, "token") || strings.Contains(body, "pbkdf2") {
+		t.Error("l'état ne doit contenir aucun secret")
+	}
+
+	// Enregistrer sans rien changer ne coupe pas la radio.
+	b.call("PUT", "/api/devices/A", `{"label":"Accueil","groups":[1]}`, 204, nil)
+	if p.closed != "" {
+		t.Errorf("coupée sans raison : %s", p.closed)
+	}
+	for _, c := range []struct{ method, path, body, code string }{
+		{"PUT", "/api/devices/A", `{"label":"Entrée","groups":[1]}`, proto.ErrUpdated},
+		{"PUT", "/api/groups/1", `{"name":"Tous"}`, proto.ErrUpdated},
+		{"PUT", "/api/devices/A", `{"label":"Entrée","groups":[1],"disabled":true}`, proto.ErrAuth},
+		{"DELETE", "/api/groups/1", ``, proto.ErrUpdated},
+		{"DELETE", "/api/devices/A", ``, proto.ErrAuth},
+	} {
+		p := b.connect("A")
+		b.call(c.method, c.path, c.body, 204, nil)
+		if p.closed != c.code {
+			t.Errorf("%s %s : fermée avec %q, attendu %q", c.method, c.path, p.closed, c.code)
+		}
+	}
+	b.call("PUT", "/api/devices/A", `{"label":"Entrée"}`, 404, nil)
+	b.call("DELETE", "/api/groups/99999", "", 404, nil)
+}
+
+func TestNouveauJeton(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	var first, second tokenReply
+	b.call("POST", "/api/devices", `{"id":"A","label":"A","groups":[]}`, 201, &first)
+	p := b.connect("A")
+	b.call("POST", "/api/devices/A/token", "", 200, &second)
+	if _, ok := b.store.Authenticate("A", first.Token); ok || p.closed != proto.ErrAuth {
+		t.Error("l'ancien jeton doit être refusé et la radio coupée")
+	}
+	if _, ok := b.store.Authenticate("A", second.Token); !ok {
+		t.Error("le nouveau jeton doit marcher")
+	}
+}
+
+func TestAdresseDerriereProxy(t *testing.T) {
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("X-Forwarded-For", "1.1.1.1, 2.2.2.2")
+	if got := (&API{proxy: true}).client(r); got != "2.2.2.2" {
+		t.Errorf("derrière un proxy : %s", got)
+	}
+	if got := (&API{}).client(r); got != "192.0.2.1" {
+		t.Errorf("en direct : %s", got)
+	}
+}

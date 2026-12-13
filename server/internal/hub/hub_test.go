@@ -159,3 +159,25 @@ func TestGroupeInterdit(t *testing.T) {
 	w.Request(a) // toujours dans le groupe 1
 	pa.expect(t, proto.TypeGranted)
 }
+
+func TestExclusionEtEtat(t *testing.T) {
+	w := newWorld()
+	a, _ := w.radio("A", 0)
+	_, peerB := w.radio("B", 0)
+	w.Request(a)
+	if got := w.Online(); got["A"] != (Status{1, true}) || got["B"] != (Status{1, false}) {
+		t.Fatalf("état : %v", got)
+	}
+	peerB.got = nil
+	w.Kick("A", proto.ErrUpdated)
+	w.Kick("INCONNUE", proto.ErrUpdated) // sans effet
+	peerB.expect(t, proto.TypeIdle)      // la parole est rendue
+	if _, ok := w.Online()["A"]; ok {
+		t.Error("la radio exclue reste en ligne")
+	}
+	w.Request(a) // une liaison exclue n'a plus aucun droit
+	w.Join(a, 1)
+	if len(w.Online()) != 1 {
+		t.Error("la radio exclue est revenue")
+	}
+}

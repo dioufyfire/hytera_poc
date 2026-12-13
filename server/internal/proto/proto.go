@@ -28,6 +28,7 @@ const (
 	ErrGroup      = "group"       // groupe inconnu ou non autorisé
 	ErrBadMessage = "bad_message" // message illisible ou inattendu
 	ErrReplaced   = "replaced"    // la même radio s'est connectée ailleurs
+	ErrUpdated    = "updated"     // réglages modifiés : se reconnecter pour les recevoir
 )
 
 // Raisons de floor_revoked.
