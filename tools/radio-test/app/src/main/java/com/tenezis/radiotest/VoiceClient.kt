@@ -28,6 +28,10 @@ private const val SERVER_PORT = 50001
 private const val BITRATE = 16000
 private const val PLAY_RATE = 48000 // débit natif de la radio : évite une conversion
 const val PACKET_MS = 60
+
+// Chaque trame attend un peu avant l'envoi. Le bruit du bouton commence environ 60 ms avant
+// que l'app apprenne le relâchement : ce délai permet de jeter la trame qui le contient.
+private const val HOLD_MS = 40L
 private const val PACKET_SAMPLES = RATE * PACKET_MS / 1000
 private const val CATCH_UP_WINDOW = 8 // trames (environ 0,5 s)
 private const val JITTER_MS = 60L // réserve avant lecture, absorbe les irrégularités du réseau
@@ -59,6 +63,7 @@ class VoiceClient(
 
     @Volatile private var open = true
     @Volatile private var talking = false
+    @Volatile private var releasedAt = 0L
     private var talker: Thread? = null
 
     init {
@@ -79,14 +84,22 @@ class VoiceClient(
                 val level = VoiceLevel()
                 var peakIn = 0
                 var peakOut = 0
+                val tail = TailProbe()
                 transmit { pcm ->
                     val complete = rec.read(pcm, 0, pcm.size) == pcm.size
+                    tail.add(pcm)
                     peakIn = maxOf(peakIn, peak(pcm, pcm.size))
                     level.apply(pcm)
                     peakOut = maxOf(peakOut, peak(pcm, pcm.size))
                     complete
                 }
                 log("Niveau micro: pic $peakIn, envoye $peakOut")
+                // Deux trames de plus, jamais envoyées, pour situer le clic du bouton.
+                repeat(2) {
+                    val pcm = ShortArray(PACKET_SAMPLES)
+                    if (rec.read(pcm, 0, pcm.size) == pcm.size) tail.add(pcm)
+                }
+                log("Fin: ${tail.describe(releasedAt)}")
             } catch (e: IllegalStateException) {
                 log("Emission KO: ${e.message}")
             } finally {
@@ -95,7 +108,12 @@ class VoiceClient(
         }
     }
 
-    fun stopTalking() { talking = false }
+    /** Peut être appelé plusieurs fois pour un même relâchement : seul le premier compte. */
+    fun stopTalking() {
+        if (!talking) return
+        releasedAt = System.nanoTime()
+        talking = false
+    }
 
     /**
      * Demande la parole puis envoie ce que [fill] fournit, par trames de 60 ms,
@@ -114,7 +132,11 @@ class VoiceClient(
             while (talking && open && fill(pcm)) {
                 val t = System.nanoTime()
                 waiting.add(encoder.encode(pcm))
-                encodeNs += System.nanoTime() - t
+                val spent = System.nanoTime() - t
+                encodeNs += spent
+                val hold = HOLD_MS - spent / 1_000_000
+                if (hold > 0) Thread.sleep(hold)
+                if (!talking) break // relâché entre-temps : cette trame contient le clic
                 if (!granted) {
                     val answer: Byte? = answers.poll()
                     when (answer) {
@@ -239,6 +261,10 @@ class VoiceClient(
                     }
                     frame = incoming.poll(500, TimeUnit.MILLISECONDS)
                 }
+                // Opus prolonge le dernier son, que l'on éteint en 60 ms : pas de coupure nette.
+                val n = decoder.decode(null, pcm)
+                for (i in 0 until n) pcm[i] = (pcm[i] * (n - i) / n).toShort()
+                if (n > 0) track.write(pcm, 0, n)
             }
             track.stop()
             Thread.sleep(200) // laisse le tampon se vider
@@ -246,6 +272,23 @@ class VoiceClient(
         } finally {
             track.release()
         }
+    }
+}
+
+/** Garde les crêtes des dernières trames du micro, par tranches de 10 ms. */
+private class TailProbe {
+    private val frames = ArrayDeque<Pair<Long, List<Int>>>()
+
+    fun add(pcm: ShortArray) {
+        val peaks = pcm.toList().chunked(RATE / 100) { block -> block.maxOf { kotlin.math.abs(it.toInt()) } }
+        frames.addLast(System.nanoTime() to peaks)
+        if (frames.size > 5) frames.removeFirst()
+    }
+
+    /** Pour chaque trame : heure de lecture par rapport au relâchement, « envoyee » ou non, puis crêtes. */
+    fun describe(releasedAt: Long) = frames.joinToString(" ") { (at, peaks) ->
+        val ms = (at - releasedAt) / 1_000_000
+        "[$ms ms${if (ms < -HOLD_MS) " envoyee" else ""}: ${peaks.joinToString(",")}]"
     }
 }
 

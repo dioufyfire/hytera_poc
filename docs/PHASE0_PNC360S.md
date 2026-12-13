@@ -30,7 +30,7 @@ La bibliothèque Opus doit donc être compilée pour `armeabi-v7a`.
 
 Diffusion à écouter : `key.intent.action.onkeyevent`, avec les extras entiers `action` (0 = appui, 1 = relâchement) et `keycode`. Le récepteur doit être enregistré par un service au premier plan.
 
-Le firmware émet aussi `com.slacorp.eptt.android.PTT_PRESS`, `PTT_RELEASE`, `START_EMERGENCY_CALL` et `CANCEL_EMERGENCY_CALL`. Nous ne les utilisons pas.
+Le firmware émet aussi `com.slacorp.eptt.android.PTT_PRESS`, `PTT_RELEASE`, `START_EMERGENCY_CALL` et `CANCEL_EMERGENCY_CALL`. Seule `PTT_RELEASE` nous sert, pour réagir plus vite au relâchement.
 
 | Situation | Résultat |
 |---|---|
@@ -71,7 +71,17 @@ Il faut donc lire en 48 kHz avec `FLAG_LOW_LATENCY`. Le bout en bout comprend de
 
 Les mesures se font à un volume de 11 sur 15. Au maximum, elles deviennent irrégulières (bout en bout de 295 à 415 ms), sans doute parce que le bip sature et est détecté en retard.
 
-Mamadou a jugé la voix claire mais faible, volume au maximum. Le signal du micro est bas (crête relevée à 3345 sur 32767), l'app remonte donc le niveau avant l'envoi (`VoiceLevel.kt`).
+Mamadou a jugé la voix claire mais faible, volume au maximum. Le signal du micro est bas (crête relevée à 3345 sur 32767), l'app remonte donc le niveau avant l'envoi (`VoiceLevel.kt`). Mamadou juge le volume bon avec cette correction ; l'essai sur le terrain reste à faire.
+
+### Bruit au relâchement du PTT
+
+Le micro capte le bouton : petits bruits jusqu'à environ 80 ms avant que l'app apprenne le relâchement, puis le clic. Trois mesures le suppriment, ce que Mamadou a confirmé à l'écoute, dernier mot complet :
+
+- arrêt sur `com.slacorp.eptt.android.PTT_RELEASE`, émise environ 20 ms avant l'autre diffusion ;
+- chaque trame attend 40 ms avant l'envoi, et celle du relâchement est jetée ;
+- la fin du message est éteinte en 60 ms au lieu d'être coupée net.
+
+Avec cette attente, le bout en bout mesuré passe à environ 340 ms (335 à 401 ms selon les bips). C'est plus que les 40 ms attendues ; l'écart n'est pas expliqué.
 
 ## Points d'attention
 
@@ -84,4 +94,5 @@ Mamadou a jugé la voix claire mais faible, volume au maximum. Le signal du micr
 - [ ] Voix d'une radio à une autre par le serveur (prototype prêt, il manque une deuxième radio)
 - [ ] Correction automatique de l'horloge
 - [ ] PTT après une longue veille sur batterie
+- [ ] Volume sur le terrain, dans le bruit
 - [ ] Mêmes essais sur la PNC550

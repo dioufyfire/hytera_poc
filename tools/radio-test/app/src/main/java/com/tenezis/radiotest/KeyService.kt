@@ -21,6 +21,10 @@ class KeyService : Service() {
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == HardwareKeys.ACTION_PTT_RELEASE) {
+                client?.stopTalking() // plus rapide, ACTION_KEY suit et sert de secours
+                return
+            }
             val code = intent.getIntExtra("keycode", -1)
             val down = intent.getIntExtra("action", -1) == KeyEvent.ACTION_DOWN
             val name = when (code) {
@@ -49,7 +53,9 @@ class KeyService : Service() {
             .setContentTitle("Radio Test")
             .build()
         startForeground(1, notification)
-        registerReceiver(receiver, IntentFilter(HardwareKeys.ACTION_KEY))
+        val filter = IntentFilter(HardwareKeys.ACTION_KEY)
+        filter.addAction(HardwareKeys.ACTION_PTT_RELEASE)
+        registerReceiver(receiver, filter)
         Journal.add("Service pret")
     }
 
