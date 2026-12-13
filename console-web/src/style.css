@@ -29,6 +29,15 @@ button.danger { background: var(--danger); border-color: var(--danger); color: v
 
 .top { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: .7rem 1.2rem; background: var(--panel); border-bottom: 1px solid var(--line); }
 .top nav { margin-left: auto; display: flex; gap: .5rem; }
+.alarms { display: grid; gap: .6rem; padding: 1.2rem 1.2rem 0; max-width: 90rem; margin: auto; }
+.alarms:empty { display: none; }
+.alarm { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding: 1rem 1.2rem; border-radius: 8px; background: #b3261e; color: #fff; }
+.alarm div { display: grid; overflow-wrap: anywhere; }
+.alarm strong { font-size: 1.4rem; }
+.alarm button { background: #fff; border-color: #fff; color: #8c1d18; font-weight: 600; padding: .6rem 1rem; }
+.sound { margin: 0; color: var(--danger); }
+.alarms summary { cursor: pointer; color: var(--muted); }
+
 .layout { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.5rem; padding: 1.2rem; max-width: 90rem; margin: auto; }
 .heading { display: flex; align-items: center; gap: .6rem; min-height: 2.4rem; margin-bottom: .8rem; }
 aside .heading { justify-content: space-between; }

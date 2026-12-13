@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newStore(t *testing.T) (*Store, string) {
@@ -156,5 +157,34 @@ func TestAdministrateurs(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(path); strings.Contains(string(raw), "mot de passe") {
 		t.Error("le mot de passe ne doit pas être écrit sur le disque")
+	}
+}
+
+func TestHistoriqueDesAlertes(t *testing.T) {
+	s, path := newStore(t)
+	first, created, err := s.RaiseAlarm(Alarm{Key: "k", Device: "A", RaisedAt: time.Now()})
+	must(t, err)
+	if !created || first.ID != 1 {
+		t.Fatalf("première alerte : %+v", first)
+	}
+	// Une alerte en cours de la même radio n'est jamais doublée, même avec une autre clé.
+	again, created, err := s.RaiseAlarm(Alarm{Key: "autre", Device: "A"})
+	must(t, err)
+	if created || again.ID != 1 {
+		t.Errorf("doublon : %+v", again)
+	}
+	s.Close()
+	s = open(t, path)
+	if a := s.Alarms(); len(a) != 1 || !a[0].Active() {
+		t.Fatalf("une alerte en cours doit survivre au redémarrage : %+v", a)
+	}
+	s.data.Alarms = slices.Grow(s.data.Alarms, maxAlarms)
+	for i := range maxAlarms - 1 {
+		s.data.Alarms = append(s.data.Alarms, Alarm{ID: uint32(i + 2), Device: "B", AckedAt: time.Now()})
+	}
+	_, _, err = s.RaiseAlarm(Alarm{Key: "k", Device: "C"})
+	must(t, err)
+	if a := s.Alarms(); len(a) != maxAlarms || a[0].ID != 1 {
+		t.Errorf("%d alertes, la première %+v : l'alerte en cours doit rester", len(a), a[0])
 	}
 }

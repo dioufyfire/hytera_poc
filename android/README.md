@@ -6,7 +6,8 @@ App Android des radios. Elle se connecte à [ptt-server](../server/README.md) se
 
 - **PTT** : tenir, attendre le bip, parler, relâcher. Fonctionne aussi quand l'app n'est pas à l'écran.
 - **Haut / bas** puis **OK** : changer de groupe. Le choix est retenu.
-- Fond rouge : vous parlez. Fond vert : quelqu'un parle.
+- **SOS** : tenir 1,5 seconde. La radio sonne trois notes montantes quand le serveur a reçu l'alerte, et celles du groupe sonnent. Seul un responsable y met fin, dans la console.
+- Fond orange : alerte SOS en cours. Fond rouge : vous parlez. Fond vert : quelqu'un parle.
 
 ## Compiler
 
@@ -33,6 +34,7 @@ L'horloge de la radio doit être juste, sinon le certificat du serveur est refus
 - `PttService` : connexion, touches et prise de parole ; tourne en permanence
 - `ServerLink` et `VoiceProtocol` : WebSocket, UDP et chiffrement
 - `Talker`, `VoiceLevel`, `Player`, `Audio` : micro, niveau de la voix, lecture et bips
+- `Sos` : notre alerte, gardée jusqu'à sa prise en charge
 - `MainActivity` et `PttState` : écran
 - `HardwareKeys` : touches de la PNC360S
 - `Config` et `provision.sh` : préparation d'une radio

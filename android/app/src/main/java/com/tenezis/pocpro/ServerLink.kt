@@ -70,6 +70,10 @@ class ServerLink(private val config: Config, private val listener: Listener) {
         socket?.send(JSONObject().put("type", type).apply { if (group != null) put("group", group) }.toString())
     }
 
+    fun sendSos(key: String) {
+        socket?.send(JSONObject().put("type", "sos").put("key", key).toString())
+    }
+
     fun sendVoice(frame: Frame) {
         if (udp?.send(frame) != true) socket?.send(frame.encode().toByteString())
     }

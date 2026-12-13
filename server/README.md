@@ -30,8 +30,11 @@ L'installation sur un serveur est décrite dans [deploy/README.md](../deploy/REA
 
 En production, un proxy comme Caddy fait le TLS et le serveur se lance avec `serve -behind-proxy`. Le port HTTP ne doit alors jamais être exposé directement.
 
+Avec `-sos`, la radio simulée déclenche une alerte.
+
 ## Code
 
+- `internal/alarm` : alertes SOS
 - `internal/admin` : API de la console et connexion des administrateurs
 - `internal/hub` : règles des groupes et de la prise de parole, sans réseau
 - `internal/proto` : messages, trames voix et chiffrement

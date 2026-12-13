@@ -1,0 +1,37 @@
+// Sirène des alertes SOS, fabriquée par le navigateur : aucun fichier son, et elle continue quand
+// l'onglet est en arrière-plan.
+
+let context: AudioContext | null = null
+let siren: { stop: () => void } | null = null
+
+/** Le navigateur n'autorise le son qu'après un clic ou une touche dans la page. */
+export const soundReady = () => context?.state === 'running'
+
+export async function unlockSound() {
+  context ??= new AudioContext()
+  if (context.state !== 'running') await context.resume()
+}
+
+export function setSiren(on: boolean) {
+  if (!on) {
+    siren?.stop()
+    siren = null
+    return
+  }
+  if (siren || !context) return
+  const tone = new OscillatorNode(context, { type: 'square', frequency: 900 })
+  const sweep = new OscillatorNode(context, { type: 'square', frequency: 2 })
+  const depth = new GainNode(context, { gain: 250 })
+  const volume = new GainNode(context, { gain: 0.15 })
+  sweep.connect(depth).connect(tone.frequency) // alterne entre 650 et 1150 Hz
+  tone.connect(volume).connect(context.destination)
+  tone.start()
+  sweep.start()
+  siren = {
+    stop: () => {
+      tone.stop()
+      sweep.stop()
+      volume.disconnect()
+    },
+  }
+}

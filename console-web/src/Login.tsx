@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from './api'
 import { useAction } from './ui'
 
-export function Login({ onDone }: { onDone: () => Promise<void> }) {
+export function Login({ expired, onDone }: { expired: boolean; onDone: () => Promise<void> }) {
   const [user, setUser] = useState('admin')
   const [password, setPassword] = useState('')
   const { busy, error, run } = useAction()
@@ -20,6 +20,11 @@ export function Login({ onDone }: { onDone: () => Promise<void> }) {
       >
         <h1>PoC Pro</h1>
         <p>Administration des radios</p>
+        {expired && (
+          <p className="warning" role="alert">
+            Votre connexion a pris fin. Les alertes SOS ne sonnent plus ici : reconnectez-vous.
+          </p>
+        )}
         <label>
           Utilisateur
           <input value={user} onChange={e => setUser(e.target.value)} autoComplete="username" required />

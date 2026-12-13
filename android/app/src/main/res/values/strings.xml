@@ -15,5 +15,9 @@
     <string name="denied">Occupé</string>
     <string name="cut">Parole retirée</string>
     <string name="idle">PTT pour parler</string>
+    <string name="sos">SOS</string>
+    <string name="sos_from">SOS %1$s</string>
+    <string name="sos_sending">Envoi du SOS…</string>
+    <string name="sos_received">Alerte reçue</string>
     <string name="mic_error">Micro indisponible</string>
 </resources>

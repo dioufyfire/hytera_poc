@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/client"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
@@ -24,6 +25,7 @@ import (
 type bench struct {
 	t     *testing.T
 	store *store.Store
+	alarm *alarm.Center
 	http  *httptest.Server
 }
 
@@ -40,10 +42,12 @@ func newBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := server.New(st, hub.New(hub.DefaultLimits, time.Now), udp, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h, log := hub.New(hub.DefaultLimits, time.Now), slog.New(slog.NewTextHandler(io.Discard, nil))
+	alarms := alarm.New(st, h, log)
+	s := server.New(st, h, alarms, udp, 0, log)
 	ctx, cancel := context.WithCancel(context.Background())
 	go s.Run(ctx)
-	b := &bench{t, st, httptest.NewTLSServer(s.Handler())}
+	b := &bench{t, st, alarms, httptest.NewTLSServer(s.Handler())}
 	t.Cleanup(func() { cancel(); b.http.CloseClientConnections(); b.http.Close() })
 	return b
 }
@@ -52,6 +56,7 @@ type radio struct {
 	*client.Client
 	t       *testing.T
 	control chan proto.Message
+	sos     chan proto.Message
 	voice   chan voice
 }
 
@@ -81,10 +86,16 @@ func (b *bench) radio(id string, priority int, udp bool) *radio {
 
 func (b *bench) connect(id, token string, udp bool) *radio {
 	b.t.Helper()
-	r := &radio{t: b.t, control: make(chan proto.Message, 100), voice: make(chan voice, 100)}
+	r := &radio{t: b.t, control: make(chan proto.Message, 100), sos: make(chan proto.Message, 100), voice: make(chan voice, 100)}
 	opt := b.options(id, token)
 	opt.NoUDP = !udp
-	opt.OnControl = func(m proto.Message) { r.control <- m }
+	opt.OnControl = func(m proto.Message) {
+		if m.Type == proto.TypeSOS { // peut arriver avant la fin de la connexion
+			r.sos <- m
+		} else {
+			r.control <- m
+		}
+	}
 	opt.OnVoice = func(f proto.Frame, udp bool) { r.voice <- voice{f, udp} }
 	var err error
 	if r.Client, err = client.Dial(context.Background(), opt); err != nil {
@@ -111,6 +122,10 @@ func (r *radio) send(m proto.Message) {
 // wait attend un type de message en ignorant les autres.
 func (r *radio) wait(kind string) proto.Message {
 	r.t.Helper()
+	var source chan proto.Message
+	if kind == proto.TypeSOS {
+		source = r.sos
+	}
 	timeout := time.After(3 * time.Second)
 	for {
 		select {
@@ -118,6 +133,8 @@ func (r *radio) wait(kind string) proto.Message {
 			if m.Type == kind {
 				return m
 			}
+		case m := <-source:
+			return m
 		case <-timeout:
 			r.t.Fatalf("%s non reçu", kind)
 		}
@@ -204,5 +221,75 @@ func TestReconnexionFermeLAncienne(t *testing.T) {
 	case <-old.Done():
 	case <-time.After(3 * time.Second):
 		t.Error("l'ancienne liaison reste ouverte")
+	}
+}
+
+func TestSOS(t *testing.T) {
+	b := newBench(t)
+	if _, err := b.store.AddGroup("Autre"); err != nil {
+		t.Fatal(err)
+	}
+	connect := func(id string, groups ...uint16) *radio {
+		token, err := b.store.AddDevice(store.Device{ID: id, Label: "Radio " + id, Groups: groups})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b.connect(id, token, false)
+	}
+	chief := b.radio("CHEF", 10, false)
+	tokenA, err := b.store.AddDevice(store.Device{ID: "A", Label: "Radio A", Groups: []uint16{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := b.connect("A", tokenA, false)
+	elsewhere := connect("B", 1, 2)
+	elsewhere.send(proto.Message{Type: proto.TypeJoin, Group: 2})
+	elsewhere.wait(proto.TypeJoined)
+
+	a.send(proto.Message{Type: proto.TypeSOS}) // sans clé
+	if m := a.wait(proto.TypeError); m.Code != proto.ErrBadMessage {
+		t.Errorf("code : %s", m.Code)
+	}
+	sos := proto.Message{Type: proto.TypeSOS, Key: "cle-1"}
+	a.send(sos)
+	id := a.wait(proto.TypeSOSReceived).Alarm.ID
+	for _, r := range []*radio{chief, elsewhere} { // aussi celle qui écoute un autre groupe
+		if m := r.wait(proto.TypeSOS); m.Alarm.Label != "Radio A" || m.Alarm.ID != id {
+			t.Errorf("alerte : %+v", m.Alarm)
+		}
+	}
+	a.send(sos) // renvoyée : pas de doublon
+	if again := a.wait(proto.TypeSOSReceived).Alarm.ID; again != id || len(b.store.Alarms()) != 1 {
+		t.Errorf("alerte doublée : %d puis %d", id, again)
+	}
+
+	// En détresse, la radio prend la parole au plus prioritaire, qui ne peut pas la reprendre.
+	chief.send(proto.Message{Type: proto.TypeRequest})
+	chief.wait(proto.TypeGranted)
+	a.send(proto.Message{Type: proto.TypeRequest})
+	a.wait(proto.TypeGranted)
+	chief.wait(proto.TypeRevoked)
+	chief.send(proto.Message{Type: proto.TypeRequest})
+	chief.wait(proto.TypeDenied)
+
+	late := connect("C", 1) // arrive après l'alerte
+	late.wait(proto.TypeSOS)
+
+	a.Close()
+	<-a.Done()
+	if err := b.alarm.Ack(id, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if m := late.wait(proto.TypeSOSCleared); m.By != "admin" || m.Alarm.ID != id {
+		t.Errorf("prise en charge : %+v", m)
+	}
+	a = b.connect("A", tokenA, false) // absente pendant la prise en charge, elle redemande
+	a.send(sos)
+	if m := a.wait(proto.TypeSOSCleared); m.Key != sos.Key {
+		t.Errorf("clé : %q", m.Key)
+	}
+	a.send(proto.Message{Type: proto.TypeSOS, Key: "cle-2"})
+	if next := a.wait(proto.TypeSOSReceived).Alarm.ID; next == id {
+		t.Error("un nouvel appui doit créer une nouvelle alerte")
 	}
 }

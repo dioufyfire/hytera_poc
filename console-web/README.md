@@ -28,6 +28,7 @@ Le serveur sert ensuite le résultat avec `ptt-server serve -console ../console-
 - `src/api.ts` : appels au serveur et types
 - `src/App.tsx` : connexion et mise à jour de l'état
 - `src/Console.tsx` : écran principal
+- `src/Alarms.tsx`, `src/siren.ts` : alertes SOS et sirène
 - `src/DeviceDialogs.tsx`, `src/GroupDialogs.tsx`, `src/PasswordDialog.tsx` : fenêtres
 - `src/ui.tsx` : éléments partagés
 - `src/style.css` : couleurs et mise en page

@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"bufio"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
@@ -22,6 +24,7 @@ type bench struct {
 	t      *testing.T
 	store  *store.Store
 	hub    *hub.Hub
+	alarms *alarm.Center
 	api    http.Handler
 	cookie *http.Cookie
 }
@@ -40,7 +43,9 @@ func newBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	h := hub.New(hub.DefaultLimits, time.Now)
-	return &bench{t: t, store: st, hub: h, api: New(st, h, false, slog.New(slog.NewTextHandler(io.Discard, nil))).Handler()}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	alarms := alarm.New(st, h, log)
+	return &bench{t: t, store: st, hub: h, alarms: alarms, api: New(st, h, alarms, false, log).Handler()}
 }
 
 // call envoie une demande, vérifie le code de réponse et décode la réponse dans out.
@@ -90,6 +95,7 @@ func TestToutExigeUneConnexion(t *testing.T) {
 	for _, c := range []string{
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
+		"GET /api/events", "POST /api/alarms/1/ack",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 401, nil)
@@ -209,4 +215,67 @@ func TestAdresseDerriereProxy(t *testing.T) {
 	if got := (&API{}).client(r); got != "192.0.2.1" {
 		t.Errorf("en direct : %s", got)
 	}
+}
+
+func TestSOS(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	if _, err := b.store.AddDevice(store.Device{ID: "A", Label: "Accueil", Groups: []uint16{1}}); err != nil {
+		t.Fatal(err)
+	}
+	changes, stop := b.alarms.Watch()
+	defer stop()
+	s := &hub.Session{Device: "A", Label: "Accueil", Allowed: []uint16{1}}
+	b.hub.Connect(s, &peer{}, func() {})
+	b.alarms.Raise(s, "cle")
+	<-changes
+
+	var got state
+	b.call("GET", "/api/state", "", 200, &got)
+	if len(got.Alarms) != 1 || got.Alarms[0].AckedAt != nil || got.Alarms[0].Label != "Accueil" || got.Alarms[0].Group != 1 {
+		t.Fatalf("alerte en cours : %+v", got.Alarms)
+	}
+	b.call("POST", "/api/alarms/9/ack", "", 404, nil)
+	b.call("POST", "/api/alarms/1/ack", "", 204, nil)
+	<-changes
+	b.call("POST", "/api/alarms/1/ack", "", 204, nil) // déjà prise en charge : sans effet
+	b.call("GET", "/api/state", "", 200, &got)
+	if len(got.Alarms) != 1 || got.Alarms[0].AckedAt == nil || got.Alarms[0].AckedBy != "admin" {
+		t.Fatalf("alerte traitée : %+v", got.Alarms)
+	}
+}
+
+func TestEvenementsEnDirect(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	web := httptest.NewServer(b.api)
+	defer web.Close()
+	r, _ := http.NewRequest("GET", web.URL+"/api/events", nil)
+	r.AddCookie(b.cookie)
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := bufio.NewReader(resp.Body)
+	expect := func(want string) {
+		t.Helper()
+		for {
+			line, err := lines.ReadString('\n')
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.TrimSpace(line) != "" {
+				if strings.TrimSpace(line) != want {
+					t.Fatalf("reçu %q, attendu %q", line, want)
+				}
+				return
+			}
+		}
+	}
+	expect("data: ok")
+	s := &hub.Session{Device: "A", Label: "A"}
+	b.hub.Connect(s, &peer{}, func() {})
+	b.alarms.Raise(s, "cle")
+	expect("data: alarm")
 }

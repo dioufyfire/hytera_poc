@@ -9,6 +9,7 @@ const (
 	TypeJoin    = "join"
 	TypeRequest = "floor_request"
 	TypeRelease = "floor_release"
+	TypeSOS     = "sos" // aussi du serveur vers les radios du groupe
 
 	// Serveur vers radio.
 	TypeWelcome  = "welcome"
@@ -20,6 +21,9 @@ const (
 	TypeTaken    = "floor_taken"
 	TypeIdle     = "floor_idle"
 	TypeError    = "error"
+
+	TypeSOSReceived = "sos_received" // à la radio en détresse : le serveur a bien l'alerte
+	TypeSOSCleared  = "sos_cleared"  // à tous : un responsable a pris l'alerte en charge
 )
 
 // Codes d'erreur.
@@ -47,6 +51,12 @@ type Speaker struct {
 	Label   string `json:"label"`
 }
 
+type Alarm struct {
+	ID    uint32 `json:"id"`
+	Label string `json:"label"`           // radio en détresse
+	Group uint16 `json:"group,omitempty"` // groupe prévenu
+}
+
 // Message est l'enveloppe unique des messages de contrôle : seuls les champs utiles au type sont remplis.
 type Message struct {
 	Type string `json:"type"`
@@ -63,6 +73,10 @@ type Message struct {
 
 	Online  []string `json:"online,omitempty"`  // presence
 	Speaker *Speaker `json:"speaker,omitempty"` // joined, floor_denied, floor_taken
+
+	Key   string `json:"key,omitempty"`   // identifie l'alerte, choisie par la radio en détresse et connue d'elle seule
+	Alarm *Alarm `json:"alarm,omitempty"` // sos, sos_received, sos_cleared
+	By    string `json:"by,omitempty"`    // sos_cleared : le responsable
 
 	Reason string `json:"reason,omitempty"` // floor_revoked
 	Code   string `json:"code,omitempty"`   // error

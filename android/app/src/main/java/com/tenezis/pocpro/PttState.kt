@@ -17,6 +17,8 @@ data class PttState(
     val online: Int = 0,
     val speaker: String? = null,
     val talk: Talk = Talk.NONE,
+    val sos: SosState = SosState.NONE,
+    val alarms: List<Alarm> = emptyList(), // SOS des autres radios, en cours
 ) {
     companion object {
         /** État courant, écrit par le service et lu par l'écran, sur le thread principal. */

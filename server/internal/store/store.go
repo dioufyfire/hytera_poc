@@ -67,6 +67,7 @@ type data struct {
 	Groups  []Group  `json:"groups"`
 	Devices []Device `json:"devices"`
 	Admins  []Admin  `json:"admins,omitempty"`
+	Alarms  []Alarm  `json:"alarms,omitempty"` // de la plus ancienne à la plus récente
 }
 
 // Store peut être utilisé par plusieurs goroutines.
@@ -150,7 +151,9 @@ func (d data) check() error {
 func (s *Store) update(change func(*data) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	next := data{slices.Clone(s.data.Groups), slices.Clone(s.data.Devices), slices.Clone(s.data.Admins)}
+	next := data{
+		slices.Clone(s.data.Groups), slices.Clone(s.data.Devices), slices.Clone(s.data.Admins), slices.Clone(s.data.Alarms),
+	}
 	if err := change(&next); err != nil {
 		return err
 	}

@@ -24,6 +24,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `join` | `group` | rejoint un groupe et quitte le précédent |
 | `floor_request` | | demande la parole dans le groupe courant |
 | `floor_release` | | rend la parole |
+| `sos` | `key` | déclenche une alerte SOS |
 
 ### Serveur vers radio
 
@@ -36,6 +37,9 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `floor_revoked` | `group`, `reason` | parole retirée : `priority` ou `timeout` |
 | `floor_taken` | `group`, `speaker` | quelqu'un prend la parole |
 | `floor_idle` | `group` | la parole est libre |
+| `sos` | `alarm` | une autre radio est en détresse |
+| `sos_received` | `alarm`, `key` | le serveur a enregistré votre SOS |
+| `sos_cleared` | `alarm`, `by`, `key` pour la radio en détresse | un responsable a pris l'alerte en charge |
 | `error` | `code` | `auth`, `group`, `bad_message`, `replaced`, `updated` |
 
 ### Règles de parole
@@ -44,6 +48,13 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 - Une priorité strictement supérieure prend la parole à l'orateur en cours.
 - La parole est retirée après 60 secondes, ou après 3 secondes sans voix.
 - `floor_idle` peut arriver avant les derniers paquets voix : la radio finit de jouer sa réserve.
+
+## Alerte SOS
+
+- La radio choisit une `key` au hasard, l'enregistre, puis renvoie `sos` toutes les 3 secondes jusqu'à `sos_received`, et à chaque reconnexion jusqu'à `sos_cleared`. Le serveur ne crée qu'une alerte par `key`, et une seule alerte en cours par radio.
+- `alarm` contient `id`, `label` (la radio en détresse) et `group`. Le serveur prévient toutes les radios autorisées dans ce groupe, même si elles en écoutent un autre, et celles qui se connectent plus tard tant que l'alerte est en cours.
+- Tant que l'alerte est en cours, la radio en détresse passe avant toutes les priorités de parole.
+- Seule la console met fin à une alerte. Les alertes sont enregistrées et survivent au redémarrage du serveur.
 
 ## Voix
 

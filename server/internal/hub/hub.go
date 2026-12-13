@@ -35,6 +35,15 @@ type Session struct {
 
 	peer  Peer
 	group uint16 // 0 : aucun
+	sos   bool   // en détresse : passe avant toutes les priorités
+}
+
+// outranks dit si s peut couper la parole à o.
+func (s *Session) outranks(o *Session) bool {
+	if s.sos != o.sos {
+		return s.sos
+	}
+	return s.Priority > o.Priority
 }
 
 type floor struct {
@@ -99,6 +108,43 @@ func (h *Hub) Kick(device, code string) {
 	}
 }
 
+// SetEmergency donne ou retire la priorité absolue d'une radio en détresse.
+func (h *Hub) SetEmergency(device string, on bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.byDevice[device]; s != nil {
+		s.sos = on
+	}
+}
+
+// GroupOf renvoie le groupe écouté par une radio, 0 si aucun.
+func (h *Hub) GroupOf(s *Session) uint16 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return s.group
+}
+
+// Send envoie un message à une radio, si elle est connectée.
+func (h *Hub) Send(device string, m proto.Message) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.byDevice[device]; s != nil {
+		s.peer.Control(m)
+	}
+}
+
+// Notify envoie un message à toutes les radios autorisées dans un groupe, même si elles
+// en écoutent un autre, sauf à la radio except.
+func (h *Hub) Notify(group uint16, except string, m proto.Message) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, s := range h.byDevice {
+		if id != except && slices.Contains(s.Allowed, group) {
+			s.peer.Control(m)
+		}
+	}
+}
+
 // Status décrit une radio connectée.
 type Status struct {
 	Group   uint16 // 0 : aucun
@@ -154,7 +200,7 @@ func (h *Hub) Request(s *Session) {
 	}
 	f := h.floors[s.group]
 	if f != nil && f.holder != s {
-		if s.Priority <= f.holder.Priority {
+		if !s.outranks(f.holder) {
 			s.peer.Control(proto.Message{Type: proto.TypeDenied, Group: s.group, Speaker: speaker(f.holder)})
 			return
 		}
