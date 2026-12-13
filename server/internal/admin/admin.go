@@ -60,6 +60,7 @@ func (a *API) Handler() http.Handler {
 		"GET /api/history/{id}/audio":  a.playHistory,
 		"PUT /api/recording":           a.setRecording,
 		"GET /api/events":              a.events,
+		"GET /api/alarms":              a.listAlarms,
 		"POST /api/alarms/{id}/ack":    a.ackAlarm,
 	} {
 		mux.HandleFunc(pattern, a.private(h))
@@ -122,7 +123,7 @@ type state struct {
 	Console store.Console `json:"console"`
 	Groups  []store.Group `json:"groups"`
 	Devices []deviceState `json:"devices"`
-	Alarms  []alarmState  `json:"alarms"` // en cours et dernières traitées, la plus récente d'abord
+	Alarms  []alarmState  `json:"alarms"` // en cours, la plus récente d'abord
 	// Change avec chaque message : la console relit alors GET /api/messages.
 	Messages  int             `json:"messages"`
 	History   int64           `json:"history"` // de même avec GET /api/history
@@ -131,7 +132,7 @@ type state struct {
 
 func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 	online := a.hub.Online()
-	out := state{User: user, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.recentAlarms(), Messages: a.messages.Revision(),
+	out := state{User: user, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.alarmStates(true), Messages: a.messages.Revision(),
 		History: a.history.Revision(), Recording: a.store.Recording()}
 	for _, d := range a.store.Devices() {
 		s, ok := online[d.ID]

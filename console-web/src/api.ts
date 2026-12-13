@@ -71,10 +71,13 @@ export type Entry = {
   answered?: boolean
 }
 
+/** Un champ vide ne filtre pas. before est une heure en millisecondes. */
+export type HistoryFilter = { group?: number; device?: string; before?: number }
+
 /** Ce qui est enregistré, et la durée de conservation en jours. */
 export type Recording = { days: number; groups: boolean; private: boolean }
 
-export type State = { user: string; console: Console; groups: Group[]; devices: Device[]; alarms: Alarm[]; messages: number; history: number; recording: Recording }
+export type State = { user: string; console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; messages: number; history: number; recording: Recording }
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -124,7 +127,7 @@ export const api = {
   messages: () => call<Message[]>('GET', '/messages'),
   sendMessage: (message: { text: string } & ({ group: number } | { to: string })) => call('POST', '/messages', message),
 
-  history: (filter: { group?: number; device?: string; before?: number }) => {
+  history: (filter: HistoryFilter) => {
     const query = new URLSearchParams()
     for (const [key, value] of Object.entries(filter)) if (value) query.set(key, String(value))
     return call<Entry[]>('GET', `/history?${query}`)
@@ -132,6 +135,7 @@ export const api = {
   recording: (id: number) => `/api/history/${id}/audio`,
   setRecording: (recording: Recording) => call('PUT', '/recording', recording),
 
+  alarms: () => call<Alarm[]>('GET', '/alarms'),
   ackAlarm: (id: number) => call('POST', `/alarms/${id}/ack`),
 }
 

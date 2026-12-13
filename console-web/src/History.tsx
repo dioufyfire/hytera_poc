@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, type Device, type Entry, type Group, type Party, type Recording } from './api'
+import { AlarmHistory } from './AlarmHistory'
+import { api, type Alarm, type Device, type Entry, type Group, type HistoryFilter, type Party, type Recording } from './api'
 import { useAction } from './ui'
 
 const PAGE = 50 // éléments par réponse du serveur
@@ -13,49 +14,30 @@ type Props = {
   /** Groupe affiché, sinon tous, avec les appels privés. */
   group?: Group
   recording: Recording
-  /** Change à chaque nouvel élément. */
+  /** Change à chaque nouvelle prise de parole et à chaque appel. */
   revision: number
+  /** Alarmes en cours : leur historique est relu quand elles changent. */
+  alarms: Alarm[]
   onSettings: () => void
 }
 
-/** Historique des prises de parole et des appels privés, avec réécoute. */
-export function History({ groups, devices, group, recording, revision, onSettings }: Props) {
+/** Historique des voix ou des alarmes, au choix, avec les mêmes filtres. */
+export function History({ groups, devices, group, recording, revision, alarms, onSettings }: Props) {
+  const [kind, setKind] = useState<'voice' | 'alarms'>('voice')
   const [device, setDevice] = useState('')
   const [day, setDay] = useState('')
-  const [entries, setEntries] = useState<Entry[] | null>(null)
-  const [more, setMore] = useState(false) // il reste des éléments plus anciens
-  const [playing, setPlaying] = useState(0)
-  const { busy, error, run } = useAction()
-
   const end = day ? new Date(`${day}T00:00`) : null
   end?.setDate(end.getDate() + 1)
   const before = end?.getTime()
-
-  useEffect(() => { setEntries(null); setPlaying(0) }, [group?.id, device, before])
-  useEffect(() => {
-    let current = true
-    run(async () => {
-      const fresh = await api.history({ group: group?.id, device, before })
-      if (!current) return
-      // Les nouveaux s'ajoutent devant, sans perdre les anciens déjà chargés.
-      setEntries(old => {
-        if (!old) setMore(fresh.length === PAGE)
-        const last = fresh.at(-1)?.id ?? 0
-        return [...fresh, ...(old ?? []).filter(e => e.id < last)]
-      })
-    })
-    return () => { current = false }
-  }, [group?.id, device, before, revision])
-
-  const loadMore = () => run(async () => {
-    const older = await api.history({ group: group?.id, device, before: entries?.at(-1)?.id ?? before })
-    setMore(older.length === PAGE)
-    setEntries(old => [...(old ?? []), ...older])
-  })
+  const filter = { group: group?.id, device, before }
 
   return (
     <section className="history">
       <div className="filters">
+        <span className="views" role="group" aria-label="Historique à afficher">
+          <button aria-pressed={kind === 'voice'} onClick={() => setKind('voice')}>Voix</button>
+          <button aria-pressed={kind === 'alarms'} onClick={() => setKind('alarms')}>Alarmes</button>
+        </span>
         <label>
           Radio
           <select value={device} onChange={e => setDevice(e.target.value)}>
@@ -67,9 +49,54 @@ export function History({ groups, devices, group, recording, revision, onSetting
           Jusqu'au
           <input type="date" value={day} onChange={e => setDay(e.target.value)} />
         </label>
-        <button onClick={onSettings}>Enregistrement</button>
+        {kind === 'voice' && <button onClick={onSettings}>Enregistrement</button>}
       </div>
-      <p className="note">{rules(recording)}</p>
+      {kind === 'alarms' ? (
+        <AlarmHistory filter={filter} groups={groups} revision={alarms.map(a => a.id).join()} />
+      ) : (
+        <>
+          <p className="note">{rules(recording)}</p>
+          <VoiceHistory filter={filter} groups={groups} revision={revision} />
+        </>
+      )}
+    </section>
+  )
+}
+
+type VoiceProps = { filter: HistoryFilter; groups: Group[]; revision: number }
+
+/** Prises de parole et appels privés, avec réécoute. */
+function VoiceHistory({ filter, groups, revision }: VoiceProps) {
+  const { group, device, before } = filter
+  const [entries, setEntries] = useState<Entry[] | null>(null)
+  const [more, setMore] = useState(false) // il reste des éléments plus anciens
+  const [playing, setPlaying] = useState(0)
+  const { busy, error, run } = useAction()
+
+  useEffect(() => { setEntries(null); setPlaying(0) }, [group, device, before])
+  useEffect(() => {
+    let current = true
+    run(async () => {
+      const fresh = await api.history(filter)
+      if (!current) return
+      // Les nouveaux s'ajoutent devant, sans perdre les anciens déjà chargés.
+      setEntries(old => {
+        if (!old) setMore(fresh.length === PAGE)
+        const last = fresh.at(-1)?.id ?? 0
+        return [...fresh, ...(old ?? []).filter(e => e.id < last)]
+      })
+    })
+    return () => { current = false }
+  }, [group, device, before, revision])
+
+  const loadMore = () => run(async () => {
+    const older = await api.history({ ...filter, before: entries?.at(-1)?.id ?? before })
+    setMore(older.length === PAGE)
+    setEntries(old => [...(old ?? []), ...older])
+  })
+
+  return (
+    <>
       {error && <p className="error" role="alert">{error}</p>}
       {!entries ? !error && <p className="empty">Chargement</p> : entries.length === 0 ? <p className="empty">Rien à cette période.</p> : (
         <div className="scroll">
@@ -95,7 +122,7 @@ export function History({ groups, devices, group, recording, revision, onSetting
         </div>
       )}
       {entries && more && <button disabled={busy} onClick={loadMore}>Voir plus ancien</button>}
-    </section>
+    </>
   )
 }
 

@@ -111,7 +111,7 @@ func TestToutExigeUneConnexion(t *testing.T) {
 	for _, c := range []string{
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
-		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "POST /api/alarms/1/ack",
+		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "GET /api/alarms", "POST /api/alarms/1/ack",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 401, nil)
@@ -256,8 +256,13 @@ func TestSOS(t *testing.T) {
 	<-changes
 	b.call("POST", "/api/alarms/1/ack", "", 204, nil) // déjà prise en charge : sans effet
 	b.call("GET", "/api/state", "", 200, &got)
-	if len(got.Alarms) != 1 || got.Alarms[0].AckedAt == nil || got.Alarms[0].AckedBy != "admin" {
-		t.Fatalf("alerte traitée : %+v", got.Alarms)
+	if len(got.Alarms) != 0 {
+		t.Fatalf("alerte traitée encore en cours : %+v", got.Alarms)
+	}
+	var all []alarmState
+	b.call("GET", "/api/alarms", "", 200, &all)
+	if len(all) != 1 || all[0].AckedAt == nil || all[0].AckedBy != "admin" {
+		t.Fatalf("historique des alertes : %+v", all)
 	}
 }
 

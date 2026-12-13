@@ -38,7 +38,6 @@ button.danger { background: var(--danger); border-color: var(--danger); color: v
 .alarm button.second { background: transparent; color: #fff; }
 .alarm button:not(.second) { background: #fff; border-color: #fff; color: #8c1d18; font-weight: 600; padding: .6rem 1rem; }
 .sound { margin: 0; color: var(--danger); }
-.alarms summary { cursor: pointer; color: var(--muted); }
 
 .layout { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.5rem; padding: 1.2rem; max-width: 90rem; margin: auto; }
 .heading { display: flex; align-items: center; gap: .6rem; min-height: 2.4rem; margin-bottom: .8rem; }
