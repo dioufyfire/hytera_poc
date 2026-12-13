@@ -1,0 +1,99 @@
+# Prépare une radio branchée en USB à un PC Windows : installe PoC Pro, accorde ses droits et dépose
+# sa configuration. Équivalent de provision.sh. Lancé par preparer-radio.cmd.
+param(
+    [string]$Url = 'wss://pocpro.tenezis.pro/v1/radio',
+    [string]$Apk = (Join-Path $PSScriptRoot 'PoC-Pro.apk')
+)
+$ErrorActionPreference = 'Stop'
+$package = 'com.tenezis.pocpro'
+$folder = "/sdcard/Android/data/$package/files"
+
+function Find-Adb {
+    $local = Join-Path $PSScriptRoot 'platform-tools\adb.exe'
+    if (Test-Path $local) { return $local }
+    $command = Get-Command adb -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    throw "adb est introuvable. Installez-le avec « winget install --id=Google.PlatformTools -e », puis relancez."
+}
+
+# Lance adb et s'arrête à la première erreur.
+function Invoke-Adb {
+    $output = & $script:adb $args
+    if ($LASTEXITCODE -ne 0) { throw "échec de « adb $args » : $output" }
+    $output
+}
+
+# Donne le numéro de série de la seule radio branchée.
+function Get-Radio {
+    $lines = @(Invoke-Adb devices | Where-Object { $_ -match "^\S+\t" })
+    if ($lines.Count -eq 0) {
+        throw "aucune radio trouvée. Vérifiez le câble, le débogage USB, puis le pilote (voir LISEZMOI.txt)."
+    }
+    if ($lines.Count -gt 1) { throw 'plusieurs appareils sont branchés. Gardez une seule radio.' }
+    $serial, $state = $lines[0] -split "\t"
+    if ($state -ne 'device') { throw "la radio $serial n'est pas prête ($state). Acceptez le débogage USB sur son écran, puis relancez." }
+    $serial
+}
+
+function Read-Token {
+    if ($env:PTT_TOKEN) { return $env:PTT_TOKEN }
+    $secure = Read-Host 'Collez le jeton donné par la console (il reste caché)' -AsSecureString
+    (New-Object System.Net.NetworkCredential('', $secure)).Password.Trim()
+}
+
+# Une horloge fausse fait refuser le certificat du serveur.
+function Test-Clock {
+    $radio = [long]("$(Invoke-Adb shell date '+%s')".Trim())
+    $gap = [Math]::Abs([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $radio)
+    if ($gap -gt 300) { throw "l'horloge de la radio est fausse de $([Math]::Round($gap / 60)) minutes. Réglez la date, l'heure et le fuseau, puis relancez." }
+}
+
+function Wait-Connection {
+    for ($i = 0; $i -lt 15; $i++) {
+        Start-Sleep -Seconds 2
+        if (Invoke-Adb logcat -d -s PocPro | Select-String 'connecte, ' -Quiet) { return $true }
+    }
+    $false
+}
+
+$config = $null
+try {
+    if (-not (Test-Path $Apk)) { throw "fichier introuvable : $Apk" }
+    $adb = Find-Adb
+    $serial = Get-Radio
+    Write-Host "Radio trouvée, numéro de série : $serial"
+    Test-Clock
+    if (Invoke-Adb shell pm list packages com.shanlitech.ptt) {
+        throw "l'ancienne app PTT (Shanli) est encore installée et prendrait le micro. Désinstallez-la, puis relancez."
+    }
+
+    Write-Host 'Dans la console, ajoutez la radio avec ce numéro de série et copiez son jeton.'
+    $token = Read-Token
+    if (-not $token) { throw 'jeton vide.' }
+    $config = [IO.Path]::GetTempFileName()
+    [IO.File]::WriteAllText($config, (@{ url = $Url; device = $serial; token = $token } | ConvertTo-Json)) # UTF-8 sans BOM
+
+    Write-Host "Installation de l'app..."
+    Invoke-Adb install -r $Apk | Out-Null
+    Invoke-Adb shell pm grant $package android.permission.RECORD_AUDIO | Out-Null
+    Invoke-Adb shell pm grant $package android.permission.ACCESS_FINE_LOCATION | Out-Null
+    Invoke-Adb shell settings put secure location_providers_allowed +gps | Out-Null # allume le GPS
+    # Sans cette exemption, Android coupe le réseau de l'app pendant les longues veilles.
+    Invoke-Adb shell dumpsys deviceidle whitelist "+$package" | Out-Null
+    Invoke-Adb shell mkdir -p $folder | Out-Null
+    Invoke-Adb push $config "$folder/config.json" | Out-Null
+    Invoke-Adb logcat -c | Out-Null
+    # « -S » relance l'app pour qu'elle lise la nouvelle configuration.
+    Invoke-Adb shell am start -S -n "$package/.MainActivity" | Out-Null
+
+    Write-Host 'Connexion au serveur...'
+    if (-not (Wait-Connection)) {
+        throw "l'app est installée mais ne se connecte pas. Lisez l'écran de la radio, vérifiez le jeton, le réseau et l'APN."
+    }
+    Write-Host "Radio $serial prête et connectée." -ForegroundColor Green
+} catch {
+    Write-Host "Arrêt : $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+} finally {
+    if ($config) { Remove-Item $config -Force -ErrorAction SilentlyContinue }
+}
