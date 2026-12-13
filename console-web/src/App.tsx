@@ -4,13 +4,14 @@ import { Console } from './Console'
 import { Login } from './Login'
 
 const REFRESH_MS = 2000
+const EXPIRED = 'connexion-perdue' // gardé pendant le rechargement de la page
 
 /** Choisit entre la page de connexion et la console, et tient l'état à jour. */
 export function App() {
   const [state, setState] = useState<State | null>(null)
   const [signedOut, setSignedOut] = useState(false)
   const [offline, setOffline] = useState(false)
-  const [expired, setExpired] = useState(false)
+  const [expired, setExpired] = useState(() => sessionStorage.getItem(EXPIRED) !== null)
   const opened = useRef(false)
   const leaving = useRef(false) // déconnexion demandée, et non subie
 
@@ -19,12 +20,18 @@ export function App() {
       setState(await api.state())
       opened.current = true
       leaving.current = false
+      sessionStorage.removeItem(EXPIRED)
       setExpired(false)
       setSignedOut(false)
       setOffline(false)
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
-        if (opened.current && !leaving.current) setExpired(true)
+        if (opened.current && !leaving.current) {
+          // Souvent une mise à jour du serveur : la page rechargée est la nouvelle version.
+          sessionStorage.setItem(EXPIRED, '1')
+          location.reload()
+          return
+        }
         opened.current = false
         setState(null)
         setSignedOut(true)
