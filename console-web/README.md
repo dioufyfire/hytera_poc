@@ -32,6 +32,7 @@ Le serveur sert ensuite le résultat avec `ptt-server serve -console ../console-
 - `src/Map.tsx` : carte OpenStreetMap des positions, avec Leaflet
 - `src/voice.ts`, `src/VoiceBar.tsx`, `src/capture.worklet.js` : écoute et parole dans un groupe, avec WebCodecs
 - `src/Messages.tsx`, `src/TextsDialog.tsx` : messages écrits et réponses rapides
+- `src/History.tsx`, `src/RecordingDialog.tsx` : historique, réécoute et réglage de l'enregistrement
 - `src/DeviceDialogs.tsx`, `src/GroupDialogs.tsx`, `src/PasswordDialog.tsx` : fenêtres
 - `src/ui.tsx` : éléments partagés
 - `src/style.css` : couleurs et mise en page

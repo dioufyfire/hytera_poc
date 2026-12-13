@@ -56,7 +56,25 @@ export type Message = {
   status: Record<string, number>
 }
 
-export type State = { user: string; console: Console; groups: Group[]; devices: Device[]; alarms: Alarm[]; messages: number }
+export type Party = { device: string; user?: string; label: string }
+
+/** Prise de parole, ou appel privé terminé si call est vrai. */
+export type Entry = {
+  /** Heure de début, en millisecondes. */
+  id: number
+  from: Party
+  group?: number
+  to?: Party
+  ms: number
+  audio?: boolean
+  call?: boolean
+  answered?: boolean
+}
+
+/** Ce qui est enregistré, et la durée de conservation en jours. */
+export type Recording = { days: number; groups: boolean; private: boolean }
+
+export type State = { user: string; console: Console; groups: Group[]; devices: Device[]; alarms: Alarm[]; messages: number; history: number; recording: Recording }
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -105,6 +123,14 @@ export const api = {
 
   messages: () => call<Message[]>('GET', '/messages'),
   sendMessage: (message: { text: string } & ({ group: number } | { to: string })) => call('POST', '/messages', message),
+
+  history: (filter: { group?: number; device?: string; before?: number }) => {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(filter)) if (value) query.set(key, String(value))
+    return call<Entry[]>('GET', `/history?${query}`)
+  },
+  recording: (id: number) => `/api/history/${id}/audio`,
+  setRecording: (recording: Recording) => call('PUT', '/recording', recording),
 
   ackAlarm: (id: number) => call('POST', `/alarms/${id}/ack`),
 }

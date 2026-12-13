@@ -36,6 +36,7 @@ Avec `-sos`, la radio simulée déclenche une alerte.
 
 - `internal/alarm` : alertes SOS
 - `internal/admin` : API de la console et connexion des administrateurs
+- `internal/history` : historique et enregistrements, un dossier par jour dans `history/`
 - `internal/hub` : règles des groupes et de la prise de parole, sans réseau
 - `internal/message` : messages écrits et accusés, dans `messages.json`
 - `internal/position` : dernière position de chaque radio, dans `positions.json`

@@ -57,7 +57,7 @@ cd ~/pocpro && git pull && cd deploy && docker compose up -d --build --wait
 
 ## Sauvegarder
 
-`backup.sh` copie radios, groupes et administrateurs dans `deploy/backups` et garde 30 jours. Pour le lancer chaque nuit, ajouter avec `crontab -e` :
+`backup.sh` copie radios, groupes, administrateurs et messages dans `deploy/backups` et garde 30 jours. Les enregistrements vocaux n'en font pas partie : ils restent dans le dossier `history` du volume de données, environ 10 Mo par heure de parole. Pour le lancer chaque nuit, ajouter avec `crontab -e` :
 
 ```
 15 2 * * * $HOME/pocpro/deploy/backup.sh
