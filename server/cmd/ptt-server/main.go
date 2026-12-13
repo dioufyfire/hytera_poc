@@ -1,0 +1,136 @@
+// ptt-server est le serveur d'une organisation : contrôle en WebSocket, voix en UDP chiffré.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/server"
+	"github.com/dioufyfire/hytera_poc/server/internal/store"
+)
+
+const usage = `Usage : ptt-server <commande> [options]
+
+  init      crée le fichier de données avec un premier groupe
+  enroll    ajoute une radio et affiche son jeton
+  dev-cert  crée un certificat de test pour le réseau local
+  serve     démarre le serveur
+
+ptt-server <commande> -h affiche les options.
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	commands := map[string]func([]string) error{
+		"init": initData, "enroll": enroll, "dev-cert": devCert, "serve": serve,
+	}
+	run, ok := commands[os.Args[1]]
+	if !ok {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err := run(os.Args[2:]); err != nil {
+		fmt.Fprintln(os.Stderr, "erreur :", err)
+		os.Exit(1)
+	}
+}
+
+func initData(args []string) error {
+	f := flag.NewFlagSet("init", flag.ExitOnError)
+	data := f.String("data", "ptt.json", "fichier de données")
+	group := f.String("group", "Général", "nom du premier groupe")
+	f.Parse(args)
+	return store.Create(*data, *group)
+}
+
+func enroll(args []string) error {
+	f := flag.NewFlagSet("enroll", flag.ExitOnError)
+	data := f.String("data", "ptt.json", "fichier de données")
+	id := f.String("id", "", "numéro de série de la radio (obligatoire)")
+	label := f.String("label", "", "nom affiché (par défaut : le numéro de série)")
+	priority := f.Int("priority", 0, "priorité de parole, plus grand = plus prioritaire")
+	group := f.Uint("group", 1, "groupe autorisé")
+	f.Parse(args)
+	if *group > 65535 {
+		return errors.New("groupe trop grand")
+	}
+	if *label == "" {
+		*label = *id
+	}
+	st, err := store.Load(*data)
+	if err != nil {
+		return err
+	}
+	token, err := st.Enroll(store.Device{
+		ID: *id, Label: *label, Priority: *priority, Groups: []uint16{uint16(*group)},
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "Jeton de la radio, affiché une seule fois (redémarrer le serveur pour l'activer) :")
+	fmt.Println(token)
+	return nil
+}
+
+func serve(args []string) error {
+	f := flag.NewFlagSet("serve", flag.ExitOnError)
+	data := f.String("data", "ptt.json", "fichier de données")
+	listen := f.String("listen", ":8443", "adresse HTTPS")
+	voice := f.String("voice", ":50001", "adresse UDP de la voix")
+	publicPort := f.Int("voice-public-port", 0, "port UDP annoncé aux radios, s'il diffère")
+	cert := f.String("cert", "", "certificat TLS")
+	key := f.String("key", "", "clé privée TLS")
+	proxy := f.Bool("behind-proxy", false, "HTTP sans TLS, uniquement derrière un proxy qui fait le TLS")
+	f.Parse(args)
+	if *proxy == (*cert != "" && *key != "") {
+		return errors.New("indiquer soit -cert et -key, soit -behind-proxy")
+	}
+
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	st, err := store.Load(*data)
+	if err != nil {
+		return err
+	}
+	addr, err := net.ResolveUDPAddr("udp", *voice)
+	if err != nil {
+		return err
+	}
+	udp, err := net.ListenUDP("udp", addr)
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	s := server.New(st, hub.New(hub.DefaultLimits, time.Now), udp, *publicPort, log)
+	go s.Run(ctx)
+	hs := &http.Server{Addr: *listen, Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		<-ctx.Done()
+		hs.Close() // les radios se reconnectent d'elles-mêmes
+	}()
+
+	log.Info("serveur prêt", "https", *listen, "voix", *voice, "radios", len(st.Devices))
+	if *proxy {
+		err = hs.ListenAndServe()
+	} else {
+		err = hs.ListenAndServeTLS(*cert, *key)
+	}
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}

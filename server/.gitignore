@@ -1,0 +1,4 @@
+ptt.json
+*.pem
+/ptt-server
+/radio-sim
