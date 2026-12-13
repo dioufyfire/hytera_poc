@@ -27,6 +27,14 @@ Désinstaller ou désactiver d'abord toute autre app PTT, puis enrôler la radio
 PTT_TOKEN=JETON ./provision.sh wss://ptt.exemple.com/v1/radio
 ```
 
+Depuis un PC Windows, créer d'abord un kit avec la dernière app compilée, puis l'envoyer sur le PC et suivre son `LISEZMOI.txt`. Le kit ne contient aucun jeton :
+
+```bash
+windows/creer-kit.sh
+```
+
+Toutes les radios doivent recevoir une app compilée sur le même poste : Android refuse une mise à jour signée par un autre.
+
 Avec un serveur de test, ajouter le chemin de son certificat. L'app n'accepte alors que ce certificat.
 
 L'horloge de la radio doit être juste, sinon le certificat du serveur est refusé.
@@ -57,7 +65,7 @@ Le GPS a besoin du ciel : à l'intérieur, la console garde la dernière positio
 - `Locator` : position GPS
 - `MainActivity` et `PttState` : écran
 - `HardwareKeys` : touches de la PNC360S
-- `Config` et `provision.sh` : préparation d'une radio
+- `Config`, `provision.sh` et `windows/` : préparation d'une radio
 
 ## Réglage 4G
 
