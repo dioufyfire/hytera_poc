@@ -9,7 +9,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `POST /api/login` | `user`, `password` | ouvre une connexion de 12 heures, gardée dans un cookie |
 | `POST /api/logout` | | ferme la connexion |
 | `POST /api/password` | `current`, `new` | change le mot de passe et ferme les autres connexions |
-| `GET /api/state` | | groupes, radios et leur activité en direct, alertes SOS en cours et 10 dernières traitées |
+| `GET /api/state` | | groupes, radios et leur activité en direct, alertes SOS en cours |
 | `GET /api/voice?group={id}` | | WebSocket : écoute un groupe et y parle, voir plus bas |
 | `GET /api/voice?call={id}` | | WebSocket : appelle une radio en privé |
 | `PUT /api/console` | `label`, `priority`, `texts` | nom et priorité de parole de la console dans les groupes, réponses rapides des radios |
@@ -19,6 +19,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `GET /api/history/{id}/audio` | | enregistrement, en Ogg Opus |
 | `PUT /api/recording` | `days`, `groups`, `private` | durée de conservation en jours, voix des groupes et des appels privés enregistrées ou non |
 | `GET /api/events` | | reste ouvert (Server-Sent Events) et envoie un message à chaque changement d'alerte SOS |
+| `GET /api/alarms` | | alertes SOS, en cours et traitées, de la plus récente à la plus ancienne ; les 500 dernières sont gardées |
 | `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
 | `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location` | ajoute une radio et renvoie son `token` |
 | `PUT /api/devices/{id}` | les mêmes champs, `id` ignoré | remplace les réglages d'une radio |

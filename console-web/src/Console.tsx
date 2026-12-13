@@ -49,7 +49,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
     setSeen(last)
   }, [view, selected, messages, seen])
   const [focus, setFocus] = useState<{ id: string } | null>(null)
-  const sos = useMemo(() => new Set(state.alarms.filter(a => !a.acked_at).map(a => a.device)), [state.alarms])
+  const sos = useMemo(() => new Set(state.alarms.map(a => a.device)), [state.alarms])
   const close = () => setOpen(null)
   const locate = (id: string) => {
     setSelected(0) // sinon un filtre pourrait cacher la radio
@@ -138,7 +138,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
             <Messages messages={messages} groups={state.groups} devices={state.devices} group={group}
               to={writeTo} onTo={setWriteTo} onTexts={() => setOpen({ kind: 'texts' })} />
           ) : view === 'history' ? (
-            <History groups={state.groups} devices={state.devices} group={group} recording={state.recording}
+            <History groups={state.groups} alarms={state.alarms} devices={state.devices} group={group} recording={state.recording}
               revision={state.history} onSettings={() => setOpen({ kind: 'recording' })} />
           ) : devices.length === 0 ? (
             <p className="empty">{text ? 'Aucune radio ne correspond à cette recherche.' : 'Aucune radio ici pour le moment.'}</p>

@@ -8,6 +8,7 @@ const when = (date: string) => new Date(date).toLocaleString('fr', { dateStyle: 
 const TITLE = document.title
 
 type Props = {
+  /** En cours seulement. */
   alarms: Alarm[]
   groups: Group[]
   devices: Device[]
@@ -18,12 +19,10 @@ type Props = {
   onListen: (group: number) => void
 }
 
-/** Alertes SOS : en cours, avec la sirène, et dernières prises en charge. */
+/** Alertes SOS en cours, avec la sirène. */
 export function Alarms({ alarms, groups, devices, refresh, onLocate, listening, onListen }: Props) {
   const [sound, setSound] = useState(soundReady)
-  const active = alarms.filter(a => !a.acked_at)
-  const past = alarms.filter(a => a.acked_at)
-  const ringing = active.length > 0
+  const ringing = alarms.length > 0
 
   useEffect(() => {
     const unlock = () => unlockSound().then(() => setSound(soundReady()), () => {})
@@ -38,8 +37,8 @@ export function Alarms({ alarms, groups, devices, refresh, onLocate, listening, 
 
   useEffect(() => {
     setSiren(ringing)
-    document.title = ringing ? `SOS (${active.length}) ${TITLE}` : TITLE
-  }, [ringing, active.length, sound])
+    document.title = ringing ? `SOS (${alarms.length}) ${TITLE}` : TITLE
+  }, [ringing, alarms.length, sound])
   useEffect(() => () => { setSiren(false); document.title = TITLE }, [])
 
   return (
@@ -49,23 +48,11 @@ export function Alarms({ alarms, groups, devices, refresh, onLocate, listening, 
           Le son des alertes SOS est bloqué par le navigateur. <button>Activer le son</button>
         </p>
       )}
-      {active.map(a => (
+      {alarms.map(a => (
         <ActiveAlarm key={a.id} alarm={a} group={groups.find(g => g.id === a.group)?.name}
           device={devices.find(d => d.id === a.device)} refresh={refresh} onLocate={onLocate}
           listening={listening} onListen={onListen} />
       ))}
-      {past.length > 0 && (
-        <details>
-          <summary>Dernières alertes SOS prises en charge</summary>
-          <ul>
-            {past.map(a => (
-              <li key={a.id}>
-                <b>{a.label}</b>, le {when(a.raised_at)}. Prise en charge par {a.acked_by} le {when(a.acked_at!)}.
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
     </section>
   )
 }

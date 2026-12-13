@@ -10,10 +10,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 )
 
-const (
-	recentAcked = 10 // alertes déjà traitées montrées dans la console
-	heartbeat   = 20 * time.Second
-)
+const heartbeat = 20 * time.Second
 
 type alarmState struct {
 	ID       uint32     `json:"id"`
@@ -25,19 +22,25 @@ type alarmState struct {
 	AckedAt  *time.Time `json:"acked_at,omitempty"` // absent : en cours
 }
 
-func (a *API) recentAlarms() []alarmState {
-	out, acked := []alarmState{}, 0
+// alarmStates donne les alertes, la plus récente d'abord.
+func (a *API) alarmStates(onlyActive bool) []alarmState {
+	out := []alarmState{}
 	for _, v := range slices.Backward(a.store.Alarms()) {
+		if onlyActive && !v.Active() {
+			continue
+		}
 		s := alarmState{ID: v.ID, Device: v.Device, Label: v.Label, Group: v.Group, RaisedAt: v.RaisedAt, AckedBy: v.AckedBy}
 		if !v.Active() {
-			if acked++; acked > recentAcked {
-				continue
-			}
 			s.AckedAt = &v.AckedAt
 		}
 		out = append(out, s)
 	}
 	return out
+}
+
+func (a *API) listAlarms(w http.ResponseWriter, _ *http.Request, _ string) error {
+	reply(w, http.StatusOK, a.alarmStates(false))
+	return nil
 }
 
 func (a *API) ackAlarm(w http.ResponseWriter, r *http.Request, user string) error {
