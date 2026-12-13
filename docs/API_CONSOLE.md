@@ -12,7 +12,9 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `GET /api/state` | | groupes, radios et leur activité en direct, alertes SOS en cours et 10 dernières traitées |
 | `GET /api/voice?group={id}` | | WebSocket : écoute un groupe et y parle, voir plus bas |
 | `GET /api/voice?call={id}` | | WebSocket : appelle une radio en privé |
-| `PUT /api/console` | `label`, `priority` | nom et priorité de parole de la console dans les groupes |
+| `PUT /api/console` | `label`, `priority`, `texts` | nom et priorité de parole de la console dans les groupes, réponses rapides des radios |
+| `GET /api/messages` | | messages écrits, du plus ancien au plus récent |
+| `POST /api/messages` | `text` et soit `group`, soit `to` | écrit à un groupe ou à une radio |
 | `GET /api/events` | | reste ouvert (Server-Sent Events) et envoie un message à chaque changement d'alerte SOS |
 | `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
 | `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location` | ajoute une radio et renvoie son `token` |
@@ -30,6 +32,10 @@ La console redemande `state` toutes les 2 secondes, et tout de suite après un m
 ## Voix
 
 `/api/voice` place la console dans un groupe comme une radio de plus. Les messages sont ceux de [PROTOCOLE.md](PROTOCOLE.md), sans `auth` ni `welcome` : le serveur envoie `joined` dès l'ouverture, la console envoie `floor_request` et `floor_release`. La voix passe dans des messages binaires, en trames de 60 ms d'Opus. Avec `call`, le serveur répond `call_started` ou `call_failed` ; la console ferme la connexion à la fin de l'appel. Chaque onglet à l'écoute compte comme une présence dans le groupe.
+
+## Messages
+
+Dans `GET /api/messages`, `from` est la radio qui a écrit ; sans lui, c'est l'administrateur `by`. Un message sans `group` ni `to` est destiné à la console. `status` donne, pour chaque radio destinataire, 0 (en attente), 1 (reçu) ou 2 (lu). Le champ `messages` de `GET /api/state` change à chaque nouveauté : la console relit alors la liste.
 
 ## Sécurité
 

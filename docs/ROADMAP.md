@@ -23,7 +23,7 @@ Objectif : lever les risques avant d'écrire le produit.
 
 ## Phase 2 — Fonctions de base complètes (4 à 6 semaines)
 - [x] Appels privés 1-à-1.
-- [ ] Messagerie texte (groupe/privé, hors-ligne, accusés).
+- [x] Messagerie texte (groupe/privé, hors-ligne, accusés).
 - [x] GPS : remontée périodique, carte en direct.
 - [ ] GPS : historique de trajets.
 - [ ] Position approximative par le réseau quand le GPS ne capte pas, avec un service gratuit.

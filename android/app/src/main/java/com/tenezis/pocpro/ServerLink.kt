@@ -78,6 +78,15 @@ class ServerLink(private val config: Config, private val listener: Listener) {
         socket?.send(JSONObject().put("type", "sos").put("key", key).toString())
     }
 
+    fun sendText(text: JSONObject, key: String) {
+        socket?.send(JSONObject().put("type", "text").put("key", key).put("text", text).toString())
+    }
+
+    /** [type] : text_received ou text_read. */
+    fun sendTextStatus(type: String, id: Long) {
+        socket?.send(JSONObject().put("type", type).put("text", JSONObject().put("id", id)).toString())
+    }
+
     fun sendPosition(position: JSONObject) {
         socket?.send(JSONObject().put("type", "position").put("position", position).toString())
     }

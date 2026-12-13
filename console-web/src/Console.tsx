@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react'
-import { PRIVATE_CALL, type Device, type Group, type State } from './api'
+import { useEffect, useMemo, useState } from 'react'
+import { api, PRIVATE_CALL, type Device, type Group, type Message, type State } from './api'
 import { Alarms } from './Alarms'
 import { ConsoleDialog } from './ConsoleDialog'
 import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
 import { GroupDialog, RemoveGroupDialog } from './GroupDialogs'
 import { Map } from './Map'
+import { Messages } from './Messages'
 import { PasswordDialog } from './PasswordDialog'
+import { TextsDialog } from './TextsDialog'
 import { VoiceBar } from './VoiceBar'
 
 /** Fenêtre ouverte par-dessus la console. */
@@ -15,7 +17,9 @@ type Open =
   | { kind: 'token'; id: string; token: string }
   | { kind: 'group'; group?: Group }
   | { kind: 'remove-group'; group: Group }
-  | { kind: 'password' | 'console' }
+  | { kind: 'password' | 'console' | 'texts' }
+
+const SEEN = 'messages-vus' // dernier message vu, gardé par le navigateur
 
 type Props = { state: State; offline: boolean; refresh: () => Promise<void>; logout: () => Promise<void> }
 
@@ -23,10 +27,25 @@ export function Console({ state, offline, refresh, logout }: Props) {
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
-  const [view, setView] = useState<'list' | 'map'>('list')
+  const [view, setView] = useState<'list' | 'map' | 'messages'>('list')
   const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
   const heard = state.groups.find(g => g.id === listening)
   const [called, setCalled] = useState<Device | null>(null) // radio appelée en privé
+  const [messages, setMessages] = useState<Message[]>([])
+  const [writeTo, setWriteTo] = useState('') // radio à qui écrire
+  const [seen, setSeen] = useState(() => Number(localStorage.getItem(SEEN)))
+  const unseen = messages.filter(m => m.from && m.id > seen).length
+  useEffect(() => {
+    let current = true
+    api.messages().then(m => { if (current) setMessages(m) }, () => {})
+    return () => { current = false }
+  }, [state.messages, offline])
+  useEffect(() => {
+    const last = messages.at(-1)?.id ?? 0
+    if (view !== 'messages' || selected !== 0 || last <= seen) return // un groupe en cache une partie
+    localStorage.setItem(SEEN, String(last))
+    setSeen(last)
+  }, [view, selected, messages, seen])
   const [focus, setFocus] = useState<{ id: string } | null>(null)
   const sos = useMemo(() => new Set(state.alarms.filter(a => !a.acked_at).map(a => a.device)), [state.alarms])
   const close = () => setOpen(null)
@@ -95,6 +114,12 @@ export function Console({ state, offline, refresh, logout }: Props) {
             <span className="views" role="group" aria-label="Affichage">
               <button aria-pressed={view === 'list'} onClick={() => setView('list')}>Liste</button>
               <button aria-pressed={view === 'map'} onClick={() => { setFocus(null); setView('map') }}>Carte</button>
+              <button aria-pressed={view === 'messages'} onClick={() => {
+                if (unseen > 0) setSelected(0)
+                setView('messages')
+              }}>
+                Messages{unseen > 0 && <b className="badge">{unseen}<span className="hidden"> non vus</span></b>}
+              </button>
             </span>
             <input type="search" placeholder="Nom ou numéro de série" aria-label="Chercher une radio"
               value={search} onChange={e => setSearch(e.target.value)} />
@@ -102,6 +127,9 @@ export function Console({ state, offline, refresh, logout }: Props) {
           </div>
           {view === 'map' ? (
             <Map devices={devices} sos={sos} focus={focus} />
+          ) : view === 'messages' ? (
+            <Messages messages={messages} groups={state.groups} devices={state.devices} group={group}
+              to={writeTo} onTo={setWriteTo} onTexts={() => setOpen({ kind: 'texts' })} />
           ) : devices.length === 0 ? (
             <p className="empty">{text ? 'Aucune radio ne correspond à cette recherche.' : 'Aucune radio ici pour le moment.'}</p>
           ) : (
@@ -119,6 +147,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
                       <td>{d.priority}</td>
                       <td className="actions">
                         {d.online && !called && <button onClick={() => setCalled(d)} aria-label={`Appeler ${d.label}`}>Appeler</button>}
+                        <button onClick={() => { setWriteTo(d.id); setView('messages') }} aria-label={`Écrire à ${d.label}`}>Écrire</button>
                         <button onClick={() => setOpen({ kind: 'device', device: d })} aria-label={`Modifier ${d.label}`}>Modifier</button>
                         <button onClick={() => setOpen({ kind: 'renew-token', device: d })} aria-label={`Nouveau jeton pour ${d.label}`}>Jeton</button>
                         <button onClick={() => setOpen({ kind: 'remove-device', device: d })} aria-label={`Supprimer ${d.label}`}>Supprimer</button>
@@ -149,6 +178,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
           count={state.devices.filter(d => d.groups.includes(open.group.id)).length} />
       )}
       {open?.kind === 'console' && <ConsoleDialog console={state.console} refresh={refresh} onClose={close} />}
+      {open?.kind === 'texts' && <TextsDialog console={state.console} refresh={refresh} onClose={close} />}
       {open?.kind === 'password' && <PasswordDialog onClose={close} />}
     </>
   )
