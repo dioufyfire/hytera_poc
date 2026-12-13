@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
+	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
@@ -25,6 +26,7 @@ type API struct {
 	alarms   *alarm.Center
 	where    *position.Tracker
 	messages *message.Center
+	history  *history.Recorder
 	voice    Voice
 	log      *slog.Logger
 	sessions *sessions
@@ -32,8 +34,8 @@ type API struct {
 	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, messages *message.Center, voice Voice, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, where: positions, messages: messages, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, messages *message.Center, past *history.Recorder, voice Voice, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, alarms: alarms, where: positions, messages: messages, history: past, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
 }
 
 func (a *API) Handler() http.Handler {
@@ -54,6 +56,9 @@ func (a *API) Handler() http.Handler {
 		"PUT /api/console":             a.setConsole,
 		"GET /api/messages":            a.listMessages,
 		"POST /api/messages":           a.sendMessage,
+		"GET /api/history":             a.listHistory,
+		"GET /api/history/{id}/audio":  a.playHistory,
+		"PUT /api/recording":           a.setRecording,
 		"GET /api/events":              a.events,
 		"POST /api/alarms/{id}/ack":    a.ackAlarm,
 	} {
@@ -119,12 +124,15 @@ type state struct {
 	Devices []deviceState `json:"devices"`
 	Alarms  []alarmState  `json:"alarms"` // en cours et dernières traitées, la plus récente d'abord
 	// Change avec chaque message : la console relit alors GET /api/messages.
-	Messages int `json:"messages"`
+	Messages  int             `json:"messages"`
+	History   int64           `json:"history"` // de même avec GET /api/history
+	Recording store.Recording `json:"recording"`
 }
 
 func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 	online := a.hub.Online()
-	out := state{User: user, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.recentAlarms(), Messages: a.messages.Revision()}
+	out := state{User: user, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.recentAlarms(), Messages: a.messages.Revision(),
+		History: a.history.Revision(), Recording: a.store.Recording()}
 	for _, d := range a.store.Devices() {
 		s, ok := online[d.ID]
 		if d.Groups == nil {

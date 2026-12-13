@@ -18,9 +18,11 @@ const (
 )
 
 type call struct {
-	channel uint16
-	a, b    *Session
-	last    time.Time // dernière activité
+	channel  uint16
+	a, b     *Session
+	start    time.Time
+	last     time.Time // dernière activité
+	answered bool      // b a parlé
 }
 
 func (c *call) other(s *Session) *Session {
@@ -91,7 +93,8 @@ func (h *Hub) call(s, o *Session) {
 		fail(proto.CallBusy)
 		return
 	}
-	c := &call{channel: channel, a: s, b: o, last: h.now()}
+	now := h.now()
+	c := &call{channel: channel, a: s, b: o, start: now, last: now}
 	h.calls[channel] = c
 	h.members[channel] = map[*Session]bool{}
 	for _, m := range []*Session{s, o} {
@@ -133,7 +136,10 @@ func (h *Hub) hangUp(c *call, reason string) {
 		m.call, m.group = nil, 0
 		m.peer.Control(proto.Message{Type: proto.TypeCallEnded, Reason: reason})
 	}
-	delete(h.floors, c.channel)
+	h.endFloor(c.channel)
+	h.recorder.CallEnded(Call{
+		From: c.a.party(), To: c.b.party(), Start: c.start, Duration: h.now().Sub(c.start), Answered: c.answered,
+	})
 	delete(h.members, c.channel)
 	delete(h.calls, c.channel)
 	for _, m := range []*Session{c.a, c.b} {

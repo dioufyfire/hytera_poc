@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
+	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
@@ -29,6 +30,7 @@ type bench struct {
 	hub    *hub.Hub
 	alarms *alarm.Center
 	where  *position.Tracker
+	past   *history.Recorder
 	api    http.Handler
 	cookie *http.Cookie
 }
@@ -51,7 +53,13 @@ func newBench(t *testing.T) *bench {
 	alarms := alarm.New(st, h, log)
 	positions := position.Open(filepath.Join(t.TempDir(), "positions.json"), log)
 	messages := message.Open(filepath.Join(t.TempDir(), "messages.json"), st, h, log)
-	return &bench{t: t, store: st, hub: h, alarms: alarms, where: positions, api: New(st, h, alarms, positions, messages, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
+	past, err := history.Open(filepath.Join(t.TempDir(), "history"), st, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(past.Close)
+	h.Record(past)
+	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, api: New(st, h, alarms, positions, messages, past, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
 		fmt.Fprint(w, group, valid())
 	}, false, log).Handler()}
 }
@@ -103,7 +111,7 @@ func TestToutExigeUneConnexion(t *testing.T) {
 	for _, c := range []string{
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
-		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/events", "POST /api/alarms/1/ack",
+		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "POST /api/alarms/1/ack",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 401, nil)
@@ -362,5 +370,43 @@ func TestMessages(t *testing.T) {
 	b.call("GET", "/api/state", "", 200, &got)
 	if got.Console.Texts == nil || len(got.Console.Texts) != 0 {
 		t.Errorf("réponses : %v", got.Console.Texts)
+	}
+}
+
+func TestHistorique(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	s := &hub.Session{Device: "A", Label: "Accueil", Allowed: []uint16{1}}
+	b.hub.Connect(s, &peer{}, func() {})
+	b.hub.Join(s, 1)
+	b.hub.Request(s)
+	b.hub.Voice(s, proto.Frame{Kind: proto.KindVoice, Group: 1, Opus: []byte{0x58, 1, 2}})
+	b.hub.Release(s)
+	for deadline := time.Now().Add(3 * time.Second); b.past.Revision() == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("rien d'enregistré")
+		}
+	}
+	var list []history.Entry
+	b.call("GET", "/api/history?group=1&device=A", "", 200, &list)
+	if len(list) != 1 || !list[0].Audio || list[0].From.Label != "Accueil" {
+		t.Fatalf("historique : %+v", list)
+	}
+	w := b.call("GET", fmt.Sprintf("/api/history/%d/audio", list[0].ID), "", 200, nil)
+	if w.Header().Get("Content-Type") != "audio/ogg" || !strings.HasPrefix(w.Body.String(), "OggS") {
+		t.Errorf("son : %v", w.Header())
+	}
+	b.call("GET", "/api/history?group=2", "", 200, &list)
+	if len(list) != 0 {
+		t.Errorf("autre groupe : %+v", list)
+	}
+	b.call("GET", "/api/history?before=demain", "", 400, nil)
+	b.call("GET", "/api/history/1/audio", "", 404, nil)
+	b.call("PUT", "/api/recording", `{"days":0}`, 400, nil)
+	b.call("PUT", "/api/recording", `{"days":30,"groups":false,"private":true}`, 204, nil)
+	var got state
+	b.call("GET", "/api/state", "", 200, &got)
+	if got.Recording != (store.Recording{Days: 30, Private: true}) || got.History == 0 {
+		t.Errorf("état : %+v", got)
 	}
 }

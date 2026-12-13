@@ -35,7 +35,7 @@ func (s *Server) Console(w http.ResponseWriter, r *http.Request, user string, gr
 	c := &conn{
 		session: &hub.Session{
 			// Aucun numéro de série ne contient « : », et chaque onglet a le sien.
-			Device: "console:" + rand.Text(), Label: voice.Label, Priority: voice.Priority, CallAny: true,
+			Device: "console:" + rand.Text(), Label: voice.Label, User: user, Priority: voice.Priority, CallAny: true,
 		},
 		out: make(chan outgoing, queueSize), cancel: cancel,
 	}
