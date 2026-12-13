@@ -26,10 +26,12 @@ Objectif : lever les risques avant d'écrire le produit.
 - [ ] Messagerie texte (groupe/privé, hors-ligne, accusés).
 - [x] GPS : remontée périodique, carte en direct.
 - [ ] GPS : historique de trajets.
+- [ ] Position approximative par le réseau quand le GPS ne capte pas, avec un service gratuit.
 - [x] Alarmes SOS : touche d'urgence, alerte console sonore, acquittement.
 - [ ] Micro ouvert automatique après un SOS, en option.
 - [ ] Historique des appels avec enregistrement et réécoute.
-- [ ] Poste dispatcher web : parole/écoute depuis le navigateur, appels privés, carte et alarmes.
+- [x] Poste dispatcher web : parole et écoute depuis le navigateur, carte et alarmes.
+- [ ] Poste dispatcher web : appels privés.
 - [ ] Personnalisation logo + nom de l'organisation.
 - [ ] Interface tactile de l'app pour la PNC550.
 

@@ -2,7 +2,9 @@
 // l'onglet est en arrière-plan.
 
 let context: AudioContext | null = null
-let siren: { stop: () => void } | null = null
+let siren: { stop: () => void; volume: GainNode } | null = null
+let hushed = false
+const VOLUME = 0.15
 
 /** Le navigateur n'autorise le son qu'après un clic ou une touche dans la page. */
 export const soundReady = () => context?.state === 'running'
@@ -10,6 +12,12 @@ export const soundReady = () => context?.state === 'running'
 export async function unlockSound() {
   context ??= new AudioContext()
   if (context.state !== 'running') await context.resume()
+}
+
+/** Coupe le son de la sirène sans l'arrêter, le temps d'une conversation. */
+export function hushSiren(on: boolean) {
+  hushed = on
+  if (siren) siren.volume.gain.value = on ? 0 : VOLUME
 }
 
 export function setSiren(on: boolean) {
@@ -22,12 +30,13 @@ export function setSiren(on: boolean) {
   const tone = new OscillatorNode(context, { type: 'square', frequency: 900 })
   const sweep = new OscillatorNode(context, { type: 'square', frequency: 2 })
   const depth = new GainNode(context, { gain: 250 })
-  const volume = new GainNode(context, { gain: 0.15 })
+  const volume = new GainNode(context, { gain: hushed ? 0 : VOLUME })
   sweep.connect(depth).connect(tone.frequency) // alterne entre 650 et 1150 Hz
   tone.connect(volume).connect(context.destination)
   tone.start()
   sweep.start()
   siren = {
+    volume,
     stop: () => {
       tone.stop()
       sweep.stop()

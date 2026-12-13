@@ -23,14 +23,15 @@ type API struct {
 	hub      *hub.Hub
 	alarms   *alarm.Center
 	where    *position.Tracker
+	voice    Voice
 	log      *slog.Logger
 	sessions *sessions
 	logins   *limiter
 	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, where: positions, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, voice Voice, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, alarms: alarms, where: positions, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
 }
 
 func (a *API) Handler() http.Handler {
@@ -47,6 +48,8 @@ func (a *API) Handler() http.Handler {
 		"POST /api/groups":             a.addGroup,
 		"PUT /api/groups/{id}":         a.renameGroup,
 		"DELETE /api/groups/{id}":      a.removeGroup,
+		"GET /api/voice":               a.openVoice,
+		"PUT /api/console":             a.setConsole,
 		"GET /api/events":              a.events,
 		"POST /api/alarms/{id}/ack":    a.ackAlarm,
 	} {
@@ -107,6 +110,7 @@ type deviceState struct {
 
 type state struct {
 	User    string        `json:"user"`
+	Console store.Console `json:"console"`
 	Groups  []store.Group `json:"groups"`
 	Devices []deviceState `json:"devices"`
 	Alarms  []alarmState  `json:"alarms"` // en cours et dernières traitées, la plus récente d'abord
@@ -114,7 +118,7 @@ type state struct {
 
 func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 	online := a.hub.Online()
-	out := state{User: user, Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.recentAlarms()}
+	out := state{User: user, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.recentAlarms()}
 	for _, d := range a.store.Devices() {
 		s, ok := online[d.ID]
 		if d.Groups == nil {

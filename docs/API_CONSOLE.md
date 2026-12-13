@@ -10,6 +10,8 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `POST /api/logout` | | ferme la connexion |
 | `POST /api/password` | `current`, `new` | change le mot de passe et ferme les autres connexions |
 | `GET /api/state` | | groupes, radios et leur activité en direct, alertes SOS en cours et 10 dernières traitées |
+| `GET /api/voice?group={id}` | | WebSocket : écoute un groupe et y parle, voir plus bas |
+| `PUT /api/console` | `label`, `priority` | nom et priorité de parole de la console dans les groupes |
 | `GET /api/events` | | reste ouvert (Server-Sent Events) et envoie un message à chaque changement d'alerte SOS |
 | `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
 | `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location` | ajoute une radio et renvoie son `token` |
@@ -24,10 +26,15 @@ Dans `state`, une radio dont la position est connue porte `position` : `lat`, `l
 
 La console redemande `state` toutes les 2 secondes, et tout de suite après un message de `events`. Un changement s'applique tout de suite : les radios concernées sont coupées et se reconnectent avec leurs nouveaux réglages.
 
+## Voix
+
+`/api/voice` place la console dans un groupe comme une radio de plus. Les messages sont ceux de [PROTOCOLE.md](PROTOCOLE.md), sans `auth` ni `welcome` : le serveur envoie `joined` dès l'ouverture, la console envoie `floor_request` et `floor_release`. La voix passe dans des messages binaires, en trames de 60 ms d'Opus. Chaque onglet à l'écoute compte comme une présence dans le groupe.
+
 ## Sécurité
 
 - Mots de passe dérivés avec PBKDF2-SHA256, 600 000 tours. Après 10 essais faux, une adresse est bloquée 5 minutes.
 - Cookie `HttpOnly`, `Secure` et `SameSite=Strict`. Les demandes venant d'un autre site sont refusées.
+- `/api/voice` refuse une page d'un autre site, et se ferme en 10 secondes au plus après une déconnexion.
 - Le jeton d'une radio n'est montré qu'à sa création. Le serveur n'en garde qu'une empreinte.
 - Chaque modification est inscrite dans le journal du serveur avec le nom de l'administrateur.
 - La page ne charge rien d'un autre site, sauf les images de la carte, demandées à `tile.openstreetmap.org`.

@@ -4,14 +4,19 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/client"
@@ -24,11 +29,12 @@ import (
 
 // bench démarre un vrai serveur (TLS et UDP) sur la machine locale.
 type bench struct {
-	t     *testing.T
-	store *store.Store
-	alarm *alarm.Center
-	where *position.Tracker
-	http  *httptest.Server
+	t      *testing.T
+	store  *store.Store
+	server *server.Server
+	alarm  *alarm.Center
+	where  *position.Tracker
+	http   *httptest.Server
 }
 
 func newBench(t *testing.T) *bench {
@@ -50,7 +56,7 @@ func newBench(t *testing.T) *bench {
 	s := server.New(st, h, alarms, positions, udp, 0, log)
 	ctx, cancel := context.WithCancel(context.Background())
 	go s.Run(ctx)
-	b := &bench{t, st, alarms, positions, httptest.NewTLSServer(s.Handler())}
+	b := &bench{t, st, s, alarms, positions, httptest.NewTLSServer(s.Handler())}
 	t.Cleanup(func() { cancel(); b.http.CloseClientConnections(); b.http.Close() })
 	return b
 }
@@ -324,5 +330,86 @@ func TestPosition(t *testing.T) {
 	a.wait(proto.TypeError)
 	if b.where.Get("A") != nil {
 		t.Error("position gardée alors que le suivi est coupé")
+	}
+}
+
+func TestConsoleDansUnGroupe(t *testing.T) {
+	b := newBench(t)
+	var valid atomic.Bool
+	valid.Store(true)
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b.server.Console(w, r, "admin", 1, valid.Load)
+	}))
+	defer web.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, _, err := websocket.Dial(ctx, web.URL, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {"https://ailleurs.example"}}})
+	if err == nil {
+		t.Fatal("une page d'un autre site doit être refusée")
+	}
+	ws, _, err := websocket.Dial(ctx, web.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	wait := func(kind string) proto.Message {
+		t.Helper()
+		for {
+			_, data, err := ws.Read(ctx)
+			if err != nil {
+				t.Fatalf("%s non reçu : %v", kind, err)
+			}
+			var m proto.Message
+			if json.Unmarshal(data, &m) == nil && m.Type == kind {
+				return m
+			}
+		}
+	}
+	send := func(kind string) {
+		t.Helper()
+		if err := ws.Write(ctx, websocket.MessageText, []byte(`{"type":"`+kind+`"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait(proto.TypeJoined)
+	a := b.radio("A", 5, true)
+
+	// La console, plus prioritaire, prend la parole à la radio, qui l'entend.
+	a.send(proto.Message{Type: proto.TypeRequest})
+	a.wait(proto.TypeGranted)
+	if m := wait(proto.TypeTaken); m.Speaker.Label == "" {
+		t.Error("orateur sans nom")
+	}
+	send(proto.TypeRequest)
+	wait(proto.TypeGranted)
+	if m := a.wait(proto.TypeTaken); m.Speaker.Label != "Console" {
+		t.Errorf("orateur : %+v", m.Speaker)
+	}
+	frame := proto.Frame{Kind: proto.KindVoice, Group: 1, Opus: []byte("bonjour")}
+	if err := ws.Write(ctx, websocket.MessageBinary, frame.Encode()); err != nil {
+		t.Fatal(err)
+	}
+	a.hear("bonjour", true)
+	send(proto.TypeRelease)
+	wait(proto.TypeIdle)
+
+	// Et l'inverse.
+	a.send(proto.Message{Type: proto.TypeRequest})
+	a.wait(proto.TypeGranted)
+	if err := a.Voice(1, 0, []byte("reçu")); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		kind, data, err := ws.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kind == websocket.MessageBinary {
+			if f, err := proto.DecodeFrame(data); err != nil || string(f.Opus) != "reçu" {
+				t.Errorf("entendu %q, %v", f.Opus, err)
+			}
+			return
+		}
 	}
 }

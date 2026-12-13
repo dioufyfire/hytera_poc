@@ -13,10 +13,13 @@ type Props = {
   devices: Device[]
   refresh: () => Promise<void>
   onLocate: (id: string) => void
+  /** Groupe écouté par la console, 0 si aucun. */
+  listening: number
+  onListen: (group: number) => void
 }
 
 /** Alertes SOS : en cours, avec la sirène, et dernières prises en charge. */
-export function Alarms({ alarms, groups, devices, refresh, onLocate }: Props) {
+export function Alarms({ alarms, groups, devices, refresh, onLocate, listening, onListen }: Props) {
   const [sound, setSound] = useState(soundReady)
   const active = alarms.filter(a => !a.acked_at)
   const past = alarms.filter(a => a.acked_at)
@@ -48,7 +51,8 @@ export function Alarms({ alarms, groups, devices, refresh, onLocate }: Props) {
       )}
       {active.map(a => (
         <ActiveAlarm key={a.id} alarm={a} group={groups.find(g => g.id === a.group)?.name}
-          device={devices.find(d => d.id === a.device)} refresh={refresh} onLocate={onLocate} />
+          device={devices.find(d => d.id === a.device)} refresh={refresh} onLocate={onLocate}
+          listening={listening} onListen={onListen} />
       ))}
       {past.length > 0 && (
         <details>
@@ -66,9 +70,9 @@ export function Alarms({ alarms, groups, devices, refresh, onLocate }: Props) {
   )
 }
 
-type ActiveProps = Pick<Props, 'refresh' | 'onLocate'> & { alarm: Alarm; group?: string; device?: Device }
+type ActiveProps = Pick<Props, 'refresh' | 'onLocate' | 'listening' | 'onListen'> & { alarm: Alarm; group?: string; device?: Device }
 
-function ActiveAlarm({ alarm, group, device, refresh, onLocate }: ActiveProps) {
+function ActiveAlarm({ alarm, group, device, refresh, onLocate, listening, onListen }: ActiveProps) {
   const { busy, error, run } = useAction()
   return (
     <div className="alarm" role="alert">
@@ -78,6 +82,7 @@ function ActiveAlarm({ alarm, group, device, refresh, onLocate }: ActiveProps) {
         <span>{device?.position ? `Position relevée ${ago(device.position.at)}, à ${Math.round(device.position.accuracy)} m près` : 'Position inconnue'}</span>
         {error && <span>{error}</span>}
       </div>
+      {group && listening !== alarm.group && <button className="second" onClick={() => onListen(alarm.group)}>Écouter le groupe</button>}
       {device?.position && <button className="second" onClick={() => onLocate(alarm.device)}>Voir sur la carte</button>}
       <button disabled={busy} onClick={() => run(async () => { await api.ackAlarm(alarm.id); await refresh() })}>
         Prendre en charge

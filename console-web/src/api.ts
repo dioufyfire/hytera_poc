@@ -36,7 +36,10 @@ export type Alarm = {
   acked_at?: string
 }
 
-export type State = { user: string; groups: Group[]; devices: Device[]; alarms: Alarm[] }
+/** Voix de la console dans les groupes. */
+export type Console = { label: string; priority: number }
+
+export type State = { user: string; console: Console; groups: Group[]; devices: Device[]; alarms: Alarm[] }
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -80,6 +83,8 @@ export const api = {
   addGroup: (name: string) => call<Group>('POST', '/groups', { name }),
   renameGroup: (id: number, name: string) => call('PUT', `/groups/${id}`, { name }),
   removeGroup: (id: number) => call('DELETE', `/groups/${id}`),
+
+  setConsole: (console: Console) => call('PUT', '/console', console),
 
   ackAlarm: (id: number) => call('POST', `/alarms/${id}/ack`),
 }
