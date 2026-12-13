@@ -12,6 +12,9 @@ const (
 	TypeSOS     = "sos" // aussi du serveur vers les radios du groupe
 
 	TypePosition = "position"
+	TypeContacts = "contacts" // aussi la réponse du serveur
+	TypeCall     = "call"
+	TypeHangUp   = "call_end"
 
 	// Serveur vers radio.
 	TypeWelcome  = "welcome"
@@ -23,6 +26,10 @@ const (
 	TypeTaken    = "floor_taken"
 	TypeIdle     = "floor_idle"
 	TypeError    = "error"
+
+	TypeCallStarted = "call_started" // appel privé : group est le canal à utiliser pour parler
+	TypeCallEnded   = "call_ended"   // suivi de joined
+	TypeCallFailed  = "call_failed"
 
 	TypeSOSReceived = "sos_received" // à la radio en détresse : le serveur a bien l'alerte
 	TypeSOSCleared  = "sos_cleared"  // à tous : un responsable a pris l'alerte en charge
@@ -41,6 +48,14 @@ const (
 const (
 	RevokedPriority = "priority" // un utilisateur plus prioritaire a pris la parole
 	RevokedTimeout  = "timeout"  // durée maximale atteinte, ou plus de voix reçue
+)
+
+// Raisons de call_ended et call_failed.
+const (
+	CallEnded   = "ended"   // l'un des deux a raccroché ou est parti
+	CallIdle    = "idle"    // long silence
+	CallBusy    = "busy"    // déjà en appel, en train de parler ou en SOS
+	CallOffline = "offline" // plus connecté
 )
 
 type Group struct {
@@ -73,9 +88,9 @@ type Message struct {
 	Device string `json:"device,omitempty"` // auth
 	Token  string `json:"token,omitempty"`  // auth
 
-	Group uint16 `json:"group,omitempty"` // join, joined, presence, floor_*
+	Group uint16 `json:"group,omitempty"` // join, joined, presence, floor_*, call_started
 
-	Session  uint32  `json:"session,omitempty"`   // welcome
+	Session  uint32  `json:"session,omitempty"`   // welcome ; call : la session appelée
 	VoiceKey []byte  `json:"voice_key,omitempty"` // welcome, en base64
 	UDPPort  int     `json:"udp_port,omitempty"`  // welcome
 	Groups   []Group `json:"groups,omitempty"`    // welcome
@@ -84,12 +99,15 @@ type Message struct {
 	Position *Position `json:"position,omitempty"` // position
 
 	Online  []string `json:"online,omitempty"`  // presence
-	Speaker *Speaker `json:"speaker,omitempty"` // joined, floor_denied, floor_taken
+	Speaker *Speaker `json:"speaker,omitempty"` // joined, floor_denied, floor_taken ; call_started : le correspondant
+
+	Contacts []Speaker `json:"contacts,omitempty"` // contacts
+	Caller   bool      `json:"caller,omitempty"`   // call_started : c'est vous qui appelez
 
 	Key   string `json:"key,omitempty"`   // identifie l'alerte, choisie par la radio en détresse et connue d'elle seule
 	Alarm *Alarm `json:"alarm,omitempty"` // sos, sos_received, sos_cleared
 	By    string `json:"by,omitempty"`    // sos_cleared : le responsable
 
-	Reason string `json:"reason,omitempty"` // floor_revoked
+	Reason string `json:"reason,omitempty"` // floor_revoked, call_ended, call_failed
 	Code   string `json:"code,omitempty"`   // error
 }

@@ -338,7 +338,7 @@ func TestConsoleDansUnGroupe(t *testing.T) {
 	var valid atomic.Bool
 	valid.Store(true)
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b.server.Console(w, r, "admin", 1, valid.Load)
+		b.server.Console(w, r, "admin", 1, "", valid.Load)
 	}))
 	defer web.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -30,6 +30,7 @@ func New(st *store.Store, h *hub.Hub, log *slog.Logger) *Center {
 func (c *Center) Raise(s *hub.Session, key string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.hub.HangUp(s) // son groupe doit l'entendre
 	group := c.hub.GroupOf(s)
 	if group == 0 && len(s.Allowed) > 0 {
 		group = s.Allowed[0]
