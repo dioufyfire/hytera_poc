@@ -12,10 +12,12 @@ import android.view.KeyEvent
 
 /**
  * Service au premier plan : vérifie que PTT et SOS arrivent même app fermée ou écran éteint.
- * PTT tenu = enregistrement, PTT relâché = réécoute.
+ * Sans serveur : PTT tenu = enregistrement, PTT relâché = réécoute.
+ * Avec un serveur (extra "host") : PTT tenu = parole dans le groupe 1.
  */
 class KeyService : Service() {
     private val voice = VoiceLoop(Journal::add)
+    private var client: VoiceClient? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -29,7 +31,12 @@ class KeyService : Service() {
             val screenOn = getSystemService(PowerManager::class.java).isInteractive
             Journal.add("$name ${if (down) "appui" else "relache"} ecran=${if (screenOn) "on" else "off"}")
             if (code == HardwareKeys.PTT) {
-                if (down) voice.startRecording() else voice.playBack()
+                val c = client
+                if (c != null) {
+                    if (down) c.talk() else c.stopTalking()
+                } else {
+                    if (down) voice.startRecording() else voice.playBack()
+                }
             }
         }
     }
@@ -46,11 +53,18 @@ class KeyService : Service() {
         Journal.add("Service pret")
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        intent?.getStringExtra("host")?.let { host ->
+            client?.close()
+            client = VoiceClient(this, host, talkGroup = 1, listenGroup = 1, log = Journal::add)
+        }
+        return START_STICKY
+    }
 
     override fun onDestroy() {
         unregisterReceiver(receiver)
         voice.stop()
+        client?.close()
         super.onDestroy()
     }
 

@@ -1,6 +1,7 @@
 package com.tenezis.radiotest
 
 import android.annotation.SuppressLint
+import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -19,18 +20,25 @@ const val RATE = 16000
 private const val FRAME = RATE / 50 // 20 ms
 
 @SuppressLint("MissingPermission")
-private fun newRecord(source: Int): AudioRecord {
-    val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-    return AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(min, FRAME * 4))
+fun newRecord(source: Int, rate: Int = RATE): AudioRecord {
+    val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    return AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(min, rate / 50 * 2 * 4))
 }
 
-@Suppress("DEPRECATION")
-private fun newTrack(): AudioTrack {
-    val min = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-    return AudioTrack(
-        AudioManager.STREAM_MUSIC, RATE, AudioFormat.CHANNEL_OUT_MONO,
-        AudioFormat.ENCODING_PCM_16BIT, max(min, FRAME * 4), AudioTrack.MODE_STREAM,
-    )
+/** [fast] demande la voie basse latence d'Android, utile seulement au débit natif (48 kHz). */
+fun newTrack(rate: Int = RATE, fast: Boolean = false): AudioTrack {
+    val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    val attributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+    @Suppress("DEPRECATION") // PERFORMANCE_MODE_LOW_LATENCY n'existe qu'à partir d'Android 8
+    if (fast) attributes.setFlags(AudioAttributes.FLAG_LOW_LATENCY)
+    val format = AudioFormat.Builder()
+        .setSampleRate(rate)
+        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+        .build()
+    return AudioTrack(attributes.build(), format, min, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE)
 }
 
 private fun peak(buf: ShortArray, n: Int): Int = (0 until n).maxOfOrNull { abs(buf[it].toInt()) } ?: 0
@@ -87,63 +95,15 @@ class VoiceLoop(private val log: (String) -> Unit) {
     }
 }
 
-/**
- * Latence audio aller-retour : un bip sort du haut-parleur et revient par le micro.
- * Mesure le temps entre l'écriture du bip et sa disponibilité pour l'app,
- * tampons compris. À lancer dans une pièce calme, volume haut.
- */
-class AudioLatency(private val log: (String) -> Unit) {
-    @Volatile private var writtenAt = 0L
-    @Volatile private var running = true
-
-    fun run() {
-        val rec = newRecord(MediaRecorder.AudioSource.MIC)
-        val track = newTrack()
-        val silence = ShortArray(FRAME)
-        val beep = ShortArray(FRAME * 2) { (sin(2 * PI * 1000 * it / RATE) * 28000).toInt().toShort() }
-        val results = ArrayList<Long>()
-        try {
-            rec.startRecording()
-            track.play()
-            val player = thread {
-                var i = 0
-                while (running) {
-                    if (i++ % 50 == 25) { // un bip par seconde
-                        writtenAt = System.nanoTime()
-                        track.write(beep, 0, beep.size)
-                    } else track.write(silence, 0, FRAME)
-                }
-            }
-            val block = ShortArray(RATE / 100) // 10 ms = précision de la mesure
-            val start = System.nanoTime()
-            var handled = 0L
-            while (System.nanoTime() - start < 16_000_000_000L) {
-                val n = rec.read(block, 0, block.size)
-                if (n <= 0) { log("Micro KO: $n"); break }
-                val now = System.nanoTime()
-                val sent = writtenAt
-                if (sent == 0L || sent == handled || !isBeep(block, n)) continue
-                handled = sent
-                results.add((now - sent) / 1_000_000 - n * 1000L / RATE)
-            }
-            running = false
-            player.join()
-        } catch (e: IllegalStateException) {
-            log("Audio KO: ${e.message}")
-        } finally {
-            running = false
-            rec.release()
-            track.release()
-        }
-        if (results.isEmpty()) return log("Latence: bip non entendu")
-        log("Mesures: $results")
-        results.sort()
-        log("Latence audio A/R ms: min ${results.first()} med ${results[results.size / 2]} max ${results.last()} (${results.size} bips)")
+/** Bip de 1 kHz et sa détection dans un enregistrement. */
+object Beep {
+    fun make(rate: Int, ms: Int) = ShortArray(rate * ms / 1000) {
+        (sin(2 * PI * 1000 * it / rate) * 28000).toInt().toShort()
     }
 
     /** Vrai si le bloc contient surtout du 1 kHz (algorithme de Goertzel), pour ignorer le bruit. */
-    private fun isBeep(block: ShortArray, n: Int): Boolean {
-        val coeff = 2 * cos(2 * PI * 1000 / RATE)
+    fun isIn(block: ShortArray, n: Int, rate: Int): Boolean {
+        val coeff = 2 * cos(2 * PI * 1000 / rate)
         var s1 = 0.0
         var s2 = 0.0
         var energy = 0.0
@@ -156,5 +116,69 @@ class AudioLatency(private val log: (String) -> Unit) {
         }
         val tone = (s1 * s1 + s2 * s2 - coeff * s1 * s2) * 2 / n // énergie portée par le 1 kHz
         return sqrt(energy / n) > 150 && tone > 0.6 * energy
+    }
+}
+
+/**
+ * Écoute le micro pendant [seconds] et mesure le délai entre chaque bip émis
+ * ([sentAt], horodatage nanoTime du dernier bip) et son arrivée, à 10 ms près.
+ */
+class BeepTimer(private val name: String, private val log: (String) -> Unit) {
+    @Volatile var sentAt = 0L
+
+    fun listen(seconds: Int, rate: Int) {
+        val rec = newRecord(MediaRecorder.AudioSource.MIC, rate)
+        val results = ArrayList<Long>()
+        try {
+            rec.startRecording()
+            val block = ShortArray(rate / 100)
+            val end = System.nanoTime() + seconds * 1_000_000_000L
+            var handled = 0L
+            while (System.nanoTime() < end) {
+                val n = rec.read(block, 0, block.size)
+                if (n <= 0) return log("Micro KO: $n")
+                val now = System.nanoTime()
+                val sent = sentAt
+                if (sent == 0L || sent == handled || !Beep.isIn(block, n, rate)) continue
+                handled = sent
+                results.add((now - sent) / 1_000_000 - n * 1000L / rate)
+            }
+        } finally {
+            rec.release()
+        }
+        if (results.isEmpty()) return log("$name: bip non entendu")
+        log("$name mesures: $results")
+        results.sort()
+        log("$name ms: min ${results.first()} med ${results[results.size / 2]} max ${results.last()} (${results.size} bips)")
+    }
+}
+
+/** Latence audio seule : le bip sort du haut-parleur et revient par le micro. Volume haut. */
+class AudioLatency(private val log: (String) -> Unit) {
+    @Volatile private var running = true
+
+    fun run(rate: Int, fast: Boolean) {
+        val timer = BeepTimer("Audio $rate Hz${if (fast) " rapide" else ""}", log)
+        val player = thread {
+            val track = newTrack(rate, fast)
+            log("Tampon lecture ${track.bufferSizeInFrames * 1000 / rate} ms")
+            val silence = ShortArray(rate / 50)
+            val beep = Beep.make(rate, 40)
+            track.play()
+            var i = 0
+            while (running) {
+                if (i++ % 50 == 25) { // un bip par seconde
+                    timer.sentAt = System.nanoTime()
+                    track.write(beep, 0, beep.size)
+                } else track.write(silence, 0, silence.size)
+            }
+            track.release()
+        }
+        try {
+            timer.listen(13, rate)
+        } finally {
+            running = false
+            player.join()
+        }
     }
 }
