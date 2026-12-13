@@ -20,6 +20,7 @@ class MainActivity : Activity() {
     private class Menu(val items: List<Item>, var index: Int = 0)
 
     private lateinit var root: View
+    private lateinit var logo: View
     private lateinit var status: TextView
     private lateinit var title: TextView
     private lateinit var activity: TextView
@@ -32,6 +33,7 @@ class MainActivity : Activity() {
         super.onCreate(saved)
         setContentView(R.layout.main)
         root = findViewById(R.id.root)
+        logo = findViewById(R.id.logo)
         status = findViewById(R.id.status)
         title = findViewById(R.id.title)
         activity = findViewById(R.id.activity)
@@ -199,17 +201,15 @@ class MainActivity : Activity() {
             state.call != null -> getString(R.string.hang_up)
             else -> getString(R.string.idle)
         }
-        root.setBackgroundColor(
-            getColor(
-                when {
-                    state.talk == Talk.TALKING -> R.color.talking
-                    state.speaker != null -> R.color.receiving
-                    state.sos != SosState.NONE || alarm != null -> R.color.alarm
-                    text != null -> R.color.message
-                    else -> R.color.idle
-                },
-            ),
-        )
+        val color = when {
+            state.talk == Talk.TALKING -> R.color.talking
+            state.speaker != null -> R.color.receiving
+            state.sos != SosState.NONE || alarm != null -> R.color.alarm
+            text != null -> R.color.message
+            else -> R.color.idle
+        }
+        root.setBackgroundColor(getColor(color))
+        logo.visibility = if (color == R.color.idle) View.VISIBLE else View.INVISIBLE // ne gêne pas la lecture d'une alerte
     }
 
     /** Un message s'affiche en plus petit et peut défiler ; le reste tient sur deux lignes. */

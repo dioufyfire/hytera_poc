@@ -31,6 +31,12 @@ Avec un serveur de test, ajouter le chemin de son certificat. L'app n'accepte al
 
 L'horloge de la radio doit être juste, sinon le certificat du serveur est refusé.
 
+## Logo
+
+Le logo est `app/src/main/res/drawable/ic_launcher.xml`. Il sert d'icône, et d'arrière-plan à l'écran de l'app quand rien ne se passe. Son intensité est `alpha` dans `layout/main.xml`.
+
+Pour mettre un autre logo, supprimer ce fichier et déposer une image carrée `ic_launcher.png`, de 512 pixels environ, dans `app/src/main/res/drawable-nodpi/`.
+
 ## Position
 
 Quand le suivi est actif pour la radio dans la console, l'app envoie sa position chaque minute, et toutes les 10 secondes pendant son SOS. Le GPS doit être allumé et autorisé, ce que fait `provision.sh`. Sur une radio déjà préparée, le relancer ou l'autoriser à la main :
