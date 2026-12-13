@@ -26,6 +26,8 @@ Pour simuler une radio qui renvoie ce qu'elle entend :
 PTT_TOKEN=JETON ./radio-sim -url wss://127.0.0.1:8443/v1/radio -device SERIE -ca dev-cert.pem
 ```
 
+L'installation sur un serveur est décrite dans [deploy/README.md](../deploy/README.md).
+
 En production, un proxy comme Caddy fait le TLS et le serveur se lance avec `serve -behind-proxy`. Le port HTTP ne doit alors jamais être exposé directement.
 
 ## Code

@@ -1,0 +1,52 @@
+# Une organisation : le serveur PoC Pro et Caddy, qui obtient et renouvelle le certificat HTTPS.
+name: pocpro
+
+services:
+  ptt:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: pocpro-server
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+    ports:
+      - "${PTT_VOICE_PORT:-50001}:50001/udp" # voix chiffrée, en direct avec les radios
+    command:
+      [serve, -behind-proxy, -listen, ":8080", -voice, ":50001",
+       -voice-public-port, "${PTT_VOICE_PORT:-50001}", -console, /console]
+    volumes:
+      - data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: [CMD, wget, -qO-, "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+    logging: &logging
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PTT_DOMAIN: ${PTT_DOMAIN:?indiquer le domaine dans le fichier .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # certificats
+      - caddy-config:/config
+    depends_on:
+      ptt: { condition: service_healthy }
+    logging: *logging
+
+volumes:
+  data:
+  caddy-data:
+  caddy-config:
