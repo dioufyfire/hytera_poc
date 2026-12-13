@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 )
 
@@ -36,10 +37,16 @@ func (a *API) setConsole(w http.ResponseWriter, r *http.Request, user string) er
 	if err := read(w, r, &in); err != nil {
 		return err
 	}
+	before := a.store.Console().Texts
 	if err := a.store.SetConsole(in); err != nil {
 		return err
 	}
-	a.audit(user, "réglage voix de la console", in.Label)
+	a.audit(user, "réglage de la console", in.Label)
+	if !slices.Equal(before, a.store.Console().Texts) { // reçues à la connexion
+		for _, d := range a.store.Devices() {
+			a.hub.Kick(d.ID, proto.ErrUpdated)
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

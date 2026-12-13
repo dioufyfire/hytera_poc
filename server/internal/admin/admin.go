@@ -11,6 +11,7 @@ import (
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
@@ -23,6 +24,7 @@ type API struct {
 	hub      *hub.Hub
 	alarms   *alarm.Center
 	where    *position.Tracker
+	messages *message.Center
 	voice    Voice
 	log      *slog.Logger
 	sessions *sessions
@@ -30,8 +32,8 @@ type API struct {
 	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, voice Voice, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, where: positions, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, messages *message.Center, voice Voice, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, alarms: alarms, where: positions, messages: messages, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
 }
 
 func (a *API) Handler() http.Handler {
@@ -50,6 +52,8 @@ func (a *API) Handler() http.Handler {
 		"DELETE /api/groups/{id}":      a.removeGroup,
 		"GET /api/voice":               a.openVoice,
 		"PUT /api/console":             a.setConsole,
+		"GET /api/messages":            a.listMessages,
+		"POST /api/messages":           a.sendMessage,
 		"GET /api/events":              a.events,
 		"POST /api/alarms/{id}/ack":    a.ackAlarm,
 	} {
@@ -114,11 +118,13 @@ type state struct {
 	Groups  []store.Group `json:"groups"`
 	Devices []deviceState `json:"devices"`
 	Alarms  []alarmState  `json:"alarms"` // en cours et dernières traitées, la plus récente d'abord
+	// Change avec chaque message : la console relit alors GET /api/messages.
+	Messages int `json:"messages"`
 }
 
 func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 	online := a.hub.Online()
-	out := state{User: user, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.recentAlarms()}
+	out := state{User: user, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.recentAlarms(), Messages: a.messages.Revision()}
 	for _, d := range a.store.Devices() {
 		s, ok := online[d.ID]
 		if d.Groups == nil {
@@ -215,6 +221,7 @@ func (a *API) removeDevice(w http.ResponseWriter, r *http.Request, user string) 
 		return err
 	}
 	a.audit(user, "suppression radio", id)
+	a.messages.Forget(id)
 	a.hub.Kick(id, proto.ErrAuth)
 	a.where.Forget(id)
 	w.WriteHeader(http.StatusNoContent)

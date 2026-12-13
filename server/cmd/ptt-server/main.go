@@ -19,6 +19,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/admin"
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/server"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
@@ -152,11 +153,18 @@ func serve(args []string) error {
 			positions.Save()
 		}
 	}()
-	s := server.New(st, h, alarms, positions, udp, *publicPort, log)
+	messages := message.Open(filepath.Join(filepath.Dir(*data), "messages.json"), st, h, log)
+	defer messages.Save()
+	go func() {
+		for range time.Tick(5 * time.Second) {
+			messages.Save()
+		}
+	}()
+	s := server.New(st, h, alarms, positions, messages, udp, *publicPort, log)
 	go s.Run(ctx)
 	mux := http.NewServeMux()
 	mux.Handle("/", s.Handler())
-	mux.Handle("/api/", admin.New(st, h, alarms, positions, s.Console, *proxy, log).Handler())
+	mux.Handle("/api/", admin.New(st, h, alarms, positions, messages, s.Console, *proxy, log).Handler())
 	if *web != "" {
 		if _, err := os.Stat(filepath.Join(*web, "index.html")); err != nil {
 			return fmt.Errorf("console web introuvable, la compiler d'abord : %w", err)

@@ -16,6 +16,10 @@ const (
 	TypeCall     = "call"
 	TypeHangUp   = "call_end"
 
+	TypeText         = "text" // message écrit, dans les deux sens
+	TypeTextReceived = "text_received"
+	TypeTextRead     = "text_read"
+
 	// Serveur vers radio.
 	TypeWelcome  = "welcome"
 	TypeJoined   = "joined"
@@ -30,6 +34,9 @@ const (
 	TypeCallStarted = "call_started" // appel privé : group est le canal à utiliser pour parler
 	TypeCallEnded   = "call_ended"   // suivi de joined
 	TypeCallFailed  = "call_failed"
+
+	TypeTextSent   = "text_sent"   // le serveur a enregistré le message de la radio
+	TypeTextFailed = "text_failed" // message refusé : ne pas le renvoyer
 
 	TypeSOSReceived = "sos_received" // à la radio en détresse : le serveur a bien l'alerte
 	TypeSOSCleared  = "sos_cleared"  // à tous : un responsable a pris l'alerte en charge
@@ -81,6 +88,16 @@ type Position struct {
 	Age      int     `json:"age"`      // secondes écoulées depuis la mesure
 }
 
+// Text est un message écrit. La radio envoie text avec group ou reply ; pour un accusé, id suffit.
+type Text struct {
+	ID    uint32 `json:"id,omitempty"`
+	Label string `json:"label,omitempty"` // expéditeur
+	Group uint16 `json:"group,omitempty"` // absent : message privé
+	Reply uint32 `json:"reply,omitempty"` // répond à l'expéditeur de ce message
+	Text  string `json:"text,omitempty"`
+	Age   int    `json:"age,omitempty"` // secondes écoulées depuis l'envoi
+}
+
 // Message est l'enveloppe unique des messages de contrôle : seuls les champs utiles au type sont remplis.
 type Message struct {
 	Type string `json:"type"`
@@ -104,7 +121,10 @@ type Message struct {
 	Contacts []Speaker `json:"contacts,omitempty"` // contacts
 	Caller   bool      `json:"caller,omitempty"`   // call_started : c'est vous qui appelez
 
-	Key   string `json:"key,omitempty"`   // identifie l'alerte, choisie par la radio en détresse et connue d'elle seule
+	Text  *Text    `json:"text,omitempty"`  // text, text_received, text_read
+	Texts []string `json:"texts,omitempty"` // welcome : messages que la radio propose d'envoyer
+
+	Key   string `json:"key,omitempty"`   // sos, text : choisie par la radio, la même à chaque renvoi
 	Alarm *Alarm `json:"alarm,omitempty"` // sos, sos_received, sos_cleared
 	By    string `json:"by,omitempty"`    // sos_cleared : le responsable
 

@@ -21,6 +21,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/client"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/server"
@@ -53,7 +54,8 @@ func newBench(t *testing.T) *bench {
 	h, log := hub.New(hub.DefaultLimits, time.Now), slog.New(slog.NewTextHandler(io.Discard, nil))
 	alarms := alarm.New(st, h, log)
 	positions := position.Open(filepath.Join(t.TempDir(), "positions.json"), log)
-	s := server.New(st, h, alarms, positions, udp, 0, log)
+	messages := message.Open(filepath.Join(t.TempDir(), "messages.json"), st, h, log)
+	s := server.New(st, h, alarms, positions, messages, udp, 0, log)
 	ctx, cancel := context.WithCancel(context.Background())
 	go s.Run(ctx)
 	b := &bench{t, st, s, alarms, positions, httptest.NewTLSServer(s.Handler())}

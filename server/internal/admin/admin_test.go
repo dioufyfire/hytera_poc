@@ -15,6 +15,7 @@ import (
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
@@ -49,7 +50,8 @@ func newBench(t *testing.T) *bench {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	alarms := alarm.New(st, h, log)
 	positions := position.Open(filepath.Join(t.TempDir(), "positions.json"), log)
-	return &bench{t: t, store: st, hub: h, alarms: alarms, where: positions, api: New(st, h, alarms, positions, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
+	messages := message.Open(filepath.Join(t.TempDir(), "messages.json"), st, h, log)
+	return &bench{t: t, store: st, hub: h, alarms: alarms, where: positions, api: New(st, h, alarms, positions, messages, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
 		fmt.Fprint(w, group, valid())
 	}, false, log).Handler()}
 }
@@ -101,7 +103,7 @@ func TestToutExigeUneConnexion(t *testing.T) {
 	for _, c := range []string{
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
-		"GET /api/voice", "PUT /api/console", "GET /api/events", "POST /api/alarms/1/ack",
+		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/events", "POST /api/alarms/1/ack",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 401, nil)
@@ -322,5 +324,43 @@ func TestVoixDeLaConsole(t *testing.T) {
 	b.call("GET", "/api/state", "", 200, &got)
 	if got.Console.Label != "PC sécurité" || got.Console.Priority != 4 {
 		t.Errorf("réglage : %+v", got.Console)
+	}
+}
+
+func TestMessages(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	b.call("POST", "/api/devices", `{"id":"A","label":"Accueil","groups":[1]}`, 201, nil)
+	p := b.connect("A")
+	b.call("POST", "/api/messages", `{"group":1,"text":""}`, 400, nil)
+	b.call("POST", "/api/messages", `{"to":"Z","text":"a"}`, 404, nil)
+	b.call("POST", "/api/messages", `{"group":1,"text":"Bonjour"}`, 204, nil)
+	var list []struct {
+		By, Text string
+		Status   map[string]int
+	}
+	b.call("GET", "/api/messages", "", 200, &list)
+	if len(list) != 1 || list[0].By != "admin" || list[0].Text != "Bonjour" || len(list[0].Status) != 1 {
+		t.Errorf("messages : %+v", list)
+	}
+	var got state
+	b.call("GET", "/api/state", "", 200, &got)
+	if got.Messages == 0 || len(got.Console.Texts) == 0 {
+		t.Errorf("état : %+v", got)
+	}
+
+	// Les réponses rapides sont reçues à la connexion : les radios se reconnectent.
+	b.call("PUT", "/api/console", `{"label":"Console","priority":10,"texts":["Oui",""]}`, 400, nil)
+	b.call("PUT", "/api/console", `{"label":"PC","priority":10,"texts":["Bien reçu","Oui","Non","J'arrive","Rappelez-moi"]}`, 204, nil)
+	if p.closed != "" {
+		t.Error("mêmes réponses : rien à recevoir")
+	}
+	b.call("PUT", "/api/console", `{"label":"PC","priority":10,"texts":[]}`, 204, nil)
+	if p.closed != proto.ErrUpdated {
+		t.Errorf("fermeture : %q", p.closed)
+	}
+	b.call("GET", "/api/state", "", 200, &got)
+	if got.Console.Texts == nil || len(got.Console.Texts) != 0 {
+		t.Errorf("réponses : %v", got.Console.Texts)
 	}
 }
