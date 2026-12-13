@@ -17,6 +17,7 @@ import (
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 )
@@ -33,6 +34,7 @@ type Server struct {
 	store *store.Store
 	hub   *hub.Hub
 	alarm *alarm.Center
+	where *position.Tracker
 	udp   *net.UDPConn
 	port  int // port UDP annoncé aux radios
 	log   *slog.Logger
@@ -43,11 +45,11 @@ type Server struct {
 
 // New prépare le serveur. advertisedPort est le port UDP vu par les radios
 // (0 : celui de udp), différent seulement derrière une redirection de port.
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
 	if advertisedPort == 0 {
 		advertisedPort = udp.LocalAddr().(*net.UDPAddr).Port
 	}
-	return &Server{store: st, hub: h, alarm: alarms, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
+	return &Server{store: st, hub: h, alarm: alarms, where: positions, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -149,6 +151,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		c.Control(proto.Message{
 			Type: proto.TypeWelcome, Session: c.session.ID, VoiceKey: key, UDPPort: s.port, Groups: groups,
+			Locate: !device.NoLocation,
 		})
 	})
 	// Un administrateur a pu modifier la radio pendant la connexion.
@@ -224,6 +227,14 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {
 				continue
 			}
 			s.alarm.Raise(c.session, m.Key)
+		case proto.TypePosition:
+			now, ok := s.store.Settings(c.session.Device)
+			if !ok || now.Device.NoLocation {
+				continue // suivi coupé entre-temps
+			}
+			if m.Position == nil || !s.where.Set(c.session.Device, *m.Position) {
+				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
+			}
 		default:
 			c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
 		}

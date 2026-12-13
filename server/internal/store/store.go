@@ -55,6 +55,8 @@ type Device struct {
 	Priority  int      `json:"priority"`   // plus grand = plus prioritaire
 	Groups    []uint16 `json:"groups"`
 	Disabled  bool     `json:"disabled,omitempty"`
+
+	NoLocation bool `json:"no_location,omitempty"` // position jamais demandée, même pendant un SOS
 }
 
 type Admin struct {

@@ -29,6 +29,8 @@ PY
 
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.RECORD_AUDIO
+adb shell pm grant $PKG android.permission.ACCESS_FINE_LOCATION
+adb shell settings put secure location_providers_allowed +gps # allume le GPS
 # Sans cette exemption, Android coupe le réseau de l'app pendant les longues veilles.
 adb shell dumpsys deviceidle whitelist +$PKG
 adb shell mkdir -p $DIR

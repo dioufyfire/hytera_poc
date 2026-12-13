@@ -16,6 +16,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/client"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/server"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
@@ -26,6 +27,7 @@ type bench struct {
 	t     *testing.T
 	store *store.Store
 	alarm *alarm.Center
+	where *position.Tracker
 	http  *httptest.Server
 }
 
@@ -44,10 +46,11 @@ func newBench(t *testing.T) *bench {
 	}
 	h, log := hub.New(hub.DefaultLimits, time.Now), slog.New(slog.NewTextHandler(io.Discard, nil))
 	alarms := alarm.New(st, h, log)
-	s := server.New(st, h, alarms, udp, 0, log)
+	positions := position.Open(filepath.Join(t.TempDir(), "positions.json"), log)
+	s := server.New(st, h, alarms, positions, udp, 0, log)
 	ctx, cancel := context.WithCancel(context.Background())
 	go s.Run(ctx)
-	b := &bench{t, st, alarms, httptest.NewTLSServer(s.Handler())}
+	b := &bench{t, st, alarms, positions, httptest.NewTLSServer(s.Handler())}
 	t.Cleanup(func() { cancel(); b.http.CloseClientConnections(); b.http.Close() })
 	return b
 }
@@ -291,5 +294,35 @@ func TestSOS(t *testing.T) {
 	a.send(proto.Message{Type: proto.TypeSOS, Key: "cle-2"})
 	if next := a.wait(proto.TypeSOSReceived).Alarm.ID; next == id {
 		t.Error("un nouvel appui doit créer une nouvelle alerte")
+	}
+}
+
+func TestPosition(t *testing.T) {
+	b := newBench(t)
+	d := store.Device{ID: "A", Label: "A", Groups: []uint16{1}}
+	token, err := b.store.AddDevice(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := b.connect("A", token, false)
+	a.send(proto.Message{Type: proto.TypePosition})
+	a.wait(proto.TypeError)
+	a.send(proto.Message{Type: proto.TypePosition, Position: &proto.Position{Lat: 14.7, Lon: -17.4, Accuracy: 8}})
+	a.send(proto.Message{Type: "inconnu"})
+	a.wait(proto.TypeError) // la position a donc été traitée
+	if p := b.where.Get("A"); p == nil || p.Lat != 14.7 {
+		t.Fatalf("position : %+v", p)
+	}
+
+	d.NoLocation = true
+	if err := b.store.SetDevice(d); err != nil {
+		t.Fatal(err)
+	}
+	b.where.Forget("A")
+	a.send(proto.Message{Type: proto.TypePosition, Position: &proto.Position{Lat: 1, Lon: 1}})
+	a.send(proto.Message{Type: "inconnu"})
+	a.wait(proto.TypeError)
+	if b.where.Get("A") != nil {
+		t.Error("position gardée alors que le suivi est coupé")
 	}
 }

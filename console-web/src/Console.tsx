@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { type Device, type Group, type State } from './api'
 import { Alarms } from './Alarms'
 import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
 import { GroupDialog, RemoveGroupDialog } from './GroupDialogs'
+import { Map } from './Map'
 import { PasswordDialog } from './PasswordDialog'
 
 /** Fenêtre ouverte par-dessus la console. */
@@ -20,7 +21,16 @@ export function Console({ state, offline, refresh, logout }: Props) {
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
+  const [view, setView] = useState<'list' | 'map'>('list')
+  const [focus, setFocus] = useState<{ id: string } | null>(null)
+  const sos = useMemo(() => new Set(state.alarms.filter(a => !a.acked_at).map(a => a.device)), [state.alarms])
   const close = () => setOpen(null)
+  const locate = (id: string) => {
+    setSelected(0) // sinon un filtre pourrait cacher la radio
+    setSearch('')
+    setFocus({ id })
+    setView('map')
+  }
 
   const group = state.groups.find(g => g.id === selected)
   const text = search.trim().toLowerCase()
@@ -40,7 +50,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
         </nav>
       </header>
 
-      <Alarms alarms={state.alarms} groups={state.groups} refresh={refresh} />
+      <Alarms alarms={state.alarms} groups={state.groups} devices={state.devices} refresh={refresh} onLocate={locate} />
 
       <div className="layout">
         <aside>
@@ -69,11 +79,17 @@ export function Console({ state, offline, refresh, logout }: Props) {
                 <button onClick={() => setOpen({ kind: 'remove-group', group })}>Supprimer</button>
               </>
             )}
+            <span className="views" role="group" aria-label="Affichage">
+              <button aria-pressed={view === 'list'} onClick={() => setView('list')}>Liste</button>
+              <button aria-pressed={view === 'map'} onClick={() => { setFocus(null); setView('map') }}>Carte</button>
+            </span>
             <input type="search" placeholder="Nom ou numéro de série" aria-label="Chercher une radio"
               value={search} onChange={e => setSearch(e.target.value)} />
             <button className="primary" onClick={() => setOpen({ kind: 'device' })}>Ajouter une radio</button>
           </div>
-          {devices.length === 0 ? (
+          {view === 'map' ? (
+            <Map devices={devices} sos={sos} focus={focus} />
+          ) : devices.length === 0 ? (
             <p className="empty">{text ? 'Aucune radio ne correspond à cette recherche.' : 'Aucune radio ici pour le moment.'}</p>
           ) : (
             <div className="scroll">

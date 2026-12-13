@@ -12,13 +12,15 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `GET /api/state` | | groupes, radios et leur activité en direct, alertes SOS en cours et 10 dernières traitées |
 | `GET /api/events` | | reste ouvert (Server-Sent Events) et envoie un message à chaque changement d'alerte SOS |
 | `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
-| `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled` | ajoute une radio et renvoie son `token` |
+| `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location` | ajoute une radio et renvoie son `token` |
 | `PUT /api/devices/{id}` | les mêmes champs, `id` ignoré | remplace les réglages d'une radio |
 | `POST /api/devices/{id}/token` | | renvoie un nouveau `token`, l'ancien est refusé |
 | `DELETE /api/devices/{id}` | | supprime la radio |
 | `POST /api/groups` | `name` | ajoute un groupe |
 | `PUT /api/groups/{id}` | `name` | renomme un groupe |
 | `DELETE /api/groups/{id}` | | supprime le groupe et le retire des radios |
+
+Dans `state`, une radio dont la position est connue porte `position` : `lat`, `lon`, `accuracy` en mètres et `at`. `no_location` coupe le suivi de la radio et efface sa position.
 
 La console redemande `state` toutes les 2 secondes, et tout de suite après un message de `events`. Un changement s'applique tout de suite : les radios concernées sont coupées et se reconnectent avec leurs nouveaux réglages.
 
@@ -28,4 +30,5 @@ La console redemande `state` toutes les 2 secondes, et tout de suite après un m
 - Cookie `HttpOnly`, `Secure` et `SameSite=Strict`. Les demandes venant d'un autre site sont refusées.
 - Le jeton d'une radio n'est montré qu'à sa création. Le serveur n'en garde qu'une empreinte.
 - Chaque modification est inscrite dans le journal du serveur avec le nom de l'administrateur.
+- La page ne charge rien d'un autre site, sauf les images de la carte, demandées à `tile.openstreetmap.org`.
 - Derrière un proxy, celui-ci doit remplir `X-Forwarded-For`, ce que Caddy fait par défaut.
