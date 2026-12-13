@@ -29,6 +29,8 @@ func main() {
 	noUDP := flag.Bool("no-udp", false, "voix sur la connexion sécurisée au lieu de l'UDP")
 	talk := flag.Duration("talk", 0, "parler pendant cette durée au démarrage")
 	sos := flag.Bool("sos", false, "déclencher un SOS au démarrage")
+	lat := flag.Float64("lat", 0, "latitude à envoyer, avec -lon")
+	lon := flag.Float64("lon", 0, "longitude à envoyer")
 	flag.Parse()
 
 	conf := &tls.Config{}
@@ -79,6 +81,9 @@ func main() {
 			switch m.Type {
 			case proto.TypeJoined:
 				log.Printf("dans le groupe %d", m.Group)
+				if *lat != 0 || *lon != 0 {
+					send(proto.Message{Type: proto.TypePosition, Position: &proto.Position{Lat: *lat, Lon: *lon, Accuracy: 12}})
+				}
 				if *sos {
 					send(proto.Message{Type: proto.TypeSOS, Key: rand.Text()})
 				}

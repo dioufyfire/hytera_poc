@@ -1,0 +1,89 @@
+import { useEffect, useRef } from 'react'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import type { Device } from './api'
+
+// Les images de la carte viennent des serveurs d'OpenStreetMap, prévus pour un usage modéré. Avec beaucoup
+// d'utilisateurs, prendre un autre fournisseur ici et dans la politique de sécurité de static.go.
+const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+const CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'
+const START: L.LatLngTuple = [14.7, -17.3] // Dakar, tant qu'aucune position n'est connue
+const STALE_MS = 5 * 60_000
+
+/** Âge d'une position, en mots. */
+export function ago(at: string) {
+  const minutes = Math.floor((Date.now() - Date.parse(at)) / 60_000)
+  if (minutes < 2) return "à l'instant"
+  if (minutes < 60) return `il y a ${minutes} min`
+  if (minutes < 48 * 60) return `il y a ${Math.floor(minutes / 60)} h`
+  return `il y a ${Math.floor(minutes / 1440)} jours`
+}
+
+type Props = {
+  devices: Device[]
+  /** Radios en détresse. */
+  sos: Set<string>
+  /** Radio à montrer ; un nouvel objet recentre la carte. */
+  focus: { id: string } | null
+}
+
+/** Carte des dernières positions connues. */
+export function Map({ devices, sos, focus }: Props) {
+  const box = useRef<HTMLDivElement>(null)
+  const map = useRef<L.Map | null>(null)
+  const layer = useRef<L.LayerGroup | null>(null)
+  const framed = useRef(false)
+  const placed = devices.filter(d => d.position)
+
+  const showAll = () => {
+    if (placed.length === 0) return
+    map.current?.fitBounds(L.latLngBounds(placed.map(d => [d.position!.lat, d.position!.lon])).pad(0.2), { maxZoom: 16 })
+  }
+
+  useEffect(() => {
+    const m = L.map(box.current!).setView(START, 11)
+    m.attributionControl.setPrefix(false)
+    // OpenStreetMap exige de savoir quel site affiche ses images : seul le domaine est transmis.
+    L.tileLayer(TILES, { maxZoom: 19, attribution: CREDIT, referrerPolicy: 'strict-origin-when-cross-origin' }).addTo(m)
+    map.current = m
+    layer.current = L.layerGroup().addTo(m)
+    framed.current = false
+    return () => { m.remove() }
+  }, [])
+
+  useEffect(() => {
+    layer.current!.clearLayers()
+    for (const d of placed) {
+      const p = d.position!
+      const kind = sos.has(d.id) ? 'sos' : d.online && Date.now() - Date.parse(p.at) < STALE_MS ? 'fresh' : 'stale'
+      const label = document.createElement('span') // un élément, pas du HTML : le nom est saisi à la main
+      label.textContent = `${d.label}, ${ago(p.at)}`
+      if (kind === 'sos' || p.accuracy > 30) {
+        L.circle([p.lat, p.lon], { radius: p.accuracy, className: `zone ${kind}`, interactive: false }).addTo(layer.current!)
+      }
+      L.circleMarker([p.lat, p.lon], { radius: kind === 'sos' ? 11 : 8, className: `point ${kind}` })
+        .bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -8], className: kind })
+        .addTo(layer.current!)
+    }
+    if (!framed.current && placed.length > 0) {
+      framed.current = true
+      if (!focus) showAll()
+    }
+  }, [devices, sos])
+
+  useEffect(() => {
+    const p = focus && devices.find(d => d.id === focus.id)?.position
+    if (p) map.current!.setView([p.lat, p.lon], 17)
+  }, [focus])
+
+  const missing = devices.length - placed.length
+  return (
+    <>
+      <div className="map" ref={box} aria-label="Carte des radios" />
+      <p className="note map-note">
+        <button onClick={showAll} disabled={placed.length === 0}>Tout voir</button>
+        {missing > 0 && `${missing} ${missing > 1 ? 'radios sans position connue' : 'radio sans position connue'}`}
+      </p>
+    </>
+  )
+}

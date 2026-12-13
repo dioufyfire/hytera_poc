@@ -14,6 +14,7 @@ import (
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 )
@@ -25,6 +26,7 @@ type bench struct {
 	store  *store.Store
 	hub    *hub.Hub
 	alarms *alarm.Center
+	where  *position.Tracker
 	api    http.Handler
 	cookie *http.Cookie
 }
@@ -45,7 +47,8 @@ func newBench(t *testing.T) *bench {
 	h := hub.New(hub.DefaultLimits, time.Now)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	alarms := alarm.New(st, h, log)
-	return &bench{t: t, store: st, hub: h, alarms: alarms, api: New(st, h, alarms, false, log).Handler()}
+	positions := position.Open(filepath.Join(t.TempDir(), "positions.json"), log)
+	return &bench{t: t, store: st, hub: h, alarms: alarms, where: positions, api: New(st, h, alarms, positions, false, log).Handler()}
 }
 
 // call envoie une demande, vérifie le code de réponse et décode la réponse dans out.
@@ -278,4 +281,24 @@ func TestEvenementsEnDirect(t *testing.T) {
 	b.hub.Connect(s, &peer{}, func() {})
 	b.alarms.Raise(s, "cle")
 	expect("data: alarm")
+}
+
+func TestPositionDansLaConsole(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	if _, err := b.store.AddDevice(store.Device{ID: "A", Label: "A"}); err != nil {
+		t.Fatal(err)
+	}
+	b.where.Set("A", proto.Position{Lat: 14.7, Lon: -17.4})
+	var got state
+	b.call("GET", "/api/state", "", 200, &got)
+	if p := got.Devices[0].Position; p == nil || p.Lon != -17.4 {
+		t.Fatalf("position : %+v", p)
+	}
+	b.call("PUT", "/api/devices/A", `{"label":"A","no_location":true}`, 204, nil)
+	got = state{}
+	b.call("GET", "/api/state", "", 200, &got)
+	if got.Devices[0].Position != nil || !got.Devices[0].NoLocation || b.where.Get("A") != nil {
+		t.Error("couper le suivi doit effacer la position")
+	}
 }

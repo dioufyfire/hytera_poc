@@ -34,7 +34,9 @@ button.danger { background: var(--danger); border-color: var(--danger); color: v
 .alarm { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding: 1rem 1.2rem; border-radius: 8px; background: #b3261e; color: #fff; }
 .alarm div { display: grid; overflow-wrap: anywhere; }
 .alarm strong { font-size: 1.4rem; }
-.alarm button { background: #fff; border-color: #fff; color: #8c1d18; font-weight: 600; padding: .6rem 1rem; }
+.alarm div { margin-right: auto; }
+.alarm button.second { background: transparent; color: #fff; }
+.alarm button:not(.second) { background: #fff; border-color: #fff; color: #8c1d18; font-weight: 600; padding: .6rem 1rem; }
 .sound { margin: 0; color: var(--danger); }
 .alarms summary { cursor: pointer; color: var(--muted); }
 
@@ -48,6 +50,19 @@ aside .heading { justify-content: space-between; }
 .groups button[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .count { color: var(--muted); font-size: .85em; }
 .talking { color: var(--talking); font-weight: 600; }
+
+/* isolation : les boutons de la carte restent sous les fenêtres. */
+.map { height: max(22rem, calc(100vh - 15rem)); border: 1px solid var(--line); border-radius: 8px; isolation: isolate; font: inherit; }
+.map-note { display: flex; align-items: center; gap: .8rem; }
+.point { fill-opacity: 1; stroke: #fff; stroke-width: 2; fill: #55666e; }
+.point.fresh { fill: #1c7a45; }
+.point.sos, .zone.sos { fill: #b3261e; }
+.zone { fill-opacity: .12; stroke: none; fill: #55666e; }
+.leaflet-tooltip.sos { background: #b3261e; border-color: #b3261e; color: #fff; font-weight: 600; }
+.views { display: flex; }
+.views button:first-child { border-radius: 6px 0 0 6px; }
+.views button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.views button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 .scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 table { border-collapse: collapse; width: 100%; }

@@ -26,9 +26,13 @@ class MainActivity : Activity() {
         status = findViewById(R.id.status)
         group = findViewById(R.id.group)
         activity = findViewById(R.id.activity)
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-        }
+        val missing = arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION)
+            .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
+        PttService.start(this) // pour commencer le suivi de position s'il vient d'être autorisé
     }
 
     override fun onStart() {

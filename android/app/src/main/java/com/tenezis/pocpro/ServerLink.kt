@@ -74,6 +74,10 @@ class ServerLink(private val config: Config, private val listener: Listener) {
         socket?.send(JSONObject().put("type", "sos").put("key", key).toString())
     }
 
+    fun sendPosition(position: JSONObject) {
+        socket?.send(JSONObject().put("type", "position").put("position", position).toString())
+    }
+
     fun sendVoice(frame: Frame) {
         if (udp?.send(frame) != true) socket?.send(frame.encode().toByteString())
     }

@@ -29,12 +29,24 @@ Avec un serveur de test, ajouter le chemin de son certificat. L'app n'accepte al
 
 L'horloge de la radio doit être juste, sinon le certificat du serveur est refusé.
 
+## Position
+
+Quand le suivi est actif pour la radio dans la console, l'app envoie sa position chaque minute, et toutes les 10 secondes pendant son SOS. Le GPS doit être allumé et autorisé, ce que fait `provision.sh`. Sur une radio déjà préparée, le relancer ou l'autoriser à la main :
+
+```bash
+adb shell pm grant com.tenezis.pocpro android.permission.ACCESS_FINE_LOCATION
+adb shell settings put secure location_providers_allowed +gps
+```
+
+Le GPS a besoin du ciel : à l'intérieur, la console garde la dernière position connue, avec son heure.
+
 ## Code
 
 - `PttService` : connexion, touches et prise de parole ; tourne en permanence
 - `ServerLink` et `VoiceProtocol` : WebSocket, UDP et chiffrement
 - `Talker`, `VoiceLevel`, `Player`, `Audio` : micro, niveau de la voix, lecture et bips
 - `Sos` : notre alerte, gardée jusqu'à sa prise en charge
+- `Locator` : position GPS
 - `MainActivity` et `PttState` : écran
 - `HardwareKeys` : touches de la PNC360S
 - `Config` et `provision.sh` : préparation d'une radio

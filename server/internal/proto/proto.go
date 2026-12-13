@@ -11,6 +11,8 @@ const (
 	TypeRelease = "floor_release"
 	TypeSOS     = "sos" // aussi du serveur vers les radios du groupe
 
+	TypePosition = "position"
+
 	// Serveur vers radio.
 	TypeWelcome  = "welcome"
 	TypeJoined   = "joined"
@@ -57,6 +59,13 @@ type Alarm struct {
 	Group uint16 `json:"group,omitempty"` // groupe prévenu
 }
 
+type Position struct {
+	Lat      float64 `json:"lat"`
+	Lon      float64 `json:"lon"`
+	Accuracy float64 `json:"accuracy"` // rayon en mètres
+	Age      int     `json:"age"`      // secondes écoulées depuis la mesure
+}
+
 // Message est l'enveloppe unique des messages de contrôle : seuls les champs utiles au type sont remplis.
 type Message struct {
 	Type string `json:"type"`
@@ -70,6 +79,9 @@ type Message struct {
 	VoiceKey []byte  `json:"voice_key,omitempty"` // welcome, en base64
 	UDPPort  int     `json:"udp_port,omitempty"`  // welcome
 	Groups   []Group `json:"groups,omitempty"`    // welcome
+	Locate   bool    `json:"locate,omitempty"`    // welcome : la radio doit envoyer sa position
+
+	Position *Position `json:"position,omitempty"` // position
 
 	Online  []string `json:"online,omitempty"`  // presence
 	Speaker *Speaker `json:"speaker,omitempty"` // joined, floor_denied, floor_taken

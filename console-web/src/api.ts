@@ -9,13 +9,19 @@ export type DeviceSettings = {
   priority: number
   groups: number[]
   disabled: boolean
+  /** Suivi de position coupé. */
+  no_location: boolean
 }
+
+/** Dernière position connue d'une radio ; accuracy est un rayon en mètres. */
+export type Position = { lat: number; lon: number; accuracy: number; at: string }
 
 export type Device = DeviceSettings & {
   online: boolean
   /** Groupe écouté en ce moment, 0 si aucun. */
   group: number
   talking: boolean
+  position?: Position
 }
 
 /** Alerte SOS, en cours tant que acked_at est absent. */

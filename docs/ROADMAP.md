@@ -24,7 +24,8 @@ Objectif : lever les risques avant d'écrire le produit.
 ## Phase 2 — Fonctions de base complètes (4 à 6 semaines)
 - [ ] Appels privés 1-à-1.
 - [ ] Messagerie texte (groupe/privé, hors-ligne, accusés).
-- [ ] GPS : remontée périodique, carte temps réel, historique de trajets.
+- [x] GPS : remontée périodique, carte en direct.
+- [ ] GPS : historique de trajets.
 - [x] Alarmes SOS : touche d'urgence, alerte console sonore, acquittement.
 - [ ] Micro ouvert automatique après un SOS, en option.
 - [ ] Historique des appels avec enregistrement et réécoute.

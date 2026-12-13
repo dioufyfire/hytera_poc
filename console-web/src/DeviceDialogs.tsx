@@ -15,6 +15,7 @@ export function DeviceDialog({ device, groups, defaultGroup, refresh, onClose, o
     priority: device?.priority ?? 0,
     groups: device?.groups ?? (defaultGroup ? [defaultGroup] : []),
     disabled: device?.disabled ?? false,
+    no_location: device?.no_location ?? false,
   }))
   const set = (change: Partial<DeviceSettings>) => setForm(f => ({ ...f, ...change }))
 
@@ -58,6 +59,11 @@ export function DeviceDialog({ device, groups, defaultGroup, refresh, onClose, o
         <input type="checkbox" checked={!form.disabled} onChange={e => set({ disabled: !e.target.checked })} />
         Radio active
       </label>
+      <label className="check">
+        <input type="checkbox" checked={!form.no_location} onChange={e => set({ no_location: !e.target.checked })} />
+        Suivre sa position
+      </label>
+      {form.no_location && <p className="note">Sa dernière position est effacée, et la radio ne sera pas localisée même pendant un SOS.</p>}
       {device?.online && <p className="note">La radio se reconnectera une seconde pour recevoir ses réglages.</p>}
     </Dialog>
   )

@@ -42,6 +42,8 @@ class PttService : Service(), ServerLink.Listener {
     private val preferences by lazy { getSharedPreferences("ptt", MODE_PRIVATE) }
     private val sos by lazy { Sos(preferences) }
     private var sosHeld = false
+    private var locate = false // demandé par le serveur
+    private val locator by lazy { Locator(this, ::sendPosition) }
     private val heardAlarms = mutableSetOf<Int>() // une reconnexion ne refait pas sonner une alerte
 
     private val keys = object : BroadcastReceiver() {
@@ -94,6 +96,7 @@ class PttService : Service(), ServerLink.Listener {
             attempts = 0
             reconnect(0)
         }
+        updateLocator()
         if (intent?.action == ACTION_JOIN) join(intent.getIntExtra(EXTRA_GROUP, 0))
         return START_STICKY
     }
@@ -103,6 +106,7 @@ class PttService : Service(), ServerLink.Listener {
         unregisterReceiver(keys)
         main.removeCallbacksAndMessages(null)
         talker?.stop()
+        locator.every(0)
         link?.close()
         player.close()
         wifiLock.release()
@@ -152,6 +156,10 @@ class PttService : Service(), ServerLink.Listener {
             else -> RETRY_MS[attempts.coerceAtMost(RETRY_MS.lastIndex)]
         }
         attempts++
+        if (reason == ServerLink.CloseReason.REFUSED) {
+            locate = false
+            updateLocator()
+        }
         Log.i(TAG, "deconnecte ($reason), nouvel essai dans $delay ms")
         reconnect(delay)
     }
@@ -171,6 +179,9 @@ class PttService : Service(), ServerLink.Listener {
                 Log.i(TAG, "connecte, ${groups.size} groupe(s)")
                 val wanted = preferences.getInt(EXTRA_GROUP, 0)
                 (groups.firstOrNull { it.id == wanted } ?: groups.firstOrNull())?.let { link.send("join", it.id) }
+                locate = message.optBoolean("locate")
+                updateLocator()
+                sendPosition()
                 // Même déjà reçu, notre SOS est renvoyé : il a pu être pris en charge pendant la coupure.
                 sos.key?.let(link::sendSos)
                 main.removeCallbacks(resendSos)
@@ -186,6 +197,7 @@ class PttService : Service(), ServerLink.Listener {
                 if (sos.isOurs(message)) {
                     sos.clear()
                     state = state.copy(sos = SosState.NONE)
+                    updateLocator()
                     playTone(Tone.SOS_CLEARED)
                     Log.i(TAG, "SOS pris en charge")
                 }
@@ -246,6 +258,7 @@ class PttService : Service(), ServerLink.Listener {
         if (config == null || !sos.raise()) return@Runnable
         Log.i(TAG, "SOS declenche")
         state = state.copy(sos = SosState.SENDING)
+        updateLocator()
         showScreen()
         if (state.connection == Connection.CONNECTING) {
             attempts = 0
@@ -281,6 +294,20 @@ class PttService : Service(), ServerLink.Listener {
             .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "pocpro:sos")
             .acquire(SCREEN_MS)
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    // --- Position ---
+
+    private fun updateLocator() = locator.every(
+        when {
+            !locate -> 0
+            state.sos != SosState.NONE -> Locator.SOS_MS
+            else -> Locator.NORMAL_MS
+        },
+    )
+
+    private fun sendPosition() {
+        if (locate && state.connection == Connection.CONNECTED) locator.position()?.let { link?.sendPosition(it) }
     }
 
     // --- Prise de parole ---

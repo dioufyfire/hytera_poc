@@ -11,6 +11,7 @@ import (
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 )
@@ -21,14 +22,15 @@ type API struct {
 	store    *store.Store
 	hub      *hub.Hub
 	alarms   *alarm.Center
+	where    *position.Tracker
 	log      *slog.Logger
 	sessions *sessions
 	logins   *limiter
 	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, alarms: alarms, where: positions, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
 }
 
 func (a *API) Handler() http.Handler {
@@ -98,6 +100,9 @@ type deviceState struct {
 	Online   bool     `json:"online"`
 	Group    uint16   `json:"group"` // groupe écouté, 0 : aucun
 	Talking  bool     `json:"talking"`
+
+	NoLocation bool               `json:"no_location"`
+	Position   *position.Position `json:"position,omitempty"` // dernière connue
 }
 
 type state struct {
@@ -115,9 +120,14 @@ func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 		if d.Groups == nil {
 			d.Groups = []uint16{}
 		}
-		out.Devices = append(out.Devices, deviceState{
-			d.ID, d.Label, d.Priority, d.Groups, d.Disabled, ok, s.Group, s.Talking,
-		})
+		v := deviceState{
+			ID: d.ID, Label: d.Label, Priority: d.Priority, Groups: d.Groups, Disabled: d.Disabled,
+			Online: ok, Group: s.Group, Talking: s.Talking, NoLocation: d.NoLocation,
+		}
+		if !d.NoLocation {
+			v.Position = a.where.Get(d.ID)
+		}
+		out.Devices = append(out.Devices, v)
 	}
 	reply(w, http.StatusOK, out)
 	return nil
@@ -131,6 +141,8 @@ type deviceInput struct {
 	Priority int      `json:"priority"`
 	Groups   []uint16 `json:"groups"`
 	Disabled bool     `json:"disabled"`
+
+	NoLocation bool `json:"no_location"`
 }
 
 type tokenReply struct {
@@ -144,6 +156,7 @@ func (a *API) addDevice(w http.ResponseWriter, r *http.Request, user string) err
 	}
 	token, err := a.store.AddDevice(store.Device{
 		ID: in.ID, Label: in.Label, Priority: in.Priority, Groups: in.Groups, Disabled: in.Disabled,
+		NoLocation: in.NoLocation,
 	})
 	if err != nil {
 		return err
@@ -162,6 +175,7 @@ func (a *API) setDevice(w http.ResponseWriter, r *http.Request, user string) err
 	before, active := a.store.Settings(id)
 	err := a.store.SetDevice(store.Device{
 		ID: id, Label: in.Label, Priority: in.Priority, Groups: in.Groups, Disabled: in.Disabled,
+		NoLocation: in.NoLocation,
 	})
 	if err != nil {
 		return err
@@ -171,6 +185,9 @@ func (a *API) setDevice(w http.ResponseWriter, r *http.Request, user string) err
 		a.hub.Kick(id, proto.ErrAuth)
 	} else if active && !after.Equal(before) {
 		a.hub.Kick(id, proto.ErrUpdated)
+	}
+	if in.NoLocation {
+		a.where.Forget(id)
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
@@ -195,6 +212,7 @@ func (a *API) removeDevice(w http.ResponseWriter, r *http.Request, user string) 
 	}
 	a.audit(user, "suppression radio", id)
 	a.hub.Kick(id, proto.ErrAuth)
+	a.where.Forget(id)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

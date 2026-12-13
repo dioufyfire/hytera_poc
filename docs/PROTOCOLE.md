@@ -11,7 +11,7 @@ Messages JSON, en texte. JSON remplace le Protobuf prévu au départ : ces messa
 ### Connexion
 
 1. La radio envoie, dans les 5 secondes : `{"type":"auth","device":"NUMERO","token":"JETON"}`
-2. Le serveur répond `welcome` avec `session`, `voice_key` (clé AES-128 en base64), `udp_port` et `groups`, ou `error` avec le code `auth` puis ferme.
+2. Le serveur répond `welcome` avec `session`, `voice_key` (clé AES-128 en base64), `udp_port`, `groups` et `locate`, ou `error` avec le code `auth` puis ferme.
 
 Une seule connexion par radio : la nouvelle remplace l'ancienne, qui reçoit `error` / `replaced`. Le serveur envoie un ping WebSocket toutes les 30 secondes.
 
@@ -25,6 +25,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `floor_request` | | demande la parole dans le groupe courant |
 | `floor_release` | | rend la parole |
 | `sos` | `key` | déclenche une alerte SOS |
+| `position` | `position` | dernière position, seulement si `welcome` contenait `locate` à vrai |
 
 ### Serveur vers radio
 
@@ -55,6 +56,12 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 - `alarm` contient `id`, `label` (la radio en détresse) et `group`. Le serveur prévient toutes les radios autorisées dans ce groupe, même si elles en écoutent un autre, et celles qui se connectent plus tard tant que l'alerte est en cours.
 - Tant que l'alerte est en cours, la radio en détresse passe avant toutes les priorités de parole.
 - Seule la console met fin à une alerte. Les alertes sont enregistrées et survivent au redémarrage du serveur.
+
+## Position
+
+`position` contient `lat` et `lon` en degrés, `accuracy` en mètres et `age`, le nombre de secondes depuis la mesure. L'heure affichée dans la console est calculée par le serveur, car l'horloge d'une radio peut être fausse.
+
+La radio envoie sa position chaque minute, toutes les 10 secondes pendant son SOS, et à chaque reconnexion. Le serveur ne garde que la dernière. Quand un administrateur coupe le suivi d'une radio, sa position est effacée et n'est plus demandée, même pendant un SOS.
 
 ## Voix
 
