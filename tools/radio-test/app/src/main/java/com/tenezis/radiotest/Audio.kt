@@ -41,7 +41,7 @@ fun newTrack(rate: Int = RATE, fast: Boolean = false): AudioTrack {
     return AudioTrack(attributes.build(), format, min, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE)
 }
 
-private fun peak(buf: ShortArray, n: Int): Int = (0 until n).maxOfOrNull { abs(buf[it].toInt()) } ?: 0
+fun peak(buf: ShortArray, n: Int): Int = (0 until n).maxOfOrNull { abs(buf[it].toInt()) } ?: 0
 
 /** Enregistre tant que la touche PTT est tenue, puis rejoue : valide micro et haut-parleur. */
 class VoiceLoop(private val log: (String) -> Unit) {

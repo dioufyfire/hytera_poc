@@ -4,7 +4,7 @@ Essais du 13/12/2026 sur une PNC360S, avec l'app [radio-test](../tools/radio-tes
 
 ## Conclusion
 
-Une app Kotlin ordinaire, sans droits système, reçoit le PTT et le SOS à l'appui et au relâchement. Le micro et le haut-parleur fonctionnent. Aucun point bloquant n'a été trouvé pour l'app Android, mais la 4G, le codec Opus et la PNC550 restent à tester.
+Une app Kotlin ordinaire, sans droits système, reçoit le PTT et le SOS à l'appui et au relâchement. Le micro et le haut-parleur fonctionnent. Aucun point bloquant n'a été trouvé pour l'app Android, mais la 4G et la PNC550 restent à tester.
 
 ## Appareil
 
@@ -53,18 +53,35 @@ L'app Shanli (`com.shanlitech.ptt`) écoutait la même diffusion et tentait de p
 | Ouverture du micro après l'appui | 146 à 213 ms |
 | UDP aller-retour en Wi-Fi local, 3 séries de 100 paquets | médiane 8 à 12 ms, maximum 719 ms, 8 pertes sur 300 |
 
-La mesure audio comprend les tampons d'enregistrement et de lecture, sans optimisation. L'objectif de 400 ms de bout en bout sera difficile à tenir sans réduire ces tampons, car le réseau et le regroupement des trames s'y ajoutent. Les pics en Wi-Fi confirment le besoin d'un tampon de gigue.
+La mesure audio comprend les tampons d'enregistrement et de lecture, sans optimisation. La voie rapide décrite plus bas la réduit de moitié. Les pics en Wi-Fi confirment le besoin d'un tampon de gigue.
+
+## Prototype voix
+
+Essais avec [voice-proto](../tools/voice-proto/README.md) : la radio parle au serveur, et un correspondant sur le Mac remplace la deuxième radio. Wi-Fi local, Opus à 16 kbit/s, paquets de 60 ms.
+
+| Mesure | Résultat |
+|---|---|
+| Audio seul, voie normale à 48 kHz | 280 ms |
+| Audio seul, voie rapide à 48 kHz | 130 à 132 ms |
+| Bout en bout avec voie rapide | 256 à 289 ms |
+| Encodage d'un paquet de 60 ms | environ 7 ms |
+| Essai vocal, 3 messages, 218 paquets | aucune perte, aucune coupure |
+
+Il faut donc lire en 48 kHz avec `FLAG_LOW_LATENCY`. Le bout en bout comprend deux passages par le serveur, une réserve de lecture de 60 ms, le haut-parleur et le micro.
+
+Les mesures se font à un volume de 11 sur 15. Au maximum, elles deviennent irrégulières (bout en bout de 295 à 415 ms), sans doute parce que le bip sature et est détecté en retard.
+
+Mamadou a jugé la voix claire mais faible, volume au maximum. Le signal du micro est bas (crête relevée à 3345 sur 32767), l'app remonte donc le niveau avant l'envoi (`VoiceLevel.kt`).
 
 ## Points d'attention
 
-- **Horloge** : la radio affichait le 8 novembre 2024, même après connexion au Wi-Fi. Le serveur de temps par défaut est `asia.pool.ntp.org`, et les requêtes échouaient. Une date fausse peut faire échouer la validation des certificats TLS.
+- **Horloge** : la radio affichait le 8 novembre 2024, même après connexion au Wi-Fi. Mamadou l'a réglée à la main. Le serveur de temps par défaut est `asia.pool.ntp.org`, et les requêtes échouaient. Une date fausse peut faire échouer la validation des certificats TLS.
 - **SIM** : détectée, mais la radio n'était enregistrée sur aucun réseau mobile (urgences uniquement).
 
 ## Reste à faire
 
 - [ ] Latence et pertes UDP en 4G, avec un serveur public
-- [ ] Voix Opus d'une radio à une autre par le serveur
-- [ ] Réduction de la latence audio
-- [ ] Correction de l'horloge
+- [ ] Voix d'une radio à une autre par le serveur (prototype prêt, il manque une deuxième radio)
+- [ ] Correction automatique de l'horloge
 - [ ] PTT après une longue veille sur batterie
 - [ ] Mêmes essais sur la PNC550

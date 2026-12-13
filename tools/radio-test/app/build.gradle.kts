@@ -23,3 +23,5 @@ android {
     // App de diagnostic installée par ADB, jamais publiée sur le Play Store.
     lint { disable += "ExpiredTargetSdkVersion" }
 }
+
+dependencies { testImplementation("junit:junit:4.13.2") }

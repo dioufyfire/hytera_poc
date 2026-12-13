@@ -29,6 +29,7 @@ private const val BITRATE = 16000
 private const val PLAY_RATE = 48000 // débit natif de la radio : évite une conversion
 const val PACKET_MS = 60
 private const val PACKET_SAMPLES = RATE * PACKET_MS / 1000
+private const val CATCH_UP_WINDOW = 8 // trames (environ 0,5 s)
 private const val JITTER_MS = 60L // réserve avant lecture, absorbe les irrégularités du réseau
 
 /**
@@ -75,7 +76,17 @@ class VoiceClient(
             val rec = newRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
             try {
                 rec.startRecording()
-                transmit { pcm -> rec.read(pcm, 0, pcm.size) == pcm.size }
+                val level = VoiceLevel()
+                var peakIn = 0
+                var peakOut = 0
+                transmit { pcm ->
+                    val complete = rec.read(pcm, 0, pcm.size) == pcm.size
+                    peakIn = maxOf(peakIn, peak(pcm, pcm.size))
+                    level.apply(pcm)
+                    peakOut = maxOf(peakOut, peak(pcm, pcm.size))
+                    complete
+                }
+                log("Niveau micro: pic $peakIn, envoye $peakOut")
             } catch (e: IllegalStateException) {
                 log("Emission KO: ${e.message}")
             } finally {
@@ -193,6 +204,11 @@ class VoiceClient(
         var expected = first.seq
         var lost = 0
         var received = 0
+        var skipped = 0
+        // Plus petit nombre de trames en attente sur la fenêtre : s'il reste toujours
+        // au moins une trame d'avance, c'est du retard accumulé après une coupure.
+        var minWaiting = Int.MAX_VALUE
+        var sinceCheck = 0
         try {
             OpusDecoder(PLAY_RATE).use { decoder ->
                 fun play(opus: ByteArray?) {
@@ -209,7 +225,15 @@ class VoiceClient(
                             lost++
                             expected++
                         }
-                        play(frame.opus)
+                        minWaiting = minOf(minWaiting, incoming.size)
+                        if (++sinceCheck == CATCH_UP_WINDOW) {
+                            if (minWaiting >= 1) {
+                                decoder.decode(frame.opus, pcm) // décodée mais pas jouée
+                                skipped++
+                            } else play(frame.opus)
+                            sinceCheck = 0
+                            minWaiting = Int.MAX_VALUE
+                        } else play(frame.opus)
                         received++
                         expected = frame.seq + 1
                     }
@@ -218,7 +242,7 @@ class VoiceClient(
             }
             track.stop()
             Thread.sleep(200) // laisse le tampon se vider
-            log("Recu $received paquets, $lost perdus, ${track.underrunCount} coupures")
+            log("Recu $received paquets, $lost perdus, $skipped sautes, ${track.underrunCount} coupures")
         } finally {
             track.release()
         }
