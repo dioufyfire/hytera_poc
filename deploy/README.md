@@ -26,6 +26,8 @@ Avec Traefik, cette commande montre les noms à utiliser et si le port de la voi
 ./check-traefik.sh
 ```
 
+Si le réseau affiché est `host`, Traefik joint les conteneurs directement : garder `TRAEFIK_NETWORK=traefik-proxy` et créer ce réseau avec `docker network create traefik-proxy`.
+
 Reporter ces noms et le domaine dans `.env`, puis vérifier. La commande ne doit rien afficher :
 
 ```bash
@@ -73,7 +75,7 @@ docker compose up -d --wait
 
 | Constat | À vérifier |
 |---|---|
-| `network ... not found` | `TRAEFIK_NETWORK` dans `.env`, avec `./check-traefik.sh` |
+| `network ... could not be found` | `TRAEFIK_NETWORK` dans `.env`, avec `./check-traefik.sh` |
 | Page « 404 page not found » | `TRAEFIK_ENTRYPOINT` et `PTT_DOMAIN` |
 | Certificat inconnu dans le navigateur | `TRAEFIK_RESOLVER`, et les journaux de Traefik |
 | Certificat refusé sur une radio | la date et l'heure de la radio |
