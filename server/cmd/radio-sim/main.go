@@ -29,6 +29,7 @@ func main() {
 	noUDP := flag.Bool("no-udp", false, "voix sur la connexion sécurisée au lieu de l'UDP")
 	talk := flag.Duration("talk", 0, "parler pendant cette durée au démarrage")
 	call := flag.String("call", "", "nom d'une radio connectée à appeler en privé au démarrage")
+	answer := flag.String("answer", "", "réponse à envoyer à chaque message écrit reçu")
 	sos := flag.Bool("sos", false, "déclencher un SOS au démarrage")
 	lat := flag.Float64("lat", 0, "latitude à envoyer, avec -lon")
 	lon := flag.Float64("lon", 0, "longitude à envoyer")
@@ -136,6 +137,12 @@ func main() {
 				}
 				pending = nil
 				send(proto.Message{Type: proto.TypeRelease})
+			case proto.TypeText:
+				log.Printf("message de %s : %s", m.Text.Label, m.Text.Text)
+				send(proto.Message{Type: proto.TypeTextRead, Text: &proto.Text{ID: m.Text.ID}})
+				if *answer != "" {
+					send(proto.Message{Type: proto.TypeText, Key: rand.Text(), Text: &proto.Text{Reply: m.Text.ID, Text: *answer}})
+				}
 			case proto.TypeSOS, proto.TypeSOSReceived, proto.TypeSOSCleared:
 				log.Printf("%s : alerte %d de %s %s", m.Type, m.Alarm.ID, m.Alarm.Label, m.By)
 			default:

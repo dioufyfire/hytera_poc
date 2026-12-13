@@ -17,6 +17,7 @@ import (
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
@@ -35,6 +36,7 @@ type Server struct {
 	hub   *hub.Hub
 	alarm *alarm.Center
 	where *position.Tracker
+	texts *message.Center
 	udp   *net.UDPConn
 	port  int // port UDP annoncé aux radios
 	log   *slog.Logger
@@ -45,11 +47,11 @@ type Server struct {
 
 // New prépare le serveur. advertisedPort est le port UDP vu par les radios
 // (0 : celui de udp), différent seulement derrière une redirection de port.
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, texts *message.Center, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
 	if advertisedPort == 0 {
 		advertisedPort = udp.LocalAddr().(*net.UDPAddr).Port
 	}
-	return &Server{store: st, hub: h, alarm: alarms, where: positions, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
+	return &Server{store: st, hub: h, alarm: alarms, where: positions, texts: texts, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -151,7 +153,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		c.Control(proto.Message{
 			Type: proto.TypeWelcome, Session: c.session.ID, VoiceKey: key, UDPPort: s.port, Groups: groups,
-			Locate: !device.NoLocation,
+			Locate: !device.NoLocation, Texts: s.store.Console().Texts,
 		})
 	})
 	// Un administrateur a pu modifier la radio pendant la connexion.
@@ -161,6 +163,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		s.hub.Kick(device.ID, proto.ErrUpdated)
 	}
 	s.alarm.Connected(c.session)
+	s.texts.Connected(c.session)
 	log := s.log.With("radio", device.ID, "session", c.session.ID)
 	log.Info("radio connectée")
 	defer func() {
@@ -233,6 +236,20 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {
 				continue
 			}
 			s.alarm.Raise(c.session, m.Key)
+		case proto.TypeText:
+			if m.Key == "" || len(m.Key) > 64 || m.Text == nil {
+				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
+				continue
+			}
+			s.texts.FromRadio(c.session, m.Key, *m.Text)
+		case proto.TypeTextReceived, proto.TypeTextRead:
+			status := message.Received
+			if m.Type == proto.TypeTextRead {
+				status = message.Read
+			}
+			if m.Text != nil {
+				s.texts.Mark(c.session.Device, m.Text.ID, status)
+			}
 		case proto.TypePosition:
 			now, ok := s.store.Settings(c.session.Device)
 			if !ok || now.Device.NoLocation {

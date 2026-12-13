@@ -53,11 +53,13 @@ func (a *API) ackAlarm(w http.ResponseWriter, r *http.Request, user string) erro
 	return nil
 }
 
-// events garde une réponse ouverte et y écrit une ligne à chaque changement d'alerte. Le navigateur la
+// events garde une réponse ouverte et y écrit une ligne à chaque changement d'alerte ou de message. Le navigateur la
 // reçoit tout de suite, même quand l'onglet est en arrière-plan, où ses minuteries sont ralenties.
 func (a *API) events(w http.ResponseWriter, r *http.Request, _ string) error {
 	changes, stop := a.alarms.Watch()
 	defer stop()
+	messages, stopMessages := a.messages.Watch()
+	defer stopMessages()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	out := http.NewResponseController(w)
@@ -76,6 +78,8 @@ func (a *API) events(w http.ResponseWriter, r *http.Request, _ string) error {
 			return nil
 		case <-changes:
 			line = "data: alarm\n\n"
+		case <-messages:
+			line = "data: message\n\n"
 		case <-tick.C: // garde la liaison ouverte et vérifie que l'administrateur est toujours connecté
 			line = ": \n\n"
 		}

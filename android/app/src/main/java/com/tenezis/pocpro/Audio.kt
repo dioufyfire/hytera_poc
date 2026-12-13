@@ -48,6 +48,7 @@ enum class Tone(private vararg val notes: Pair<Int, Int>) { // fréquence (0 = s
     DENIED(400 to 120, 0 to 60, 400 to 120),
     LOST(800 to 100, 500 to 160),
     CALL(900 to 120, 0 to 50, 1300 to 120, 0 to 50, 900 to 120, 0 to 50, 1300 to 120),
+    MESSAGE(1500 to 90, 0 to 70, 1500 to 90),
     CALL_ENDED(1300 to 100, 900 to 160),
     SOS_RECEIVED(1000 to 120, 0 to 60, 1400 to 120, 0 to 60, 1800 to 200), // le serveur a notre SOS
     SOS_CLEARED(1400 to 150, 0 to 60, 1000 to 250),

@@ -38,10 +38,25 @@ export type Alarm = {
   acked_at?: string
 }
 
-/** Voix de la console dans les groupes. */
-export type Console = { label: string; priority: number }
+/** La console dans les groupes, et les réponses rapides des radios. */
+export type Console = { label: string; priority: number; texts: string[] }
 
-export type State = { user: string; console: Console; groups: Group[]; devices: Device[]; alarms: Alarm[] }
+/** Message écrit. Sans group ni to, il est pour la console. */
+export type Message = {
+  id: number
+  /** Radio qui l'a envoyé ; absent : la console, au nom de by. */
+  from?: string
+  by?: string
+  label: string
+  group?: number
+  to?: string
+  text: string
+  at: string
+  /** Par radio destinataire : 0 en attente, 1 reçu, 2 lu. */
+  status: Record<string, number>
+}
+
+export type State = { user: string; console: Console; groups: Group[]; devices: Device[]; alarms: Alarm[]; messages: number }
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -88,12 +103,15 @@ export const api = {
 
   setConsole: (console: Console) => call('PUT', '/console', console),
 
+  messages: () => call<Message[]>('GET', '/messages'),
+  sendMessage: (message: { text: string } & ({ group: number } | { to: string })) => call('POST', '/messages', message),
+
   ackAlarm: (id: number) => call('POST', `/alarms/${id}/ack`),
 }
 
 const RETRY_MS = 5000
 
-/** Appelle onChange à chaque changement d'alerte annoncé par le serveur. Renvoie de quoi arrêter. */
+/** Appelle onChange à chaque changement d'alerte ou de message annoncé par le serveur. Renvoie de quoi arrêter. */
 export function watchAlarms(onChange: () => void): () => void {
   let source: EventSource
   let timer = 0

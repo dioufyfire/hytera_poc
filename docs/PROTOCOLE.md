@@ -11,7 +11,7 @@ Messages JSON, en texte. JSON remplace le Protobuf prévu au départ : ces messa
 ### Connexion
 
 1. La radio envoie, dans les 5 secondes : `{"type":"auth","device":"NUMERO","token":"JETON"}`
-2. Le serveur répond `welcome` avec `session`, `voice_key` (clé AES-128 en base64), `udp_port`, `groups` et `locate`, ou `error` avec le code `auth` puis ferme.
+2. Le serveur répond `welcome` avec `session`, `voice_key` (clé AES-128 en base64), `udp_port`, `groups`, `locate` et `texts` (réponses rapides proposées sur la radio), ou `error` avec le code `auth` puis ferme.
 
 Une seule connexion par radio : la nouvelle remplace l'ancienne, qui reçoit `error` / `replaced`. Le serveur envoie un ping WebSocket toutes les 30 secondes.
 
@@ -28,6 +28,8 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `call` | `session` | appelle une personne de la liste `contacts` |
 | `call_end` | | raccroche |
 | `sos` | `key` | déclenche une alerte SOS |
+| `text` | `key`, `text` | envoie un message écrit |
+| `text_received`, `text_read` | `text.id` | signale qu'un message est arrivé, puis lu |
 | `position` | `position` | dernière position, seulement si `welcome` contenait `locate` à vrai |
 
 ### Serveur vers radio
@@ -45,6 +47,9 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `call_started` | `group`, `speaker`, `caller` | appel privé ouvert avec `speaker` ; `caller` vaut vrai si vous appelez |
 | `call_ended` | `reason` | appel fini : `ended` ou `idle` ; `joined` suit si vous aviez un groupe |
 | `call_failed` | `reason` | appel impossible : `busy` ou `offline` |
+| `text` | `text` | message écrit pour vous |
+| `text_sent` | `key` | votre message est enregistré |
+| `text_failed` | `key` | message refusé, ne pas le renvoyer |
 | `sos` | `alarm` | une autre radio est en détresse |
 | `sos_received` | `alarm`, `key` | le serveur a enregistré votre SOS |
 | `sos_cleared` | `alarm`, `by`, `key` pour la radio en détresse | un responsable a pris l'alerte en charge |
@@ -71,6 +76,14 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 - `alarm` contient `id`, `label` (la radio en détresse) et `group`. Le serveur prévient toutes les radios autorisées dans ce groupe, même si elles en écoutent un autre, et celles qui se connectent plus tard tant que l'alerte est en cours.
 - Tant que l'alerte est en cours, la radio en détresse passe avant toutes les priorités de parole.
 - Seule la console met fin à une alerte. Les alertes sont enregistrées et survivent au redémarrage du serveur.
+
+## Message écrit
+
+- Reçu, `text` contient `id`, `label` (l'expéditeur), `group` (absent pour un message privé), `text` et `age`, le nombre de secondes depuis l'envoi.
+- Envoyé, il contient `text` et soit `group`, soit `reply` : le numéro d'un message reçu, à l'expéditeur duquel on répond en privé. 200 caractères au plus.
+- La radio choisit une `key` au hasard et renvoie le message jusqu'à `text_sent` ou `text_failed`. Le serveur ne garde qu'un message par `key`.
+- À chaque connexion, le serveur renvoie les 20 derniers messages non lus de moins de 7 jours : la radio reconnaît à leur `id` ceux qu'elle a déjà.
+- Le serveur garde les 500 derniers messages. La console les voit tous, même ceux envoyés entre deux radios.
 
 ## Position
 

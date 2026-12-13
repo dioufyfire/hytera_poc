@@ -4,38 +4,36 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.View
 import android.widget.TextView
 
 /**
  * Écran unique : état, groupe et activité. Haut et bas parcourent les groupes, OK choisit.
- * OK sans choix en cours propose d'appeler quelqu'un ; pendant un appel, il raccroche.
+ *
+ * OK sans menu ouvert : pendant un appel, raccroche ; devant un message, propose d'y répondre ; sinon
+ * propose d'appeler quelqu'un ou d'écrire au groupe. Retour ferme le menu ou le message.
  */
 class MainActivity : Activity() {
+    private class Item(val title: Int, val label: String, val action: () -> Unit)
+    private class Menu(val items: List<Item>, var index: Int = 0)
+
     private lateinit var root: View
     private lateinit var status: TextView
-    private lateinit var group: TextView
+    private lateinit var title: TextView
     private lateinit var activity: TextView
 
-    /** Groupe affiché pendant le choix, avant validation ; null sinon. */
-    private var browsing: Group? = null
-
-    /** Position dans la liste des contacts, quand elle est affichée. */
-    private var contact = 0
-    private val stopBrowsing = Runnable {
-        browsing = null
-        contact = 0
-        PttState.current = PttState.current.copy(contacts = emptyList())
-        render()
-    }
+    private var menu: Menu? = null
+    private var shownText = 0L // message affiché, 0 : aucun
+    private val closeMenu = Runnable { open(null) }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         setContentView(R.layout.main)
         root = findViewById(R.id.root)
         status = findViewById(R.id.status)
-        group = findViewById(R.id.group)
+        title = findViewById(R.id.title)
         activity = findViewById(R.id.activity)
         val missing = arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_FINE_LOCATION)
             .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -49,102 +47,154 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         PttState.onChange = ::render
+        PttState.onContacts = ::openContacts
         render()
         // Une nouvelle configuration déposée par ADB est prise en compte à l'ouverture.
         if (Config.isWaiting(this)) PttService.reload(this) else PttService.start(this)
     }
 
     override fun onStop() {
-        root.removeCallbacks(stopBrowsing)
-        stopBrowsing.run()
         PttState.onChange = null
+        PttState.onContacts = null
+        root.removeCallbacks(closeMenu)
+        menu = null
         super.onStop()
     }
 
     override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
         when (code) {
-            KeyEvent.KEYCODE_DPAD_UP -> browse(-1)
-            KeyEvent.KEYCODE_DPAD_DOWN -> browse(1)
-            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> {
-                val state = PttState.current
-                val group = browsing
-                val called = state.contacts.getOrNull(contact)
-                root.removeCallbacks(stopBrowsing)
-                stopBrowsing.run()
-                when {
-                    event.repeatCount > 0 -> {} // touche maintenue
-                    called != null -> PttService.call(this, called)
-                    group != null -> PttService.join(this, group.id)
-                    state.call != null -> PttService.hangUp(this)
-                    state.connection == Connection.CONNECTED -> {
-                        PttService.contacts(this)
-                        root.postDelayed(stopBrowsing, CHOICE_MS)
-                    }
-                }
-            }
+            KeyEvent.KEYCODE_DPAD_UP -> move(-1)
+            KeyEvent.KEYCODE_DPAD_DOWN -> move(1)
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> if (event.repeatCount == 0) confirm()
             KeyEvent.KEYCODE_BACK -> {
-                if (browsing == null && PttState.current.contacts.isEmpty()) return super.onKeyDown(code, event)
-                root.removeCallbacks(stopBrowsing)
-                stopBrowsing.run()
+                val text = PttState.current.shownText()
+                when {
+                    menu != null -> open(null)
+                    text != null -> PttService.read(this, text.id)
+                    else -> return super.onKeyDown(code, event)
+                }
             }
             else -> return super.onKeyDown(code, event)
         }
         return true
     }
 
-    private fun browse(step: Int) {
+    private fun confirm() {
         val state = PttState.current
-        if (state.connection != Connection.CONNECTED) return
-        if (state.contacts.isNotEmpty()) {
-            contact = Math.floorMod(contact + step, state.contacts.size)
-        } else {
-            if (state.groups.size < 2 || state.call != null) return
-            val from = state.groups.indexOfFirst { it.id == (browsing?.id ?: state.group) }
-            browsing = state.groups[Math.floorMod(from + step, state.groups.size)]
+        val chosen = menu?.run { items[index] }
+        val text = state.shownText()
+        open(null)
+        when {
+            chosen != null -> chosen.action()
+            state.call != null -> PttService.hangUp(this)
+            text != null -> openReplies(text)
+            state.connection == Connection.CONNECTED -> PttService.contacts(this)
         }
-        root.removeCallbacks(stopBrowsing)
-        root.postDelayed(stopBrowsing, CHOICE_MS)
+    }
+
+    private fun move(step: Int) {
+        val state = PttState.current
+        val menu = menu
+        when {
+            menu != null -> {
+                menu.index = Math.floorMod(menu.index + step, menu.items.size)
+                open(menu)
+            }
+            state.shownText() != null -> {
+                title.scrollTo(0, (title.scrollY + step * 2 * title.lineHeight).coerceIn(0, hiddenHeight()))
+                render()
+            }
+            state.connection != Connection.CONNECTED || state.groups.size < 2 || state.call != null -> {}
+            else -> {
+                val items = state.groups.map { Item(R.string.choose_group, it.name) { PttService.join(this, it.id) } }
+                val from = state.groups.indexOfFirst { it.id == state.group }
+                open(Menu(items, Math.floorMod(from + step, items.size)))
+            }
+        }
+    }
+
+    // --- Menus ---
+
+    private fun open(next: Menu?) {
+        menu = next
+        root.removeCallbacks(closeMenu)
+        if (next != null) root.postDelayed(closeMenu, MENU_MS)
         render()
     }
+
+    private fun openContacts(contacts: List<Contact>) {
+        val state = PttState.current
+        if (state.call != null || state.shownText() != null) return // arrivé entre-temps
+        val items = contacts.map { Item(R.string.call_whom, it.label) { PttService.call(this, it) } }.toMutableList()
+        if (state.quickTexts.isNotEmpty() && state.group != 0) {
+            items += Item(R.string.write, getString(R.string.write_group)) { openTexts(R.string.write_group, emptyList(), group = state.group) }
+        }
+        if (items.isNotEmpty()) open(Menu(items))
+    }
+
+    private fun openReplies(text: TextMessage) {
+        val close = Item(R.string.reply, getString(R.string.no_reply)) { PttService.read(this, text.id) }
+        openTexts(R.string.reply, listOf(close), reply = text.id)
+    }
+
+    private fun openTexts(title: Int, first: List<Item>, group: Int = 0, reply: Long = 0) {
+        val items = first + PttState.current.quickTexts.map {
+            Item(title, it) {
+                PttService.sendText(this, it, group, reply)
+                if (reply != 0L) PttService.read(this, reply)
+            }
+        }
+        open(Menu(items))
+    }
+
+    // --- Affichage ---
+
+    /** Message à lire. Un appel ou notre SOS passe avant. */
+    private fun PttState.shownText() = texts.firstOrNull().takeIf { call == null && sos == SosState.NONE }
+
+    /** Hauteur du texte qui dépasse de l'écran. */
+    private fun hiddenHeight() = ((title.layout?.height ?: 0) - title.height).coerceAtLeast(0)
 
     private fun render() {
         val state = PttState.current
         val connected = state.connection == Connection.CONNECTED
-        val called = state.contacts.getOrNull(contact)
-        status.text = if (called != null) getString(R.string.call_whom) else if (state.call != null) getString(R.string.call) else when (state.connection) {
-            Connection.NOT_CONFIGURED -> getString(R.string.not_configured)
-            Connection.CONNECTING -> getString(R.string.connecting)
-            Connection.REFUSED -> getString(R.string.refused)
-            Connection.REPLACED -> getString(R.string.replaced)
-            Connection.BAD_CERTIFICATE -> getString(R.string.bad_certificate)
-            Connection.CONNECTED -> getString(R.string.connected, state.online)
-        }
-        val shown = browsing ?: state.groups.firstOrNull { it.id == state.group }
         val alarm = state.alarms.lastOrNull()
-        group.text = when {
-            called != null -> called.label
-            browsing != null -> shown?.name
+        val menu = menu
+        val text = state.shownText().takeIf { menu == null }
+        val group = state.groups.firstOrNull { it.id == state.group }
+        showText(text)
+
+        status.text = when {
+            menu != null -> getString(menu.items[menu.index].title)
+            state.call != null -> getString(R.string.call)
+            text != null && alarm != null -> getString(R.string.sos_from, alarm.label) // reste visible
+            text != null -> listOfNotNull(text.label, state.groups.firstOrNull { it.id == text.group }?.name).joinToString(" · ")
+            else -> when (state.connection) {
+                Connection.NOT_CONFIGURED -> getString(R.string.not_configured)
+                Connection.CONNECTING -> getString(R.string.connecting)
+                Connection.REFUSED -> getString(R.string.refused)
+                Connection.REPLACED -> getString(R.string.replaced)
+                Connection.BAD_CERTIFICATE -> getString(R.string.bad_certificate)
+                Connection.CONNECTED -> getString(R.string.connected, state.online)
+            }
+        }
+        title.text = when {
+            menu != null -> menu.items[menu.index].label
+            text != null -> text.text
             state.sos != SosState.NONE -> getString(R.string.sos)
             alarm != null -> getString(R.string.sos_from, alarm.label)
             state.call != null -> state.call
-            shown != null -> shown.name
+            group != null -> group.name
             connected && state.groups.isEmpty() -> getString(R.string.no_group)
             else -> getString(R.string.app_name)
         }
         activity.text = when {
-            state.talk == Talk.WAITING -> getString(R.string.wait)
-            state.talk == Talk.TALKING -> getString(R.string.talk)
-            state.talk == Talk.DENIED -> getString(R.string.denied)
-            state.talk == Talk.CUT -> getString(R.string.cut)
-            state.talk == Talk.MIC_ERROR -> getString(R.string.mic_error)
-            state.talk == Talk.NOBODY -> getString(R.string.nobody)
-            state.talk == Talk.UNREACHABLE -> getString(R.string.unreachable)
-            state.talk == Talk.CALL_ENDED -> getString(R.string.call_ended)
-            called != null -> getString(R.string.confirm_call)
-            browsing != null -> getString(R.string.confirm_group)
+            state.talk != Talk.NONE -> getString(state.talk.label)
+            menu != null -> getString(R.string.confirm)
             state.sos == SosState.SENDING -> getString(R.string.sos_sending)
+            connected && state.speaker != null -> getString(R.string.speaker, state.speaker)
+            text != null -> getString(if (title.scrollY < hiddenHeight()) R.string.more else R.string.next)
             !connected -> ""
-            state.speaker != null -> getString(R.string.speaker, state.speaker)
             state.sos == SosState.RECEIVED -> getString(R.string.sos_received)
             state.call != null -> getString(R.string.hang_up)
             else -> getString(R.string.idle)
@@ -155,13 +205,25 @@ class MainActivity : Activity() {
                     state.talk == Talk.TALKING -> R.color.talking
                     state.speaker != null -> R.color.receiving
                     state.sos != SosState.NONE || alarm != null -> R.color.alarm
+                    text != null -> R.color.message
                     else -> R.color.idle
                 },
             ),
         )
     }
 
+    /** Un message s'affiche en plus petit et peut défiler ; le reste tient sur deux lignes. */
+    private fun showText(text: TextMessage?) {
+        val id = text?.id ?: 0
+        if (id == shownText) return
+        shownText = id
+        title.maxLines = if (text != null) Int.MAX_VALUE else 2
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (text != null) 20f else 28f)
+        title.scrollTo(0, 0)
+        title.post { if (shownText != 0L) render() } // une fois la hauteur du texte connue
+    }
+
     private companion object {
-        const val CHOICE_MS = 8000L
+        const val MENU_MS = 8000L
     }
 }

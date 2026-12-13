@@ -9,8 +9,23 @@ class Contact(val session: Long, val label: String)
 
 enum class Connection { NOT_CONFIGURED, CONNECTING, REFUSED, REPLACED, BAD_CERTIFICATE, CONNECTED }
 
+/** Message écrit, pas encore lu. */
+class TextMessage(val id: Long, val label: String, val group: Int, val text: String)
+
 /** Notre propre prise de parole, ou un court message à sa place. */
-enum class Talk { NONE, WAITING, TALKING, DENIED, CUT, MIC_ERROR, NOBODY, UNREACHABLE, CALL_ENDED }
+enum class Talk(val label: Int) {
+    NONE(0),
+    WAITING(R.string.wait),
+    TALKING(R.string.talk),
+    DENIED(R.string.denied),
+    CUT(R.string.cut),
+    MIC_ERROR(R.string.mic_error),
+    NOBODY(R.string.nobody),
+    UNREACHABLE(R.string.unreachable),
+    CALL_ENDED(R.string.call_ended),
+    TEXT_SENT(R.string.text_sent),
+    TEXT_FAILED(R.string.text_failed),
+}
 
 /** Ce que l'écran affiche. */
 data class PttState(
@@ -18,7 +33,8 @@ data class PttState(
     val groups: List<Group> = emptyList(),
     val group: Int = 0, // pendant un appel privé, son canal
     val call: String? = null, // correspondant de l'appel privé en cours
-    val contacts: List<Contact> = emptyList(), // choix proposé, vide sinon
+    val texts: List<TextMessage> = emptyList(), // à lire, du plus ancien au plus récent
+    val quickTexts: List<String> = emptyList(), // réponses que l'on peut envoyer
     val online: Int = 0,
     val speaker: String? = null,
     val talk: Talk = Talk.NONE,
@@ -34,5 +50,8 @@ data class PttState(
                 onChange?.invoke()
             }
         var onChange: (() -> Unit)? = null
+
+        /** Réponse à [PttService.contacts]. */
+        var onContacts: ((List<Contact>) -> Unit)? = null
     }
 }

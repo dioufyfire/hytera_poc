@@ -18,6 +18,10 @@ import android.os.PowerManager
 import android.util.Log
 import android.view.KeyEvent
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
 
 /**
  * Cœur de l'app : garde la connexion, réagit au PTT et joue la voix, écran éteint compris.
@@ -44,6 +48,8 @@ class PttService : Service(), ServerLink.Listener {
     private var sosHeld = false
     private var locate = false // demandé par le serveur
     private val locator by lazy { Locator(this, ::sendPosition) }
+    private val readTexts = mutableSetOf<Long>() // lus ici, même si le serveur ne le sait pas encore
+    private val outbox = linkedMapOf<String, JSONObject>() // messages sans réponse du serveur, par clé
     private val heardAlarms = mutableSetOf<Int>() // une reconnexion ne refait pas sonner une alerte
 
     private val keys = object : BroadcastReceiver() {
@@ -102,6 +108,13 @@ class PttService : Service(), ServerLink.Listener {
             ACTION_CONTACTS -> link?.send("contacts")
             ACTION_CALL -> link?.sendCall(intent.getLongExtra(EXTRA_CONTACT, 0))
             ACTION_HANG_UP -> link?.send("call_end")
+            ACTION_READ -> textRead(intent.getLongExtra(EXTRA_TEXT_ID, 0))
+            ACTION_TEXT -> {
+                val text = JSONObject().put("text", intent.getStringExtra(EXTRA_TEXT))
+                    .put("group", intent.getIntExtra(EXTRA_GROUP, 0)).put("reply", intent.getLongExtra(EXTRA_TEXT_ID, 0))
+                outbox[UUID.randomUUID().toString()] = text
+                sendOutbox.run()
+            }
         }
         return START_STICKY
     }
@@ -140,7 +153,7 @@ class PttService : Service(), ServerLink.Listener {
         val config = config ?: return@Runnable
         link = ServerLink(config, this).also { it.open() }
         if (state.connection == Connection.CONNECTED || state.connection == Connection.NOT_CONFIGURED) {
-            state = state.copy(connection = Connection.CONNECTING, speaker = null, online = 0, call = null, contacts = emptyList())
+            state = state.copy(connection = Connection.CONNECTING, speaker = null, online = 0, call = null)
         }
     }
 
@@ -153,7 +166,7 @@ class PttService : Service(), ServerLink.Listener {
             ServerLink.CloseReason.REPLACED -> Connection.REPLACED
         }
         if (state.connection == Connection.CONNECTED) playTone(Tone.LOST)
-        state = state.copy(connection = connection, speaker = null, online = 0, call = null, contacts = emptyList())
+        state = state.copy(connection = connection, speaker = null, online = 0, call = null)
         val slow = reason == ServerLink.CloseReason.REFUSED || reason == ServerLink.CloseReason.REPLACED
         val delay = when {
             slow -> RETRY_MS.last()
@@ -180,7 +193,7 @@ class PttService : Service(), ServerLink.Listener {
                 val groups = (0 until (list?.length() ?: 0)).map {
                     list!!.getJSONObject(it).run { Group(getInt("id"), getString("name")) }
                 }
-                state = state.copy(connection = Connection.CONNECTED, groups = groups, group = 0, call = null, alarms = emptyList())
+                state = state.copy(connection = Connection.CONNECTED, groups = groups, group = 0, call = null, alarms = emptyList(), quickTexts = quickTexts(message))
                 Log.i(TAG, "connecte, ${groups.size} groupe(s)")
                 val wanted = preferences.getInt(EXTRA_GROUP, 0)
                 (groups.firstOrNull { it.id == wanted } ?: groups.firstOrNull())?.let { link.send("join", it.id) }
@@ -189,6 +202,7 @@ class PttService : Service(), ServerLink.Listener {
                 sendPosition()
                 // Même déjà reçu, notre SOS est renvoyé : il a pu être pris en charge pendant la coupure.
                 sos.key?.let(link::sendSos)
+                sendOutbox.run()
                 main.removeCallbacks(resendSos)
                 main.postDelayed(resendSos, Sos.RESEND_MS) // sans effet une fois reçu
             }
@@ -212,18 +226,24 @@ class PttService : Service(), ServerLink.Listener {
                     playTone(Tone.SOS_CLEARED)
                 }
             }
+            "text" -> message.optJSONObject("text")?.let(::textReceived)
+            "text_sent" -> if (outbox.remove(message.optString("key")) != null) showBriefly(Talk.TEXT_SENT)
+            "text_failed" -> if (outbox.remove(message.optString("key")) != null) {
+                showBriefly(Talk.TEXT_FAILED)
+                playTone(Tone.DENIED)
+            }
             "contacts" -> {
                 val list = message.optJSONArray("contacts")
                 val contacts = (0 until (list?.length() ?: 0)).map {
                     list!!.getJSONObject(it).run { Contact(getLong("session"), getString("label")) }
                 }
-                if (contacts.isEmpty()) showBriefly(Talk.NOBODY)
-                state = state.copy(contacts = contacts)
+                if (contacts.isEmpty() && state.quickTexts.isEmpty()) showBriefly(Talk.NOBODY)
+                PttState.onContacts?.invoke(contacts)
             }
             "call_started" -> {
                 stopTalking()
                 player.speakerDone()
-                state = state.copy(group = group, call = speaker, speaker = null, contacts = emptyList())
+                state = state.copy(group = group, call = speaker, speaker = null)
                 if (message.optBoolean("caller")) {
                     playTone(Tone.CALL)
                 } else {
@@ -346,6 +366,48 @@ class PttService : Service(), ServerLink.Listener {
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
+    // --- Messages écrits ---
+
+    private fun quickTexts(welcome: JSONObject): List<String> {
+        val list = welcome.optJSONArray("texts") ?: return emptyList()
+        return (0 until list.length()).map(list::getString)
+    }
+
+    private fun textReceived(text: JSONObject) {
+        val id = text.getLong("id")
+        if (id in readTexts) { // lu pendant une coupure
+            link?.sendTextStatus("text_read", id)
+            return
+        }
+        link?.sendTextStatus("text_received", id)
+        if (state.texts.any { it.id == id }) return // renvoyé après une reconnexion
+        val age = text.optLong("age") * 1000
+        // Arrivé en retard : l'heure d'envoi évite de suivre une vieille consigne.
+        val sentAt = if (age < LATE_MS) "" else
+            SimpleDateFormat("dd/MM HH:mm", Locale.FRANCE).format(Date(System.currentTimeMillis() - age)) + "\n"
+        val received = TextMessage(id, text.getString("label"), text.optInt("group"), sentAt + text.getString("text"))
+        state = state.copy(texts = state.texts + received)
+        Log.i(TAG, "message recu")
+        playTone(Tone.MESSAGE)
+        showScreen()
+    }
+
+    private fun textRead(id: Long) {
+        readTexts.add(id)
+        state = state.copy(texts = state.texts.filter { it.id != id })
+        link?.sendTextStatus("text_read", id)
+    }
+
+    /** Envoie, puis renvoie jusqu'à la réponse du serveur, qui ne garde qu'un message par clé. */
+    private val sendOutbox = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            if (outbox.isEmpty() || state.connection != Connection.CONNECTED) return // repris à la connexion
+            for ((key, text) in outbox) link?.sendText(text, key)
+            main.postDelayed(this, TEXT_RESEND_MS)
+        }
+    }
+
     // --- Position ---
 
     private fun updateLocator() = locator.every(
@@ -407,6 +469,7 @@ class PttService : Service(), ServerLink.Listener {
     }
 
     private fun showBriefly(talk: Talk) {
+        if (talker != null) return // ne cache pas « Parlez »
         state = state.copy(talk = talk)
         main.postDelayed({ if (state.talk == talk) state = state.copy(talk = Talk.NONE) }, 2000)
     }
@@ -435,7 +498,13 @@ class PttService : Service(), ServerLink.Listener {
         private const val ACTION_CONTACTS = "com.tenezis.pocpro.CONTACTS"
         private const val ACTION_CALL = "com.tenezis.pocpro.CALL"
         private const val ACTION_HANG_UP = "com.tenezis.pocpro.HANG_UP"
+        private const val ACTION_READ = "com.tenezis.pocpro.READ"
+        private const val ACTION_TEXT = "com.tenezis.pocpro.TEXT"
         private const val EXTRA_GROUP = "group"
+        private const val EXTRA_TEXT = "text"
+        private const val EXTRA_TEXT_ID = "text_id"
+        private const val TEXT_RESEND_MS = 5000L
+        private const val LATE_MS = 120_000L
         private const val EXTRA_CONTACT = "contact"
         private const val RING_MS = 5000L
         private const val SCREEN_MS = 15_000L
@@ -455,7 +524,7 @@ class PttService : Service(), ServerLink.Listener {
             )
         }
 
-        /** Demande qui peut être appelé ; la réponse arrive dans [PttState.contacts]. */
+        /** Demande qui peut être appelé ; la réponse arrive dans [PttState.onContacts]. */
         fun contacts(context: Context) {
             context.startService(Intent(context, PttService::class.java).setAction(ACTION_CONTACTS))
         }
@@ -463,6 +532,21 @@ class PttService : Service(), ServerLink.Listener {
         fun call(context: Context, contact: Contact) {
             context.startService(
                 Intent(context, PttService::class.java).setAction(ACTION_CALL).putExtra(EXTRA_CONTACT, contact.session),
+            )
+        }
+
+        /** Ferme un message reçu et le signale comme lu. */
+        fun read(context: Context, text: Long) {
+            context.startService(
+                Intent(context, PttService::class.java).setAction(ACTION_READ).putExtra(EXTRA_TEXT_ID, text),
+            )
+        }
+
+        /** Écrit à un groupe, ou à l'expéditeur du message [reply]. */
+        fun sendText(context: Context, text: String, group: Int, reply: Long) {
+            context.startService(
+                Intent(context, PttService::class.java).setAction(ACTION_TEXT)
+                    .putExtra(EXTRA_TEXT, text).putExtra(EXTRA_GROUP, group).putExtra(EXTRA_TEXT_ID, reply),
             )
         }
 
