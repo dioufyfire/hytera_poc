@@ -59,7 +59,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 
 ## Appel privé
 
-- Un appel s'ouvre tout de suite, sans décrocher. `call_started` donne dans `group` un canal réservé aux deux personnes, de numéro 32768 ou plus. On y parle avec les mêmes messages et les mêmes règles que dans un groupe.
+- Un appel s'ouvre tout de suite, sans décrocher. `call_started` donne dans `group` un canal réservé aux deux personnes, de numéro 32768 ou plus. On y parle avec les mêmes messages et les mêmes règles que dans un groupe. La personne appelée entend une sonnerie toutes les 5 secondes jusqu'à ce qu'elle prenne la parole.
 - Une radio peut appeler celles qui ont un groupe en commun avec elle, et la console quand elle écoute un de ses groupes. La console peut appeler toutes les radios.
 - L'appel est refusé si l'une des deux est déjà en appel, en SOS, ou si la personne appelée est en train de parler.
 - Pendant l'appel, les deux n'entendent plus leur groupe, mais reçoivent toujours les alertes SOS.

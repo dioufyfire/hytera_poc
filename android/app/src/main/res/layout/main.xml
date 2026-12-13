@@ -34,7 +34,7 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:gravity="center"
-        android:singleLine="true"
+        android:maxLines="2"
         android:textColor="@color/text"
         android:textSize="20sp" />
 </LinearLayout>

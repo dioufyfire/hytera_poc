@@ -9,6 +9,7 @@ const HEADER = 11 // octets avant l'Opus dans une trame
 const RESERVE_S = 0.2 // réserve contre les irrégularités du réseau
 const MAX_DELAY_S = 1
 const RETRY_MS = 2000
+const RING_MS = 5000
 
 /** Ce que l'écran montre. */
 export type VoiceState = {
@@ -26,7 +27,7 @@ export type VoiceState = {
 /** Ce qu'on rejoint : un groupe, ou une radio à appeler. */
 export type Target = { group: number } | { call: string }
 
-type Message = { type: string; group?: number; speaker?: { label: string }; reason?: string }
+type Message = { type: string; group?: number; caller?: boolean; speaker?: { label: string }; reason?: string }
 
 export const IDLE: VoiceState = { connected: false, speaker: null, call: null, ended: false, talk: 'none', problem: '' }
 
@@ -41,6 +42,7 @@ export class GroupVoice {
   private worklet = this.context.audioWorklet.addModule(capture)
   private socket!: WebSocket
   private timer = 0
+  private ringing = 0
   private closed = false
   private talker: Talker | null = null
   private decoder: AudioDecoder | null = null
@@ -56,6 +58,7 @@ export class GroupVoice {
     this.closed = true
     if (this.context.state === 'closed') return
     clearTimeout(this.timer)
+    clearInterval(this.ringing)
     this.talker?.cancel()
     this.talker = null
     this.socket.close()
@@ -66,6 +69,7 @@ export class GroupVoice {
   /** Ouvre le micro, puis demande la parole : le groupe n'est pas bloqué si le micro est refusé. */
   press() {
     if (this.talker || !this.state.connected) return
+    clearInterval(this.ringing)
     const talker = new Talker(this.context, this.worklet, this.channel, {
       opened: () => this.send('floor_request'),
       packet: data => { if (this.socket.readyState === WebSocket.OPEN) this.socket.send(data) },
@@ -112,6 +116,7 @@ export class GroupVoice {
       if (this.closed) return
       this.talker?.cancel()
       this.talker = null
+      clearInterval(this.ringing)
       if ('call' in this.target) return this.end('Appel interrompu.') // on ne rappelle pas tout seul
       this.set({ connected: false, speaker: null, call: null, talk: 'none' })
       this.timer = window.setTimeout(() => this.connect(), RETRY_MS)
@@ -130,9 +135,11 @@ export class GroupVoice {
         this.talker = null
         this.channel = m.group ?? 0
         this.set({ connected: true, speaker: null, call: m.speaker?.label ?? 'Inconnu', talk: 'none', problem: '' })
-        beep(this.context, 900).then(() => beep(this.context, 1300))
+        this.ring()
+        if (!m.caller) this.ringing = window.setInterval(() => this.ring(), RING_MS) // jusqu'à la réponse
         break
       case 'call_ended':
+        clearInterval(this.ringing)
         this.talker?.cancel()
         this.talker = null
         this.set({ speaker: null, call: null, talk: 'none', problem: 'Appel terminé.' })
@@ -158,6 +165,10 @@ export class GroupVoice {
         this.set({ speaker: null })
         break
     }
+  }
+
+  private ring() {
+    if (this.state.speaker === null) beep(this.context, 900).then(() => beep(this.context, 1300))
   }
 
   private end(problem: string) {
