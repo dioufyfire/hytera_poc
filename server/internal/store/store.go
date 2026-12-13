@@ -39,6 +39,7 @@ const (
 	maxDeviceLabel = 40
 	maxGroupName   = 30
 	MaxPriority    = 10
+	MaxGroup       = 0x7fff // au-delà : appels privés
 )
 
 var deviceID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -319,7 +320,7 @@ func (s *Store) AddGroup(name string) (Group, error) {
 		for _, o := range next.Groups {
 			last = max(last, o.ID)
 		}
-		if last == 65535 {
+		if last == MaxGroup {
 			return InvalidError("plus aucun numéro de groupe disponible")
 		}
 		g.ID = last + 1

@@ -8,18 +8,26 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 )
 
-// Voice relie un navigateur à un groupe, voir server.Console.
-type Voice func(w http.ResponseWriter, r *http.Request, user string, group uint16, valid func() bool)
+// Voice relie un navigateur à un groupe ou à une radio, voir server.Console.
+type Voice func(w http.ResponseWriter, r *http.Request, user string, group uint16, device string, valid func() bool)
 
 func (a *API) openVoice(w http.ResponseWriter, r *http.Request, user string) error {
+	valid := func() bool {
+		_, ok := a.sessions.user(r)
+		return ok
+	}
+	if device := r.URL.Query().Get("call"); device != "" {
+		if _, ok := a.store.Settings(device); !ok {
+			return store.ErrNotFound
+		}
+		a.voice(w, r, user, 0, device, valid)
+		return nil
+	}
 	id, err := strconv.ParseUint(r.URL.Query().Get("group"), 10, 16)
 	if err != nil || !slices.ContainsFunc(a.store.Groups(), func(g store.Group) bool { return g.ID == uint16(id) }) {
 		return store.ErrNotFound
 	}
-	a.voice(w, r, user, uint16(id), func() bool {
-		_, ok := a.sessions.user(r)
-		return ok
-	})
+	a.voice(w, r, user, uint16(id), "", valid)
 	return nil
 }
 

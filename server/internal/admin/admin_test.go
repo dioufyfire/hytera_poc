@@ -49,7 +49,7 @@ func newBench(t *testing.T) *bench {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	alarms := alarm.New(st, h, log)
 	positions := position.Open(filepath.Join(t.TempDir(), "positions.json"), log)
-	return &bench{t: t, store: st, hub: h, alarms: alarms, where: positions, api: New(st, h, alarms, positions, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, valid func() bool) {
+	return &bench{t: t, store: st, hub: h, alarms: alarms, where: positions, api: New(st, h, alarms, positions, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
 		fmt.Fprint(w, group, valid())
 	}, false, log).Handler()}
 }
@@ -311,6 +311,7 @@ func TestVoixDeLaConsole(t *testing.T) {
 	b.login(password, 204)
 	b.call("GET", "/api/voice?group=9", "", 404, nil)
 	b.call("GET", "/api/voice?group=1", "", 200, nil)
+	b.call("GET", "/api/voice?call=inconnue", "", 404, nil)
 	var got state
 	b.call("GET", "/api/state", "", 200, &got)
 	if got.Console.Label != "Console" || got.Console.Priority != store.MaxPriority {

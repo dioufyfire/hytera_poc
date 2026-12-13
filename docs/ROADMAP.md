@@ -22,7 +22,7 @@ Objectif : lever les risques avant d'écrire le produit.
 **Livrable** : une organisation pilote utilise les appels de groupe sur ses PNC360S.
 
 ## Phase 2 — Fonctions de base complètes (4 à 6 semaines)
-- [ ] Appels privés 1-à-1.
+- [x] Appels privés 1-à-1.
 - [ ] Messagerie texte (groupe/privé, hors-ligne, accusés).
 - [x] GPS : remontée périodique, carte en direct.
 - [ ] GPS : historique de trajets.
@@ -31,7 +31,7 @@ Objectif : lever les risques avant d'écrire le produit.
 - [ ] Micro ouvert automatique après un SOS, en option.
 - [ ] Historique des appels avec enregistrement et réécoute.
 - [x] Poste dispatcher web : parole et écoute depuis le navigateur, carte et alarmes.
-- [ ] Poste dispatcher web : appels privés.
+- [x] Poste dispatcher web : appels privés.
 - [ ] Personnalisation logo + nom de l'organisation.
 - [ ] Interface tactile de l'app pour la PNC550.
 

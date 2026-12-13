@@ -24,6 +24,9 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `join` | `group` | rejoint un groupe et quitte le précédent |
 | `floor_request` | | demande la parole dans le groupe courant |
 | `floor_release` | | rend la parole |
+| `contacts` | | demande qui peut être appelé |
+| `call` | `session` | appelle une personne de la liste `contacts` |
+| `call_end` | | raccroche |
 | `sos` | `key` | déclenche une alerte SOS |
 | `position` | `position` | dernière position, seulement si `welcome` contenait `locate` à vrai |
 
@@ -38,6 +41,10 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `floor_revoked` | `group`, `reason` | parole retirée : `priority` ou `timeout` |
 | `floor_taken` | `group`, `speaker` | quelqu'un prend la parole |
 | `floor_idle` | `group` | la parole est libre |
+| `contacts` | `contacts` | personnes connectées que vous pouvez appeler : `session` et `label` |
+| `call_started` | `group`, `speaker`, `caller` | appel privé ouvert avec `speaker` ; `caller` vaut vrai si vous appelez |
+| `call_ended` | `reason` | appel fini : `ended` ou `idle` ; `joined` suit si vous aviez un groupe |
+| `call_failed` | `reason` | appel impossible : `busy` ou `offline` |
 | `sos` | `alarm` | une autre radio est en détresse |
 | `sos_received` | `alarm`, `key` | le serveur a enregistré votre SOS |
 | `sos_cleared` | `alarm`, `by`, `key` pour la radio en détresse | un responsable a pris l'alerte en charge |
@@ -49,6 +56,14 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 - Une priorité strictement supérieure prend la parole à l'orateur en cours.
 - La parole est retirée après 60 secondes, ou après 3 secondes sans voix.
 - `floor_idle` peut arriver avant les derniers paquets voix : la radio finit de jouer sa réserve.
+
+## Appel privé
+
+- Un appel s'ouvre tout de suite, sans décrocher. `call_started` donne dans `group` un canal réservé aux deux personnes, de numéro 32768 ou plus. On y parle avec les mêmes messages et les mêmes règles que dans un groupe.
+- Une radio peut appeler celles qui ont un groupe en commun avec elle, et la console quand elle écoute un de ses groupes. La console peut appeler toutes les radios.
+- L'appel est refusé si l'une des deux est déjà en appel, en SOS, ou si la personne appelée est en train de parler.
+- Pendant l'appel, les deux n'entendent plus leur groupe, mais reçoivent toujours les alertes SOS.
+- L'appel finit quand l'un raccroche, change de groupe, se déconnecte ou déclenche un SOS, ou après 30 secondes sans parole. Chacun retrouve son groupe.
 
 ## Alerte SOS
 

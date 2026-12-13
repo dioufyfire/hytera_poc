@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { type Device, type Group, type State } from './api'
+import { PRIVATE_CALL, type Device, type Group, type State } from './api'
 import { Alarms } from './Alarms'
 import { ConsoleDialog } from './ConsoleDialog'
 import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
@@ -26,6 +26,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
   const [view, setView] = useState<'list' | 'map'>('list')
   const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
   const heard = state.groups.find(g => g.id === listening)
+  const [called, setCalled] = useState<Device | null>(null) // radio appelée en privé
   const [focus, setFocus] = useState<{ id: string } | null>(null)
   const sos = useMemo(() => new Set(state.alarms.filter(a => !a.acked_at).map(a => a.device)), [state.alarms])
   const close = () => setOpen(null)
@@ -57,7 +58,11 @@ export function Console({ state, offline, refresh, logout }: Props) {
 
       <Alarms alarms={state.alarms} groups={state.groups} devices={state.devices} refresh={refresh} onLocate={locate}
         listening={listening} onListen={setListening} />
-      {heard && <VoiceBar group={heard} console={state.console} onStop={() => setListening(0)} />}
+      {called ? (
+        <VoiceBar key={called.id} name={called.label} target={{ call: called.id }} console={state.console} onStop={() => setCalled(null)} />
+      ) : heard && (
+        <VoiceBar key="groupe" name={heard.name} target={{ group: heard.id }} console={state.console} onStop={() => setListening(0)} />
+      )}
 
       <div className="layout">
         <aside>
@@ -113,6 +118,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
                       <td>{state.groups.filter(g => d.groups.includes(g.id)).map(g => g.name).join(', ') || 'Aucun'}</td>
                       <td>{d.priority}</td>
                       <td className="actions">
+                        {d.online && !called && <button onClick={() => setCalled(d)} aria-label={`Appeler ${d.label}`}>Appeler</button>}
                         <button onClick={() => setOpen({ kind: 'device', device: d })} aria-label={`Modifier ${d.label}`}>Modifier</button>
                         <button onClick={() => setOpen({ kind: 'renew-token', device: d })} aria-label={`Nouveau jeton pour ${d.label}`}>Jeton</button>
                         <button onClick={() => setOpen({ kind: 'remove-device', device: d })} aria-label={`Supprimer ${d.label}`}>Supprimer</button>
@@ -164,7 +170,7 @@ function GroupRow({ name, devices, online, active, onSelect }: GroupRowProps) {
 }
 
 function Status({ device, groups }: { device: Device; groups: Group[] }) {
-  const where = groups.find(g => g.id === device.group)?.name
+  const where = device.group >= PRIVATE_CALL ? 'Appel privé' : groups.find(g => g.id === device.group)?.name
   if (device.disabled) return <span className="status">Désactivée</span>
   if (!device.online) return <span className="status">Hors ligne</span>
   return (

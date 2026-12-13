@@ -1,4 +1,4 @@
-// Voix d'un groupe dans le navigateur : écoute, et prise de parole avec les règles des radios.
+// Voix d'un groupe ou d'un appel privé dans le navigateur : écoute, et prise de parole avec les règles des radios.
 // Le protocole est décrit dans docs/PROTOCOLE.md ; ici tout passe par la WebSocket.
 import capture from './capture.worklet.js?url&no-inline'
 
@@ -14,19 +14,29 @@ const RETRY_MS = 2000
 export type VoiceState = {
   connected: boolean
   speaker: string | null
+  /** Correspondant de l'appel privé en cours. */
+  call: string | null
+  /** L'appel demandé par la console est fini, ou n'a pas abouti. */
+  ended: boolean
   talk: 'none' | 'waiting' | 'talking'
   /** Dernier refus ou problème, à afficher. */
   problem: string
 }
 
-type Message = { type: string; speaker?: { label: string }; reason?: string }
+/** Ce qu'on rejoint : un groupe, ou une radio à appeler. */
+export type Target = { group: number } | { call: string }
+
+type Message = { type: string; group?: number; speaker?: { label: string }; reason?: string }
+
+export const IDLE: VoiceState = { connected: false, speaker: null, call: null, ended: false, talk: 'none', problem: '' }
 
 export const voiceSupported = () =>
   'AudioDecoder' in window && 'AudioEncoder' in window && 'AudioWorkletNode' in window && !!navigator.mediaDevices
 
-/** Liaison avec un groupe, jusqu'à close(). À créer pendant un clic, sinon le son reste bloqué. */
+/** Liaison avec un groupe ou une radio, jusqu'à close(). À créer pendant un clic, sinon le son reste bloqué. */
 export class GroupVoice {
-  private state: VoiceState = { connected: false, speaker: null, talk: 'none', problem: '' }
+  private state: VoiceState = { ...IDLE }
+  private channel = 0
   private context = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' })
   private worklet = this.context.audioWorklet.addModule(capture)
   private socket!: WebSocket
@@ -36,7 +46,7 @@ export class GroupVoice {
   private decoder: AudioDecoder | null = null
   private playAt = 0
 
-  constructor(private group: number, private onChange: (state: VoiceState) => void) {
+  constructor(private target: Target, private onChange: (state: VoiceState) => void) {
     this.worklet.catch(() => {}) // signalé au moment de parler
     this.context.resume().catch(() => {})
     this.connect()
@@ -44,6 +54,7 @@ export class GroupVoice {
 
   close() {
     this.closed = true
+    if (this.context.state === 'closed') return
     clearTimeout(this.timer)
     this.talker?.cancel()
     this.talker = null
@@ -55,7 +66,7 @@ export class GroupVoice {
   /** Ouvre le micro, puis demande la parole : le groupe n'est pas bloqué si le micro est refusé. */
   press() {
     if (this.talker || !this.state.connected) return
-    const talker = new Talker(this.context, this.worklet, this.group, {
+    const talker = new Talker(this.context, this.worklet, this.channel, {
       opened: () => this.send('floor_request'),
       packet: data => { if (this.socket.readyState === WebSocket.OPEN) this.socket.send(data) },
     })
@@ -83,8 +94,13 @@ export class GroupVoice {
     if (!this.talker) this.send('floor_release') // sinon : déjà redemandée
   }
 
+  hangUp() {
+    this.send('call_end')
+  }
+
   private connect() {
-    const url = new URL(`/api/voice?group=${this.group}`, location.href)
+    const url = new URL('/api/voice', location.href)
+    for (const [key, value] of Object.entries(this.target)) url.searchParams.set(key, String(value))
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const socket = new WebSocket(url)
     socket.binaryType = 'arraybuffer'
@@ -96,7 +112,8 @@ export class GroupVoice {
       if (this.closed) return
       this.talker?.cancel()
       this.talker = null
-      this.set({ connected: false, speaker: null, talk: 'none' })
+      if ('call' in this.target) return this.end('Appel interrompu.') // on ne rappelle pas tout seul
+      this.set({ connected: false, speaker: null, call: null, talk: 'none' })
       this.timer = window.setTimeout(() => this.connect(), RETRY_MS)
     }
     this.socket = socket
@@ -105,7 +122,24 @@ export class GroupVoice {
   private control(m: Message) {
     switch (m.type) {
       case 'joined':
-        this.set({ connected: true, speaker: m.speaker?.label ?? null, problem: '' })
+        this.channel = m.group ?? 0
+        this.set({ connected: true, speaker: m.speaker?.label ?? null, call: null })
+        break
+      case 'call_started':
+        this.talker?.cancel()
+        this.talker = null
+        this.channel = m.group ?? 0
+        this.set({ connected: true, speaker: null, call: m.speaker?.label ?? 'Inconnu', talk: 'none', problem: '' })
+        beep(this.context, 900).then(() => beep(this.context, 1300))
+        break
+      case 'call_ended':
+        this.talker?.cancel()
+        this.talker = null
+        this.set({ speaker: null, call: null, talk: 'none', problem: 'Appel terminé.' })
+        if ('call' in this.target) this.end('Appel terminé.')
+        break
+      case 'call_failed':
+        this.end(m.reason === 'busy' ? 'Cette radio est occupée.' : 'Cette radio est hors ligne.')
         break
       case 'floor_granted':
         this.talker?.grant()
@@ -124,6 +158,12 @@ export class GroupVoice {
         this.set({ speaker: null })
         break
     }
+  }
+
+  private end(problem: string) {
+    this.set({ connected: false, speaker: null, call: null, talk: 'none', ended: true, problem })
+    this.closed = true
+    this.socket.close()
   }
 
   private drop(problem: string) {
@@ -215,7 +255,7 @@ class Talker {
     if (this.over) return this.cancel()
     this.on.opened()
     await this.granted
-    await this.beep()
+    await beep(this.context, 1200)
     if (this.over) return this.cancel()
 
     const encoder = new AudioEncoder({ output: chunk => this.packet(chunk), error: e => console.error('encodage', e) })
@@ -251,17 +291,18 @@ class Talker {
     chunk.copyTo(new Uint8Array(frame, HEADER))
     this.on.packet(frame)
   }
+}
 
-  private beep() {
-    const at = this.context.currentTime
-    const tone = new OscillatorNode(this.context, { frequency: 1200 })
-    const volume = new GainNode(this.context, { gain: 0 })
-    volume.gain.linearRampToValueAtTime(0.2, at + 0.005)
-    volume.gain.setValueAtTime(0.2, at + 0.085)
-    volume.gain.linearRampToValueAtTime(0, at + 0.09)
-    tone.connect(volume).connect(this.context.destination)
-    tone.start(at)
-    tone.stop(at + 0.09)
-    return new Promise<void>(resolve => { tone.onended = () => resolve() })
-  }
+/** Joue un bip court ; la promesse est tenue à la fin du son. */
+function beep(context: AudioContext, frequency: number) {
+  const at = context.currentTime
+  const tone = new OscillatorNode(context, { frequency })
+  const volume = new GainNode(context, { gain: 0 })
+  volume.gain.linearRampToValueAtTime(0.2, at + 0.005)
+  volume.gain.setValueAtTime(0.2, at + 0.085)
+  volume.gain.linearRampToValueAtTime(0, at + 0.09)
+  tone.connect(volume).connect(context.destination)
+  tone.start(at)
+  tone.stop(at + 0.09)
+  return new Promise<void>(resolve => { tone.onended = () => resolve() })
 }

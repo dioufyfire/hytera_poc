@@ -32,10 +32,13 @@ type Session struct {
 	Label    string
 	Priority int
 	Allowed  []uint16
+	CallAny  bool // peut appeler toutes les radios : la console
 
 	peer  Peer
 	group uint16 // 0 : aucun
 	sos   bool   // en détresse : passe avant toutes les priorités
+	call  *call  // appel privé en cours
+	home  uint16 // groupe à retrouver après l'appel
 }
 
 // outranks dit si s peut couper la parole à o.
@@ -61,6 +64,8 @@ type Hub struct {
 	byDevice map[string]*Session
 	members  map[uint16]map[*Session]bool
 	floors   map[uint16]*floor
+	calls    map[uint16]*call
+	nextCall uint16
 }
 
 func New(limits Limits, now func() time.Time) *Hub {
@@ -70,6 +75,7 @@ func New(limits Limits, now func() time.Time) *Hub {
 		byDevice: map[string]*Session{},
 		members:  map[uint16]map[*Session]bool{},
 		floors:   map[uint16]*floor{},
+		calls:    map[uint16]*call{},
 	}
 }
 
@@ -174,8 +180,13 @@ func (h *Hub) Join(s *Session, group uint16) {
 		s.peer.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrGroup, Group: group})
 		return
 	}
+	h.hangUp(s.call, proto.CallEnded)
+	h.enter(s, group)
+}
+
+func (h *Hub) enter(s *Session, group uint16) {
 	if s.group != group {
-		h.leave(s)
+		h.exit(s)
 		s.group = group
 		if h.members[group] == nil {
 			h.members[group] = map[*Session]bool{}
@@ -210,6 +221,7 @@ func (h *Hub) Request(s *Session) {
 	if f == nil { // une demande répétée ne remet pas la durée maximale à zéro
 		now := h.now()
 		h.floors[s.group] = &floor{holder: s, since: now, last: now}
+		h.touch(s.group)
 		h.broadcast(s.group, s, proto.Message{Type: proto.TypeTaken, Group: s.group, Speaker: speaker(s)})
 	}
 	s.peer.Control(proto.Message{Type: proto.TypeGranted, Group: s.group})
@@ -251,9 +263,17 @@ func (h *Hub) Tick() {
 			h.free(group)
 		}
 	}
+	h.tickCalls()
 }
 
+// leave retire une radio qui part : son correspondant retrouve son groupe.
 func (h *Hub) leave(s *Session) {
+	h.hangUp(s.call, proto.CallEnded)
+	h.exit(s)
+}
+
+// exit retire une radio de son groupe, sans autre effet.
+func (h *Hub) exit(s *Session) {
 	group := s.group
 	if group == 0 {
 		return
@@ -272,6 +292,7 @@ func (h *Hub) leave(s *Session) {
 
 func (h *Hub) free(group uint16) {
 	delete(h.floors, group)
+	h.touch(group)
 	h.broadcast(group, nil, proto.Message{Type: proto.TypeIdle, Group: group})
 }
 

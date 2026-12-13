@@ -9,6 +9,13 @@
     <string name="connected">En ligne · %1$d</string>
     <string name="no_group">Aucun groupe</string>
     <string name="confirm_group">OK pour choisir</string>
+    <string name="call_whom">Appeler</string>
+    <string name="confirm_call">OK pour appeler</string>
+    <string name="call">Appel privé</string>
+    <string name="hang_up">OK pour raccrocher</string>
+    <string name="call_ended">Appel terminé</string>
+    <string name="nobody">Personne en ligne</string>
+    <string name="unreachable">Injoignable</string>
     <string name="speaker">%1$s parle</string>
     <string name="wait">Attendez le bip</string>
     <string name="talk">Parlez</string>

@@ -28,6 +28,7 @@ func main() {
 	ca := flag.String("ca", "", "certificat de test du serveur")
 	noUDP := flag.Bool("no-udp", false, "voix sur la connexion sécurisée au lieu de l'UDP")
 	talk := flag.Duration("talk", 0, "parler pendant cette durée au démarrage")
+	call := flag.String("call", "", "nom d'une radio connectée à appeler en privé au démarrage")
 	sos := flag.Bool("sos", false, "déclencher un SOS au démarrage")
 	lat := flag.Float64("lat", 0, "latitude à envoyer, avec -lon")
 	lon := flag.Float64("lon", 0, "longitude à envoyer")
@@ -65,6 +66,7 @@ func main() {
 	}
 	send(proto.Message{Type: proto.TypeJoin, Group: uint16(*group)})
 
+	channel, called := uint16(*group), false
 	var message [][]byte // reçu, à renvoyer
 	var pending [][]byte // à dire dès que la parole est accordée
 	for range int(*talk / frame) {
@@ -79,7 +81,21 @@ func main() {
 			message = append(message, f.Opus)
 		case m := <-control:
 			switch m.Type {
+			case proto.TypeCallStarted:
+				log.Printf("appel privé avec %s", m.Speaker.Label)
+				channel = m.Group
+			case proto.TypeContacts:
+				for _, o := range m.Contacts {
+					if o.Label == *call {
+						send(proto.Message{Type: proto.TypeCall, Session: o.Session})
+					}
+				}
 			case proto.TypeJoined:
+				channel = m.Group
+				if *call != "" && !called {
+					called = true
+					send(proto.Message{Type: proto.TypeContacts})
+				}
 				log.Printf("dans le groupe %d", m.Group)
 				if *lat != 0 || *lon != 0 {
 					send(proto.Message{Type: proto.TypePosition, Position: &proto.Position{Lat: *lat, Lon: *lon, Accuracy: 12}})
@@ -111,7 +127,7 @@ func main() {
 				log.Printf("parole accordée, udp=%v", c.UDPReady())
 				next := time.Now()
 				for i, opus := range pending {
-					if err := c.Voice(uint16(*group), uint32(i), opus); err != nil {
+					if err := c.Voice(channel, uint32(i), opus); err != nil {
 						log.Printf("voix : %v", err)
 						break
 					}

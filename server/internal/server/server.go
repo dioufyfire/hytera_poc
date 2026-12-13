@@ -221,6 +221,12 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {
 			s.hub.Request(c.session)
 		case proto.TypeRelease:
 			s.hub.Release(c.session)
+		case proto.TypeContacts:
+			s.hub.Contacts(c.session)
+		case proto.TypeCall:
+			s.hub.Call(c.session, m.Session)
+		case proto.TypeHangUp:
+			s.hub.HangUp(c.session)
 		case proto.TypeSOS:
 			if m.Key == "" || len(m.Key) > 64 {
 				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})

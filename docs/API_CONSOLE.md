@@ -11,6 +11,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `POST /api/password` | `current`, `new` | change le mot de passe et ferme les autres connexions |
 | `GET /api/state` | | groupes, radios et leur activité en direct, alertes SOS en cours et 10 dernières traitées |
 | `GET /api/voice?group={id}` | | WebSocket : écoute un groupe et y parle, voir plus bas |
+| `GET /api/voice?call={id}` | | WebSocket : appelle une radio en privé |
 | `PUT /api/console` | `label`, `priority` | nom et priorité de parole de la console dans les groupes |
 | `GET /api/events` | | reste ouvert (Server-Sent Events) et envoie un message à chaque changement d'alerte SOS |
 | `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
@@ -28,7 +29,7 @@ La console redemande `state` toutes les 2 secondes, et tout de suite après un m
 
 ## Voix
 
-`/api/voice` place la console dans un groupe comme une radio de plus. Les messages sont ceux de [PROTOCOLE.md](PROTOCOLE.md), sans `auth` ni `welcome` : le serveur envoie `joined` dès l'ouverture, la console envoie `floor_request` et `floor_release`. La voix passe dans des messages binaires, en trames de 60 ms d'Opus. Chaque onglet à l'écoute compte comme une présence dans le groupe.
+`/api/voice` place la console dans un groupe comme une radio de plus. Les messages sont ceux de [PROTOCOLE.md](PROTOCOLE.md), sans `auth` ni `welcome` : le serveur envoie `joined` dès l'ouverture, la console envoie `floor_request` et `floor_release`. La voix passe dans des messages binaires, en trames de 60 ms d'Opus. Avec `call`, le serveur répond `call_started` ou `call_failed` ; la console ferme la connexion à la fin de l'appel. Chaque onglet à l'écoute compte comme une présence dans le groupe.
 
 ## Sécurité
 

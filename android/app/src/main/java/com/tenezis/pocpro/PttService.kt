@@ -97,7 +97,12 @@ class PttService : Service(), ServerLink.Listener {
             reconnect(0)
         }
         updateLocator()
-        if (intent?.action == ACTION_JOIN) join(intent.getIntExtra(EXTRA_GROUP, 0))
+        when (intent?.action) {
+            ACTION_JOIN -> join(intent.getIntExtra(EXTRA_GROUP, 0))
+            ACTION_CONTACTS -> link?.send("contacts")
+            ACTION_CALL -> link?.sendCall(intent.getLongExtra(EXTRA_CONTACT, 0))
+            ACTION_HANG_UP -> link?.send("call_end")
+        }
         return START_STICKY
     }
 
@@ -135,7 +140,7 @@ class PttService : Service(), ServerLink.Listener {
         val config = config ?: return@Runnable
         link = ServerLink(config, this).also { it.open() }
         if (state.connection == Connection.CONNECTED || state.connection == Connection.NOT_CONFIGURED) {
-            state = state.copy(connection = Connection.CONNECTING, speaker = null, online = 0)
+            state = state.copy(connection = Connection.CONNECTING, speaker = null, online = 0, call = null, contacts = emptyList())
         }
     }
 
@@ -148,7 +153,7 @@ class PttService : Service(), ServerLink.Listener {
             ServerLink.CloseReason.REPLACED -> Connection.REPLACED
         }
         if (state.connection == Connection.CONNECTED) playTone(Tone.LOST)
-        state = state.copy(connection = connection, speaker = null, online = 0)
+        state = state.copy(connection = connection, speaker = null, online = 0, call = null, contacts = emptyList())
         val slow = reason == ServerLink.CloseReason.REFUSED || reason == ServerLink.CloseReason.REPLACED
         val delay = when {
             slow -> RETRY_MS.last()
@@ -175,7 +180,7 @@ class PttService : Service(), ServerLink.Listener {
                 val groups = (0 until (list?.length() ?: 0)).map {
                     list!!.getJSONObject(it).run { Group(getInt("id"), getString("name")) }
                 }
-                state = state.copy(connection = Connection.CONNECTED, groups = groups, group = 0, alarms = emptyList())
+                state = state.copy(connection = Connection.CONNECTED, groups = groups, group = 0, call = null, alarms = emptyList())
                 Log.i(TAG, "connecte, ${groups.size} groupe(s)")
                 val wanted = preferences.getInt(EXTRA_GROUP, 0)
                 (groups.firstOrNull { it.id == wanted } ?: groups.firstOrNull())?.let { link.send("join", it.id) }
@@ -206,6 +211,33 @@ class PttService : Service(), ServerLink.Listener {
                     state = state.copy(alarms = state.alarms.filter { it.id != id })
                     playTone(Tone.SOS_CLEARED)
                 }
+            }
+            "contacts" -> {
+                val list = message.optJSONArray("contacts")
+                val contacts = (0 until (list?.length() ?: 0)).map {
+                    list!!.getJSONObject(it).run { Contact(getLong("session"), getString("label")) }
+                }
+                if (contacts.isEmpty()) showBriefly(Talk.NOBODY)
+                state = state.copy(contacts = contacts)
+            }
+            "call_started" -> {
+                stopTalking()
+                player.speakerDone()
+                state = state.copy(group = group, call = speaker, speaker = null, contacts = emptyList())
+                playTone(Tone.CALL)
+                if (!message.optBoolean("caller")) showScreen()
+                Log.i(TAG, "appel prive")
+            }
+            "call_ended" -> {
+                stopTalking()
+                player.speakerDone()
+                state = state.copy(group = 0, call = null, speaker = null) // « joined » suit
+                showBriefly(Talk.CALL_ENDED)
+                playTone(Tone.CALL_ENDED)
+            }
+            "call_failed" -> {
+                showBriefly(if (message.optString("reason") == "busy") Talk.DENIED else Talk.UNREACHABLE)
+                playTone(Tone.DENIED)
             }
             "joined" -> {
                 state = state.copy(group = group, speaker = speaker)
@@ -381,7 +413,11 @@ class PttService : Service(), ServerLink.Listener {
         private val RETRY_MS = longArrayOf(1000, 2000, 5000, 10_000, 30_000)
         private const val ACTION_RELOAD = "com.tenezis.pocpro.RELOAD"
         private const val ACTION_JOIN = "com.tenezis.pocpro.JOIN"
+        private const val ACTION_CONTACTS = "com.tenezis.pocpro.CONTACTS"
+        private const val ACTION_CALL = "com.tenezis.pocpro.CALL"
+        private const val ACTION_HANG_UP = "com.tenezis.pocpro.HANG_UP"
         private const val EXTRA_GROUP = "group"
+        private const val EXTRA_CONTACT = "contact"
         private const val SCREEN_MS = 15_000L
 
         fun start(context: Context) {
@@ -397,6 +433,21 @@ class PttService : Service(), ServerLink.Listener {
             context.startService(
                 Intent(context, PttService::class.java).setAction(ACTION_JOIN).putExtra(EXTRA_GROUP, group),
             )
+        }
+
+        /** Demande qui peut être appelé ; la réponse arrive dans [PttState.contacts]. */
+        fun contacts(context: Context) {
+            context.startService(Intent(context, PttService::class.java).setAction(ACTION_CONTACTS))
+        }
+
+        fun call(context: Context, contact: Contact) {
+            context.startService(
+                Intent(context, PttService::class.java).setAction(ACTION_CALL).putExtra(EXTRA_CONTACT, contact.session),
+            )
+        }
+
+        fun hangUp(context: Context) {
+            context.startService(Intent(context, PttService::class.java).setAction(ACTION_HANG_UP))
         }
     }
 }
