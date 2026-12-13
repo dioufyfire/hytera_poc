@@ -31,11 +31,11 @@ Avec un serveur de test, ajouter le chemin de son certificat. L'app n'accepte al
 
 L'horloge de la radio doit être juste, sinon le certificat du serveur est refusé.
 
-## Logo et fond d'écran
+## Logo
 
-Le logo est `app/src/main/res/drawable/ic_launcher.xml`. Il sert d'icône, et de fond d'écran avec le nom de l'app sur la couleur `wallpaper` de `values/colors.xml`. L'app pose ce fond une seule fois.
+Le logo est `app/src/main/res/drawable/ic_launcher.xml`. Il sert d'icône, et d'arrière-plan à l'écran de l'app quand rien ne se passe. Son intensité est `alpha` dans `layout/main.xml`.
 
-Pour mettre un autre logo, supprimer ce fichier et déposer une image carrée `ic_launcher.png`, de 512 pixels environ, dans `app/src/main/res/drawable-nodpi/`. Augmenter ensuite `VERSION` dans `Wallpaper.kt` pour que les radios déjà installées changent aussi de fond.
+Pour mettre un autre logo, supprimer ce fichier et déposer une image carrée `ic_launcher.png`, de 512 pixels environ, dans `app/src/main/res/drawable-nodpi/`.
 
 ## Position
 
@@ -56,7 +56,6 @@ Le GPS a besoin du ciel : à l'intérieur, la console garde la dernière positio
 - `Sos` : notre alerte, gardée jusqu'à sa prise en charge
 - `Locator` : position GPS
 - `MainActivity` et `PttState` : écran
-- `Wallpaper` : fond d'écran
 - `HardwareKeys` : touches de la PNC360S
 - `Config` et `provision.sh` : préparation d'une radio
 

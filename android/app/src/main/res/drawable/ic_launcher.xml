@@ -1,4 +1,4 @@
-<!-- Logo : icône de l'app et fond d'écran de la radio. Pour le remplacer, voir android/README.md. -->
+<!-- Logo : icône de l'app et arrière-plan de son écran. Pour le remplacer, voir android/README.md. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
     <path android:fillColor="#0E7490" android:pathData="M11,1 H37 A10,10 0 0,1 47,11 V37 A10,10 0 0,1 37,47 H11 A10,10 0 0,1 1,37 V11 A10,10 0 0,1 11,1 Z" />

@@ -82,7 +82,6 @@ class PttService : Service(), ServerLink.Listener {
     override fun onCreate() {
         super.onCreate()
         startForeground(1, notification())
-        Wallpaper.apply(this)
         if (sos.key != null) state = state.copy(sos = SosState.SENDING) // resté sans réponse avant l'arrêt
         wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pocpro:ptt")
         wakeLock.acquire()
