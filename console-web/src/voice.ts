@@ -221,6 +221,7 @@ class Talker {
     const encoder = new AudioEncoder({ output: chunk => this.packet(chunk), error: e => console.error('encodage', e) })
     encoder.configure({
       codec: 'opus', sampleRate: RATE, numberOfChannels: 1, bitrate: BITRATE,
+      bitrateMode: 'constant', // 180 octets par trame : les radios en refusent plus de 400
       opus: { frameDuration: FRAME_US, application: 'voip', signal: 'voice', useinbandfec: true, packetlossperc: 5 },
     } as AudioEncoderConfig)
     this.encoder = encoder
