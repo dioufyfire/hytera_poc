@@ -34,12 +34,20 @@ class MainActivity : Activity() {
     }
 
     private fun handle(intent: Intent) {
-        when (intent.getStringExtra("test")) {
-            "audio" -> thread { AudioLatency(Journal::add).run() }
-            "udp" -> {
-                val host = intent.getStringExtra("host") ?: return Journal.add("extra host manquant")
-                val port = intent.getIntExtra("port", 50000)
-                thread { UdpLatency(Journal::add).run(host, port) }
+        val host = intent.getStringExtra("host")
+        when (val test = intent.getStringExtra("test")) {
+            "audio" -> {
+                val rate = intent.getIntExtra("rate", RATE)
+                val fast = intent.getBooleanExtra("fast", false)
+                thread { AudioLatency(Journal::add).run(rate, fast) }
+            }
+            "udp", "voice", "e2e" -> {
+                if (host == null) return Journal.add("extra host manquant")
+                when (test) {
+                    "udp" -> thread { UdpLatency(Journal::add).run(host, intent.getIntExtra("port", 50000)) }
+                    "voice" -> startService(Intent(this, KeyService::class.java).putExtra("host", host))
+                    "e2e" -> thread { VoiceLatency(applicationContext, Journal::add).run(host) }
+                }
             }
         }
     }
