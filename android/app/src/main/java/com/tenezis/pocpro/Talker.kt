@@ -58,7 +58,7 @@ class Talker(private val group: Int, private val send: (Frame) -> Unit, private 
                     send(Frame(Frame.VOICE, group, 0, seq++, opus))
                 }
             }
-            Log.i(TAG, "emis $seq trames")
+            Log.i(TAG, "emis $seq trames, bruit de fond ${level.quietest.toInt()}, gain ${level.gain.toInt()}")
             return Result.FINISHED
         } catch (e: IllegalStateException) {
             Log.e(TAG, "emission", e)

@@ -36,3 +36,7 @@ L'horloge de la radio doit être juste, sinon le certificat du serveur est refus
 - `MainActivity` et `PttState` : écran
 - `HardwareKeys` : touches de la PNC360S
 - `Config` et `provision.sh` : préparation d'une radio
+
+## Réglage 4G
+
+La carte SIM doit utiliser l'APN Internet de l'opérateur, pas son APN WAP : celui-ci passe par un proxy et bloque la connexion au serveur, alors que la radio affiche bien la 4G. Constaté avec Orange (60801) : `wap` ne marche pas, `internet` marche. Le réglage est dans les paramètres de réseau mobile de la radio, et il est à vérifier sur chaque radio.

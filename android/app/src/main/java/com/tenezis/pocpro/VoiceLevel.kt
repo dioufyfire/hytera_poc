@@ -14,7 +14,11 @@ class VoiceLevel(
     private val targetRms: Double = 7000.0,
     private val maxGain: Double = 12.0,
 ) {
-    private var gain = 5.0
+    /** Gain actuel, et niveau du passage le plus calme : le bruit de fond avant amplification. */
+    var gain = 5.0
+        private set
+    var quietest = Double.MAX_VALUE
+        private set
 
     /** Traite [pcm] sur place. */
     fun apply(pcm: ShortArray) {
@@ -24,6 +28,7 @@ class VoiceLevel(
             var energy = 0.0
             for (i in start until end) energy += pcm[i].toDouble() * pcm[i]
             val rms = sqrt(energy / (end - start))
+            quietest = minOf(quietest, rms)
             val from = gain
             if (rms > SILENCE_RMS) { // pendant les silences, on ne monte pas le bruit de fond
                 val wanted = (targetRms / rms).coerceIn(1.0, maxGain)
