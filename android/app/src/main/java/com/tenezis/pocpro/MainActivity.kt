@@ -80,7 +80,11 @@ class MainActivity : Activity() {
             Connection.CONNECTED -> getString(R.string.connected, state.online)
         }
         val shown = browsing ?: state.groups.firstOrNull { it.id == state.group }
+        val alarm = state.alarms.lastOrNull()
         group.text = when {
+            browsing != null -> shown?.name
+            state.sos != SosState.NONE -> getString(R.string.sos)
+            alarm != null -> getString(R.string.sos_from, alarm.label)
             shown != null -> shown.name
             connected && state.groups.isEmpty() -> getString(R.string.no_group)
             else -> getString(R.string.app_name)
@@ -91,9 +95,11 @@ class MainActivity : Activity() {
             state.talk == Talk.DENIED -> getString(R.string.denied)
             state.talk == Talk.CUT -> getString(R.string.cut)
             state.talk == Talk.MIC_ERROR -> getString(R.string.mic_error)
-            !connected -> ""
             browsing != null -> getString(R.string.confirm_group)
+            state.sos == SosState.SENDING -> getString(R.string.sos_sending)
+            !connected -> ""
             state.speaker != null -> getString(R.string.speaker, state.speaker)
+            state.sos == SosState.RECEIVED -> getString(R.string.sos_received)
             else -> getString(R.string.idle)
         }
         root.setBackgroundColor(
@@ -101,6 +107,7 @@ class MainActivity : Activity() {
                 when {
                     state.talk == Talk.TALKING -> R.color.talking
                     state.speaker != null -> R.color.receiving
+                    state.sos != SosState.NONE || alarm != null -> R.color.alarm
                     else -> R.color.idle
                 },
             ),

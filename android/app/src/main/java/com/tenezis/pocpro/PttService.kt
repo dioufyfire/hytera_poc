@@ -40,12 +40,18 @@ class PttService : Service(), ServerLink.Listener {
         set(value) { PttState.current = value }
 
     private val preferences by lazy { getSharedPreferences("ptt", MODE_PRIVATE) }
+    private val sos by lazy { Sos(preferences) }
+    private var sosHeld = false
+    private val heardAlarms = mutableSetOf<Int>() // une reconnexion ne refait pas sonner une alerte
 
     private val keys = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == HardwareKeys.ACTION_PTT_RELEASE) return pttUp()
-            if (intent.getIntExtra("keycode", -1) != HardwareKeys.PTT) return
-            if (intent.getIntExtra("action", -1) == KeyEvent.ACTION_DOWN) pttDown() else pttUp()
+            val down = intent.getIntExtra("action", -1) == KeyEvent.ACTION_DOWN
+            when (intent.getIntExtra("keycode", -1)) {
+                HardwareKeys.PTT -> if (down) pttDown() else pttUp()
+                HardwareKeys.SOS -> if (down) sosDown() else sosUp()
+            }
         }
     }
 
@@ -68,6 +74,7 @@ class PttService : Service(), ServerLink.Listener {
     override fun onCreate() {
         super.onCreate()
         startForeground(1, notification())
+        if (sos.key != null) state = state.copy(sos = SosState.SENDING) // resté sans réponse avant l'arrêt
         wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pocpro:ptt")
         wakeLock.acquire()
         @Suppress("DEPRECATION") // le remplaçant demande Android 10
@@ -114,7 +121,7 @@ class PttService : Service(), ServerLink.Listener {
         stopTalking()
         main.removeCallbacks(connect)
         if (config == null) {
-            state = PttState(Connection.NOT_CONFIGURED)
+            state = PttState(Connection.NOT_CONFIGURED, sos = state.sos)
             return
         }
         main.postDelayed(connect, delayMs)
@@ -139,7 +146,11 @@ class PttService : Service(), ServerLink.Listener {
         if (state.connection == Connection.CONNECTED) playTone(Tone.LOST)
         state = state.copy(connection = connection, speaker = null, online = 0)
         val slow = reason == ServerLink.CloseReason.REFUSED || reason == ServerLink.CloseReason.REPLACED
-        val delay = if (slow) RETRY_MS.last() else RETRY_MS[attempts.coerceAtMost(RETRY_MS.lastIndex)]
+        val delay = when {
+            slow -> RETRY_MS.last()
+            state.sos == SosState.SENDING -> RETRY_MS[attempts.coerceAtMost(1)] // urgent : pas d'attente longue
+            else -> RETRY_MS[attempts.coerceAtMost(RETRY_MS.lastIndex)]
+        }
         attempts++
         Log.i(TAG, "deconnecte ($reason), nouvel essai dans $delay ms")
         reconnect(delay)
@@ -156,10 +167,33 @@ class PttService : Service(), ServerLink.Listener {
                 val groups = (0 until (list?.length() ?: 0)).map {
                     list!!.getJSONObject(it).run { Group(getInt("id"), getString("name")) }
                 }
-                state = state.copy(connection = Connection.CONNECTED, groups = groups, group = 0)
+                state = state.copy(connection = Connection.CONNECTED, groups = groups, group = 0, alarms = emptyList())
                 Log.i(TAG, "connecte, ${groups.size} groupe(s)")
                 val wanted = preferences.getInt(EXTRA_GROUP, 0)
                 (groups.firstOrNull { it.id == wanted } ?: groups.firstOrNull())?.let { link.send("join", it.id) }
+                // Même déjà reçu, notre SOS est renvoyé : il a pu être pris en charge pendant la coupure.
+                sos.key?.let(link::sendSos)
+                main.removeCallbacks(resendSos)
+                main.postDelayed(resendSos, Sos.RESEND_MS) // sans effet une fois reçu
+            }
+            "sos" -> alarm(message)?.let(::alarmRaised)
+            "sos_received" -> if (sos.isOurs(message)) {
+                if (state.sos != SosState.RECEIVED) playTone(Tone.SOS_RECEIVED)
+                state = state.copy(sos = SosState.RECEIVED)
+                Log.i(TAG, "SOS recu par le serveur")
+            }
+            "sos_cleared" -> {
+                if (sos.isOurs(message)) {
+                    sos.clear()
+                    state = state.copy(sos = SosState.NONE)
+                    playTone(Tone.SOS_CLEARED)
+                    Log.i(TAG, "SOS pris en charge")
+                }
+                val id = alarm(message)?.id
+                if (state.alarms.any { it.id == id }) {
+                    state = state.copy(alarms = state.alarms.filter { it.id != id })
+                    playTone(Tone.SOS_CLEARED)
+                }
             }
             "joined" -> {
                 state = state.copy(group = group, speaker = speaker)
@@ -193,6 +227,60 @@ class PttService : Service(), ServerLink.Listener {
             stopTalking()
             link?.send("join", group)
         }
+    }
+
+    // --- SOS ---
+
+    private fun sosDown() {
+        if (sosHeld) return // répétition de la touche
+        sosHeld = true
+        main.postDelayed(raiseSos, Sos.HOLD_MS)
+    }
+
+    private fun sosUp() {
+        sosHeld = false
+        main.removeCallbacks(raiseSos)
+    }
+
+    private val raiseSos = Runnable {
+        if (config == null || !sos.raise()) return@Runnable
+        Log.i(TAG, "SOS declenche")
+        state = state.copy(sos = SosState.SENDING)
+        showScreen()
+        if (state.connection == Connection.CONNECTING) {
+            attempts = 0
+            reconnect(0) // sans attendre le prochain essai prévu
+        }
+        resendSos.run()
+    }
+
+    private val resendSos = object : Runnable {
+        override fun run() {
+            if (state.sos != SosState.SENDING) return
+            if (state.connection == Connection.CONNECTED) sos.key?.let { link?.sendSos(it) }
+            main.removeCallbacks(this)
+            main.postDelayed(this, Sos.RESEND_MS)
+        }
+    }
+
+    private fun alarm(message: JSONObject) =
+        message.optJSONObject("alarm")?.run { Alarm(getInt("id"), getString("label")) }
+
+    /** Une autre radio est en détresse. */
+    private fun alarmRaised(alarm: Alarm) {
+        state = state.copy(alarms = state.alarms.filter { it.id != alarm.id } + alarm)
+        if (!heardAlarms.add(alarm.id)) return
+        Log.i(TAG, "SOS d'une autre radio")
+        playTone(Tone.ALARM)
+        showScreen()
+    }
+
+    @Suppress("DEPRECATION") // allume l'écran depuis un service, seul moyen sur Android 7
+    private fun showScreen() {
+        getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "pocpro:sos")
+            .acquire(SCREEN_MS)
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     // --- Prise de parole ---
@@ -267,6 +355,7 @@ class PttService : Service(), ServerLink.Listener {
         private const val ACTION_RELOAD = "com.tenezis.pocpro.RELOAD"
         private const val ACTION_JOIN = "com.tenezis.pocpro.JOIN"
         private const val EXTRA_GROUP = "group"
+        private const val SCREEN_MS = 15_000L
 
         fun start(context: Context) {
             context.startService(Intent(context, PttService::class.java))

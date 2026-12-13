@@ -12,6 +12,7 @@ object HardwareKeys {
     const val ACTION_PTT_RELEASE = "com.slacorp.eptt.android.PTT_RELEASE"
 
     const val PTT = 142
+    const val SOS = 132
 
     /**
      * Permission exigée de l'émetteur des diffusions. Seul le système la possède : sans elle,

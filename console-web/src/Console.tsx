@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { api, type Device, type Group, type State } from './api'
+import { type Device, type Group, type State } from './api'
+import { Alarms } from './Alarms'
 import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
 import { GroupDialog, RemoveGroupDialog } from './GroupDialogs'
 import { PasswordDialog } from './PasswordDialog'
@@ -13,9 +14,9 @@ type Open =
   | { kind: 'remove-group'; group: Group }
   | { kind: 'password' }
 
-type Props = { state: State; offline: boolean; refresh: () => Promise<void> }
+type Props = { state: State; offline: boolean; refresh: () => Promise<void>; logout: () => Promise<void> }
 
-export function Console({ state, offline, refresh }: Props) {
+export function Console({ state, offline, refresh, logout }: Props) {
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
@@ -35,9 +36,11 @@ export function Console({ state, offline, refresh }: Props) {
         {offline && <span className="warning" role="status">Connexion au serveur perdue, état non à jour</span>}
         <nav>
           <button onClick={() => setOpen({ kind: 'password' })}>Mot de passe</button>
-          <button onClick={async () => { await api.logout().catch(() => {}); await refresh() }}>Se déconnecter</button>
+          <button onClick={logout}>Se déconnecter</button>
         </nav>
       </header>
+
+      <Alarms alarms={state.alarms} groups={state.groups} refresh={refresh} />
 
       <div className="layout">
         <aside>

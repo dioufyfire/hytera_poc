@@ -15,6 +15,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
@@ -31,6 +32,7 @@ const (
 type Server struct {
 	store *store.Store
 	hub   *hub.Hub
+	alarm *alarm.Center
 	udp   *net.UDPConn
 	port  int // port UDP annoncé aux radios
 	log   *slog.Logger
@@ -41,11 +43,11 @@ type Server struct {
 
 // New prépare le serveur. advertisedPort est le port UDP vu par les radios
 // (0 : celui de udp), différent seulement derrière une redirection de port.
-func New(st *store.Store, h *hub.Hub, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
 	if advertisedPort == 0 {
 		advertisedPort = udp.LocalAddr().(*net.UDPAddr).Port
 	}
-	return &Server{store: st, hub: h, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
+	return &Server{store: st, hub: h, alarm: alarms, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -155,6 +157,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 	} else if !now.Equal(settings) {
 		s.hub.Kick(device.ID, proto.ErrUpdated)
 	}
+	s.alarm.Connected(c.session)
 	log := s.log.With("radio", device.ID, "session", c.session.ID)
 	log.Info("radio connectée")
 	defer func() {
@@ -215,6 +218,12 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {
 			s.hub.Request(c.session)
 		case proto.TypeRelease:
 			s.hub.Release(c.session)
+		case proto.TypeSOS:
+			if m.Key == "" || len(m.Key) > 64 {
+				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
+				continue
+			}
+			s.alarm.Raise(c.session, m.Key)
 		default:
 			c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
 		}

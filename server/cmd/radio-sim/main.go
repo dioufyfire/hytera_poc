@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"flag"
@@ -27,6 +28,7 @@ func main() {
 	ca := flag.String("ca", "", "certificat de test du serveur")
 	noUDP := flag.Bool("no-udp", false, "voix sur la connexion sécurisée au lieu de l'UDP")
 	talk := flag.Duration("talk", 0, "parler pendant cette durée au démarrage")
+	sos := flag.Bool("sos", false, "déclencher un SOS au démarrage")
 	flag.Parse()
 
 	conf := &tls.Config{}
@@ -77,6 +79,9 @@ func main() {
 			switch m.Type {
 			case proto.TypeJoined:
 				log.Printf("dans le groupe %d", m.Group)
+				if *sos {
+					send(proto.Message{Type: proto.TypeSOS, Key: rand.Text()})
+				}
 				if len(pending) > 0 {
 					time.Sleep(time.Second) // laisse l'UDP s'établir
 					send(proto.Message{Type: proto.TypeRequest})
@@ -110,6 +115,8 @@ func main() {
 				}
 				pending = nil
 				send(proto.Message{Type: proto.TypeRelease})
+			case proto.TypeSOS, proto.TypeSOSReceived, proto.TypeSOSCleared:
+				log.Printf("%s : alerte %d de %s %s", m.Type, m.Alarm.ID, m.Alarm.Label, m.By)
 			default:
 				log.Printf("%s %s%s", m.Type, m.Code, m.Reason)
 			}

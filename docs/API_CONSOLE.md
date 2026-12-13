@@ -9,7 +9,9 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `POST /api/login` | `user`, `password` | ouvre une connexion de 12 heures, gardée dans un cookie |
 | `POST /api/logout` | | ferme la connexion |
 | `POST /api/password` | `current`, `new` | change le mot de passe et ferme les autres connexions |
-| `GET /api/state` | | groupes, radios et leur activité en direct |
+| `GET /api/state` | | groupes, radios et leur activité en direct, alertes SOS en cours et 10 dernières traitées |
+| `GET /api/events` | | reste ouvert (Server-Sent Events) et envoie un message à chaque changement d'alerte SOS |
+| `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
 | `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled` | ajoute une radio et renvoie son `token` |
 | `PUT /api/devices/{id}` | les mêmes champs, `id` ignoré | remplace les réglages d'une radio |
 | `POST /api/devices/{id}/token` | | renvoie un nouveau `token`, l'ancien est refusé |
@@ -18,7 +20,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `PUT /api/groups/{id}` | `name` | renomme un groupe |
 | `DELETE /api/groups/{id}` | | supprime le groupe et le retire des radios |
 
-La console redemande `state` toutes les 2 secondes. Un changement s'applique tout de suite : les radios concernées sont coupées et se reconnectent avec leurs nouveaux réglages.
+La console redemande `state` toutes les 2 secondes, et tout de suite après un message de `events`. Un changement s'applique tout de suite : les radios concernées sont coupées et se reconnectent avec leurs nouveaux réglages.
 
 ## Sécurité
 

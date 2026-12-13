@@ -25,7 +25,8 @@ Objectif : lever les risques avant d'écrire le produit.
 - [ ] Appels privés 1-à-1.
 - [ ] Messagerie texte (groupe/privé, hors-ligne, accusés).
 - [ ] GPS : remontée périodique, carte temps réel, historique de trajets.
-- [ ] Alarmes SOS : touche d'urgence, alerte console sonore, acquittement, micro ouvert optionnel.
+- [x] Alarmes SOS : touche d'urgence, alerte console sonore, acquittement.
+- [ ] Micro ouvert automatique après un SOS, en option.
 - [ ] Historique des appels avec enregistrement et réécoute.
 - [ ] Poste dispatcher web : parole/écoute depuis le navigateur, appels privés, carte et alarmes.
 - [ ] Personnalisation logo + nom de l'organisation.

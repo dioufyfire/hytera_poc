@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dioufyfire/hytera_poc/server/internal/admin"
+	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/server"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
@@ -142,11 +143,12 @@ func serve(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	h := hub.New(hub.DefaultLimits, time.Now)
-	s := server.New(st, h, udp, *publicPort, log)
+	alarms := alarm.New(st, h, log)
+	s := server.New(st, h, alarms, udp, *publicPort, log)
 	go s.Run(ctx)
 	mux := http.NewServeMux()
 	mux.Handle("/", s.Handler())
-	mux.Handle("/api/", admin.New(st, h, *proxy, log).Handler())
+	mux.Handle("/api/", admin.New(st, h, alarms, *proxy, log).Handler())
 	if *web != "" {
 		if _, err := os.Stat(filepath.Join(*web, "index.html")); err != nil {
 			return fmt.Errorf("console web introuvable, la compiler d'abord : %w", err)

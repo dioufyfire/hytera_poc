@@ -18,7 +18,19 @@ export type Device = DeviceSettings & {
   talking: boolean
 }
 
-export type State = { user: string; groups: Group[]; devices: Device[] }
+/** Alerte SOS, en cours tant que acked_at est absent. */
+export type Alarm = {
+  id: number
+  device: string
+  label: string
+  /** Groupe prévenu, 0 si aucun. */
+  group: number
+  raised_at: string
+  acked_by?: string
+  acked_at?: string
+}
+
+export type State = { user: string; groups: Group[]; devices: Device[]; alarms: Alarm[] }
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -62,4 +74,27 @@ export const api = {
   addGroup: (name: string) => call<Group>('POST', '/groups', { name }),
   renameGroup: (id: number, name: string) => call('PUT', `/groups/${id}`, { name }),
   removeGroup: (id: number) => call('DELETE', `/groups/${id}`),
+
+  ackAlarm: (id: number) => call('POST', `/alarms/${id}/ack`),
+}
+
+const RETRY_MS = 5000
+
+/** Appelle onChange à chaque changement d'alerte annoncé par le serveur. Renvoie de quoi arrêter. */
+export function watchAlarms(onChange: () => void): () => void {
+  let source: EventSource
+  let timer = 0
+  const open = () => {
+    source = new EventSource('/api/events')
+    source.onmessage = onChange
+    source.onerror = () => {
+      // Le navigateur se reconnecte seul, sauf après une réponse d'erreur du proxy.
+      if (source.readyState === EventSource.CLOSED) timer = window.setTimeout(open, RETRY_MS)
+    }
+  }
+  open()
+  return () => {
+    clearTimeout(timer)
+    source.close()
+  }
 }

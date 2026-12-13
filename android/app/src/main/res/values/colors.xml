@@ -3,6 +3,7 @@
     <color name="idle">#FF000000</color>
     <color name="talking">#FFB00020</color>
     <color name="receiving">#FF1B6E34</color>
+    <color name="alarm">#FF9C4A00</color>
     <color name="text">#FFFFFFFF</color>
     <color name="secondary">#FFC8C8C8</color>
 </resources>
