@@ -1,0 +1,23 @@
+# Serveur dédié, sans autre site : Caddy obtient et renouvelle le certificat HTTPS.
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PTT_DOMAIN: ${PTT_DOMAIN:?indiquer le domaine dans .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data # certificats
+      - caddy-config:/config
+    depends_on:
+      ptt: { condition: service_healthy }
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+
+volumes:
+  caddy-data:
+  caddy-config:

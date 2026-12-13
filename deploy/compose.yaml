@@ -1,0 +1,34 @@
+# Serveur PoC Pro d'une organisation. Le HTTPS vient d'un des deux fichiers compose.traefik.yaml
+# ou compose.caddy.yaml, choisi dans .env avec COMPOSE_FILE.
+name: pocpro
+
+services:
+  ptt:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: pocpro-server
+    restart: unless-stopped
+    ports:
+      - "${PTT_VOICE_PORT:-50001}:50001/udp" # voix chiffrée, en direct avec les radios
+    command:
+      [serve, -behind-proxy, -listen, ":8080", -voice, ":50001",
+       -voice-public-port, "${PTT_VOICE_PORT:-50001}", -console, /console]
+    volumes:
+      - data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m # protège les autres services de la machine
+    healthcheck:
+      test: [CMD, wget, -qO-, "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 1s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+
+volumes:
+  data:

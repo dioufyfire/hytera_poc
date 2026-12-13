@@ -1,0 +1,7 @@
+*
+!server
+!console-web
+**/node_modules
+**/dist
+**/*.pem
+**/ptt.json*

@@ -1,0 +1,17 @@
+# Serveur partagé où Traefik tient déjà les ports 80 et 443.
+services:
+  ptt:
+    networks: [proxy]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:-traefik-proxy}
+      - traefik.http.routers.pocpro.rule=Host(`${PTT_DOMAIN:?indiquer le domaine dans .env}`)
+      - traefik.http.routers.pocpro.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.pocpro.tls=true
+      - traefik.http.routers.pocpro.tls.certresolver=${TRAEFIK_RESOLVER:-letsencrypt}
+      - traefik.http.services.pocpro.loadbalancer.server.port=8080
+
+networks:
+  proxy:
+    name: ${TRAEFIK_NETWORK:-traefik-proxy}
+    external: true
