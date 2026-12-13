@@ -1,0 +1,38 @@
+#!/bin/bash
+# Prépare une radio branchée en USB : installe PoC Pro, accorde ses droits et dépose sa configuration.
+#
+#   PTT_TOKEN=JETON ./provision.sh wss://hôte/v1/radio [certificat-de-test.pem]
+#
+# Le numéro de série ADB sert d'identifiant : c'est celui à donner à « ptt-server enroll -id ».
+# Avec plusieurs radios branchées, choisir avec ANDROID_SERIAL.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+URL=${1:?adresse du serveur manquante}
+CA=${2:-}
+: "${PTT_TOKEN:?variable PTT_TOKEN manquante}"
+APK=${APK:-app/build/outputs/apk/debug/app-debug.apk}
+PKG=com.tenezis.pocpro
+DIR=/sdcard/Android/data/$PKG/files
+
+SERIAL=$(adb get-serialno)
+CONFIG=$(mktemp)
+trap 'rm -f "$CONFIG"' EXIT
+URL=$URL SERIAL=$SERIAL CA=$CA python3 - > "$CONFIG" <<'PY'
+import json, os
+env = os.environ
+config = {"url": env["URL"], "device": env["SERIAL"], "token": env["PTT_TOKEN"]}
+if env["CA"]:
+    config["ca"] = open(env["CA"]).read()
+print(json.dumps(config))
+PY
+
+adb install -r "$APK"
+adb shell pm grant $PKG android.permission.RECORD_AUDIO
+# Sans cette exemption, Android coupe le réseau de l'app pendant les longues veilles.
+adb shell dumpsys deviceidle whitelist +$PKG
+adb shell mkdir -p $DIR
+adb push "$CONFIG" $DIR/config.json
+# « -S » relance l'app pour qu'elle lise la nouvelle configuration.
+adb shell am start -S -n $PKG/.MainActivity
+echo "Radio $SERIAL prête."

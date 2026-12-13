@@ -12,13 +12,14 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"strings"
 	"time"
 )
 
 // devCert crée un certificat auto-signé. En production, c'est Caddy qui fournit le certificat.
 func devCert(args []string) error {
 	f := flag.NewFlagSet("dev-cert", flag.ExitOnError)
-	host := f.String("host", "", "adresse IP ou nom du serveur (obligatoire)")
+	host := f.String("host", "", "adresses IP ou noms du serveur, séparés par des virgules (obligatoire)")
 	cert := f.String("cert", "dev-cert.pem", "certificat à créer")
 	key := f.String("key", "dev-key.pem", "clé privée à créer")
 	f.Parse(args)
@@ -44,10 +45,12 @@ func devCert(args []string) error {
 		BasicConstraintsValid: true,
 		IsCA:                  true, // permet de l'ajouter comme autorité de confiance
 	}
-	if ip := net.ParseIP(*host); ip != nil {
-		template.IPAddresses = []net.IP{ip}
-	} else {
-		template.DNSNames = []string{*host}
+	for h := range strings.SplitSeq(*host, ",") {
+		if ip := net.ParseIP(h); ip != nil {
+			template.IPAddresses = append(template.IPAddresses, ip)
+		} else {
+			template.DNSNames = append(template.DNSNames, h)
+		}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, private.Public(), private)
 	if err != nil {

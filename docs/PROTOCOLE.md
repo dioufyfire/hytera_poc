@@ -1,6 +1,6 @@
 # Protocole v1 entre radios et serveur
 
-Référence dans le code : `server/internal/proto`.
+Référence dans le code : `server/internal/proto` et, pour l'app, `VoiceProtocol.kt`. Des tests vérifient des deux côtés les mêmes paquets chiffrés.
 
 Une radio garde une WebSocket sécurisée (`wss://hôte/v1/radio`) pour le contrôle. La voix passe en UDP chiffré, ou par la WebSocket si l'UDP est bloqué.
 

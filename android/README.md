@@ -1,0 +1,38 @@
+# PoC Pro
+
+App Android des radios. Elle se connecte à [ptt-server](../server/README.md) selon [docs/PROTOCOLE.md](../docs/PROTOCOLE.md). Pensée d'abord pour la Hytera PNC360S : Android 7, écran 160x128 sans tactile.
+
+## Utilisation
+
+- **PTT** : tenir, attendre le bip, parler, relâcher. Fonctionne aussi quand l'app n'est pas à l'écran.
+- **Haut / bas** puis **OK** : changer de groupe. Le choix est retenu.
+- Fond rouge : vous parlez. Fond vert : quelqu'un parle.
+
+## Compiler
+
+Il faut un JDK 17 ou plus récent et `ANDROID_HOME`, avec le NDK 28.2.13676358 et CMake 3.22.1. La première compilation télécharge Opus 1.6.1.
+
+```bash
+./gradlew testDebugUnitTest assembleDebug lintDebug
+```
+
+## Préparer une radio
+
+Désinstaller ou désactiver d'abord toute autre app PTT, puis enrôler la radio sur le serveur avec son numéro de série ADB et la brancher :
+
+```bash
+PTT_TOKEN=JETON ./provision.sh wss://ptt.exemple.com/v1/radio
+```
+
+Avec un serveur de test, ajouter le chemin de son certificat. L'app n'accepte alors que ce certificat.
+
+L'horloge de la radio doit être juste, sinon le certificat du serveur est refusé.
+
+## Code
+
+- `PttService` : connexion, touches et prise de parole ; tourne en permanence
+- `ServerLink` et `VoiceProtocol` : WebSocket, UDP et chiffrement
+- `Talker`, `VoiceLevel`, `Player`, `Audio` : micro, niveau de la voix, lecture et bips
+- `MainActivity` et `PttState` : écran
+- `HardwareKeys` : touches de la PNC360S
+- `Config` et `provision.sh` : préparation d'une radio
