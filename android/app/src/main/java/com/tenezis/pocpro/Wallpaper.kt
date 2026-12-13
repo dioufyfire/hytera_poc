@@ -20,26 +20,33 @@ object Wallpaper {
         val done = context.getSharedPreferences("wallpaper", Context.MODE_PRIVATE)
         if (done.getInt("version", 0) == VERSION) return
         try {
-            WallpaperManager.getInstance(context).setBitmap(draw(context))
+            val manager = WallpaperManager.getInstance(context)
+            manager.setBitmap(draw(context, manager))
             done.edit().putInt("version", VERSION).apply()
         } catch (e: IOException) {
             Log.e(TAG, "fond d'écran non posé", e)
         }
     }
 
-    private fun draw(context: Context): Bitmap {
+    private fun draw(context: Context, manager: WallpaperManager): Bitmap {
         val screen = DisplayMetrics()
         @Suppress("DEPRECATION") // le remplaçant demande Android 11
         context.getSystemService(WindowManager::class.java).defaultDisplay.getRealMetrics(screen)
         val w = screen.widthPixels
         val h = screen.heightPixels
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        // À la taille demandée par l'accueil, sinon Android agrandit l'image. Il en montre ensuite le milieu.
+        val bitmap = Bitmap.createBitmap(
+            maxOf(w, manager.desiredMinimumWidth), maxOf(h, manager.desiredMinimumHeight), Bitmap.Config.ARGB_8888,
+        )
         val canvas = Canvas(bitmap)
         canvas.drawColor(context.getColor(R.color.wallpaper))
+        canvas.translate((bitmap.width - w) / 2f, (bitmap.height - h) / 2f)
 
-        val size = minOf(w, h) / 2
-        val left = (w - size) / 2
-        val top = h / 8
+        // Sur la PNC360S, l'accueil affiche une grande icône au centre : le logo se met à sa gauche.
+        val wide = w > h
+        val size = if (wide) w / 4 else w / 2
+        val left = if (wide) w / 25 else (w - size) / 2
+        val top = h * 3 / 10
         context.getDrawable(R.drawable.ic_launcher)?.run {
             setBounds(left, top, left + size, top + size)
             draw(canvas)
@@ -47,10 +54,10 @@ object Wallpaper {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = context.getColor(android.R.color.white)
             textAlign = Paint.Align.CENTER
-            textSize = size * 0.32f
+            textSize = size * 0.28f
             isFakeBoldText = true
         }
-        canvas.drawText(context.getString(R.string.app_name), w / 2f, top + size * 1.42f, paint)
+        canvas.drawText(context.getString(R.string.app_name), left + size / 2f, top + size * 1.34f, paint)
         return bitmap
     }
 }
