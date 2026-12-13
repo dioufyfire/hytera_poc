@@ -70,6 +70,10 @@ class ServerLink(private val config: Config, private val listener: Listener) {
         socket?.send(JSONObject().put("type", type).apply { if (group != null) put("group", group) }.toString())
     }
 
+    fun sendCall(contact: Long) {
+        socket?.send(JSONObject().put("type", "call").put("session", contact).toString())
+    }
+
     fun sendSos(key: String) {
         socket?.send(JSONObject().put("type", "sos").put("key", key).toString())
     }

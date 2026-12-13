@@ -1,26 +1,35 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Console, Group } from './api'
+import type { Console } from './api'
 import { hushSiren } from './siren'
-import { GroupVoice, voiceSupported, type VoiceState } from './voice'
+import { GroupVoice, IDLE, voiceSupported, type Target, type VoiceState } from './voice'
 
-const IDLE: VoiceState = { connected: false, speaker: null, talk: 'none', problem: '' }
+const END_MS = 3000 // le temps de lire pourquoi l'appel est fini
 const FIELDS = 'input, textarea, select, summary, a, button, dialog'
 
-type Props = { group: Group; console: Console; onStop: () => void }
+type Props = { name: string; target: Target; console: Console; onStop: () => void }
 
-/** Écoute un groupe et permet d'y parler, en tenant le bouton ou la barre d'espace. */
-export function VoiceBar({ group, console: settings, onStop }: Props) {
+/** Écoute un groupe ou appelle une radio, et permet d'y parler, en tenant le bouton ou la barre d'espace. */
+export function VoiceBar({ name, target, console: settings, onStop }: Props) {
   const [state, setState] = useState(IDLE)
   const voice = useRef<GroupVoice | null>(null)
   const supported = voiceSupported()
+  const key = JSON.stringify(target)
 
   useEffect(() => {
     if (!supported) return
     setState(IDLE)
-    const v = new GroupVoice(group.id, setState)
+    const v = new GroupVoice(JSON.parse(key) as Target, setState)
     voice.current = v
     return () => v.close()
-  }, [group.id, settings.label, settings.priority, supported]) // le nom et la priorité sont lus à la connexion
+  }, [key, settings.label, settings.priority, supported]) // le nom et la priorité sont lus à la connexion
+
+  const stop = useRef(onStop)
+  stop.current = onStop
+  useEffect(() => {
+    if (!state.ended) return
+    const timer = setTimeout(() => stop.current(), END_MS)
+    return () => clearTimeout(timer)
+  }, [state.ended])
 
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
@@ -54,8 +63,8 @@ export function VoiceBar({ group, console: settings, onStop }: Props) {
   return (
     <section className={`voice ${state.talk === 'talking' ? 'on-air' : ''}`} aria-label="Voix">
       <div>
-        <b>{group.name}</b>
-        <span role="status">{status(state, supported)}</span>
+        <b>{state.call ? `Appel privé avec ${state.call}` : 'call' in target ? `Appel de ${name}` : name}</b>
+        <span role="status">{status(state, supported, 'call' in target)}</span>
       </div>
       <button className="talk" disabled={!state.connected}
         onPointerDown={e => {
@@ -68,15 +77,18 @@ export function VoiceBar({ group, console: settings, onStop }: Props) {
         onContextMenu={e => e.preventDefault()}>
         {state.talk === 'none' ? 'Tenir pour parler' : state.talk === 'waiting' ? 'Attendez le bip' : 'Parlez'}
       </button>
-      <button onClick={onStop}>Arrêter l'écoute</button>
+      {state.call ? <button onClick={() => voice.current?.hangUp()}>Raccrocher</button>
+        : <button onClick={onStop}>{'call' in target ? 'Fermer' : "Arrêter l'écoute"}</button>}
     </section>
   )
 }
 
-function status(s: VoiceState, supported: boolean) {
+function status(s: VoiceState, supported: boolean, calling: boolean) {
   if (!supported) return 'Ce navigateur ne gère pas la voix. Utilisez Chrome ou Edge à jour.'
-  if (!s.connected) return 'Connexion'
-  if (s.talk === 'talking') return 'Le groupe vous entend'
+  if (s.ended) return s.problem
+  if (!s.connected) return calling ? 'Appel en cours' : 'Connexion'
+  if (s.talk === 'talking') return s.call ? `${s.call} vous entend` : 'Le groupe vous entend'
   if (s.speaker) return `${s.speaker} parle`
+  if (s.call) return s.problem || "Tenez le bouton ou la barre d'espace pour parler."
   return s.problem || "À l'écoute. Tenez le bouton ou la barre d'espace pour parler."
 }
