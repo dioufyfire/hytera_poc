@@ -1,43 +1,61 @@
 # Installer PoC Pro sur un serveur
 
-Une machine Linux avec Docker suffit. Caddy obtient et renouvelle seul le certificat HTTPS.
+Toutes les commandes se lancent sur le serveur, qui doit avoir Docker et `git`. Prévoir 1 Go de mémoire libre pour la construction ; ensuite le serveur est limité à 512 Mo.
 
-## Préparer
+Deux cas, choisis dans `.env` avec `COMPOSE_FILE` :
 
-1. Un serveur Ubuntu 24.04 ou Debian 12, avec 2 Go de mémoire au moins, [Docker Engine](https://docs.docker.com/engine/install/) et `rsync`.
-2. Un sous-domaine, par exemple `ptt.exemple.com`, avec un enregistrement DNS **A** vers l'adresse du serveur. Ne pas ajouter d'enregistrement AAAA : la voix n'a été testée qu'en IPv4.
-3. Les ports ouverts chez l'hébergeur : TCP 80 et 443, UDP 50001. Docker ouvre ces ports lui-même sur la machine, sans passer par `ufw`.
-4. Un accès SSH par clé, avec un utilisateur autorisé à utiliser Docker.
+- **Traefik est déjà en place** avec d'autres services, par exemple chez Hostinger : `compose.yaml:compose.traefik.yaml`. Rien n'est changé dans Traefik.
+- **Serveur dédié** sans autre site : `compose.yaml:compose.caddy.yaml`. Caddy s'occupe du HTTPS.
 
-Les ports 80 et 443 doivent être libres. Si un autre site tourne déjà sur la machine, il faut adapter `compose.yaml` pour passer par son proxy.
+## 1. Préparer
 
-## Installer
-
-Depuis ce dossier, sur votre poste :
+- Un sous-domaine avec un enregistrement DNS **A** vers le serveur, sans enregistrement AAAA : la voix n'a été testée qu'en IPv4.
+- Dans le pare-feu de l'hébergeur : TCP 80 et 443, et **UDP 50001** pour la voix. Docker ouvre le port sur la machine elle-même, sans passer par `ufw`.
 
 ```bash
-./deploy.sh utilisateur@serveur ptt.exemple.com
+git clone https://github.com/dioufyfire/hytera_poc.git ~/pocpro
+cd ~/pocpro/deploy
+cp .env.example .env
 ```
 
-Puis, sur le serveur, créer l'administrateur. Le mot de passe s'affiche une seule fois :
+## 2. Régler
+
+Avec Traefik, cette commande montre les noms à utiliser et si le port de la voix est libre. Elle ne modifie rien :
 
 ```bash
-cd ~/pocpro/deploy && docker compose stop ptt && docker compose run --rm --no-deps ptt admin; docker compose start ptt
+./check-traefik.sh
 ```
 
-La console est sur `https://ptt.exemple.com`. Y ajouter les radios, puis les configurer en USB avec la commande affichée, sans certificat à ajouter. La même commande `admin` redonne un mot de passe oublié.
+Reporter ces noms et le domaine dans `.env`, puis vérifier. La commande ne doit rien afficher :
+
+```bash
+docker compose config -q
+```
+
+## 3. Installer
+
+```bash
+docker compose build
+docker compose run --rm --no-deps ptt init
+docker compose run --rm --no-deps ptt admin
+docker compose up -d --wait
+```
+
+`admin` affiche le mot de passe de l'administrateur une seule fois. La console est ensuite sur `https://` suivi du domaine. Le certificat peut prendre une minute.
+
+Ajouter une radio dans la console, puis la configurer en USB depuis un poste avec la commande affichée, sans certificat à ajouter.
 
 ## Mettre à jour
 
-```bash
-./deploy.sh utilisateur@serveur
-```
-
 Les données sont conservées. Les radios sont coupées quelques secondes et se reconnectent seules.
+
+```bash
+cd ~/pocpro && git pull && cd deploy && docker compose up -d --build --wait
+```
 
 ## Sauvegarder
 
-`backup.sh` copie radios, groupes et administrateurs dans `~/pocpro/deploy/backups` et garde 30 jours. Pour le lancer chaque nuit, ajouter cette ligne avec `crontab -e` sur le serveur :
+`backup.sh` copie radios, groupes et administrateurs dans `deploy/backups` et garde 30 jours. Pour le lancer chaque nuit, ajouter avec `crontab -e` :
 
 ```
 15 2 * * * $HOME/pocpro/deploy/backup.sh
@@ -46,16 +64,20 @@ Les données sont conservées. Les radios sont coupées quelques secondes et se 
 Ces copies restent sur la même machine : en garder aussi une ailleurs. Pour en restaurer une :
 
 ```bash
-cd ~/pocpro/deploy && docker compose stop ptt
+docker compose stop ptt
 docker compose run --rm --no-deps -T --entrypoint sh ptt -c 'umask 077; cat > ptt.json' < backups/ptt-AAAA-MM-JJ.json
-docker compose start ptt
+docker compose up -d --wait
 ```
 
-## Surveiller
+## En cas de problème
 
-```bash
-docker compose ps
-docker compose logs -f ptt
-```
+| Constat | À vérifier |
+|---|---|
+| `network ... not found` | `TRAEFIK_NETWORK` dans `.env`, avec `./check-traefik.sh` |
+| Page « 404 page not found » | `TRAEFIK_ENTRYPOINT` et `PTT_DOMAIN` |
+| Certificat inconnu dans le navigateur | `TRAEFIK_RESOLVER`, et les journaux de Traefik |
+| Certificat refusé sur une radio | la date et l'heure de la radio |
+| Mot de passe oublié | `docker compose stop ptt`, puis la commande `admin` de l'étape 3, puis `docker compose up -d` |
+| Le reste | `docker compose ps` et `docker compose logs ptt` |
 
-Si une radio affiche une erreur de certificat, vérifier d'abord sa date et son heure.
+Pour tout retirer en gardant les données : `docker compose down`. Ne pas ajouter `-v`, qui les efface.
