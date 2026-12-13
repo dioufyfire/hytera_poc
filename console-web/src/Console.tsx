@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
 import { type Device, type Group, type State } from './api'
 import { Alarms } from './Alarms'
+import { ConsoleDialog } from './ConsoleDialog'
 import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
 import { GroupDialog, RemoveGroupDialog } from './GroupDialogs'
 import { Map } from './Map'
 import { PasswordDialog } from './PasswordDialog'
+import { VoiceBar } from './VoiceBar'
 
 /** Fenêtre ouverte par-dessus la console. */
 type Open =
@@ -13,7 +15,7 @@ type Open =
   | { kind: 'token'; id: string; token: string }
   | { kind: 'group'; group?: Group }
   | { kind: 'remove-group'; group: Group }
-  | { kind: 'password' }
+  | { kind: 'password' | 'console' }
 
 type Props = { state: State; offline: boolean; refresh: () => Promise<void>; logout: () => Promise<void> }
 
@@ -22,6 +24,8 @@ export function Console({ state, offline, refresh, logout }: Props) {
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
   const [view, setView] = useState<'list' | 'map'>('list')
+  const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
+  const heard = state.groups.find(g => g.id === listening)
   const [focus, setFocus] = useState<{ id: string } | null>(null)
   const sos = useMemo(() => new Set(state.alarms.filter(a => !a.acked_at).map(a => a.device)), [state.alarms])
   const close = () => setOpen(null)
@@ -45,12 +49,15 @@ export function Console({ state, offline, refresh, logout }: Props) {
         <strong>PoC Pro</strong>
         {offline && <span className="warning" role="status">Connexion au serveur perdue, état non à jour</span>}
         <nav>
+          <button onClick={() => setOpen({ kind: 'console' })}>Voix</button>
           <button onClick={() => setOpen({ kind: 'password' })}>Mot de passe</button>
           <button onClick={logout}>Se déconnecter</button>
         </nav>
       </header>
 
-      <Alarms alarms={state.alarms} groups={state.groups} devices={state.devices} refresh={refresh} onLocate={locate} />
+      <Alarms alarms={state.alarms} groups={state.groups} devices={state.devices} refresh={refresh} onLocate={locate}
+        listening={listening} onListen={setListening} />
+      {heard && <VoiceBar group={heard} console={state.console} onStop={() => setListening(0)} />}
 
       <div className="layout">
         <aside>
@@ -75,6 +82,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
             <h1>{group?.name ?? 'Toutes les radios'}</h1>
             {group && (
               <>
+                {listening !== group.id && <button className="primary" onClick={() => setListening(group.id)}>Écouter</button>}
                 <button onClick={() => setOpen({ kind: 'group', group })}>Renommer</button>
                 <button onClick={() => setOpen({ kind: 'remove-group', group })}>Supprimer</button>
               </>
@@ -134,6 +142,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
         <RemoveGroupDialog group={open.group} refresh={refresh} onClose={close}
           count={state.devices.filter(d => d.groups.includes(open.group.id)).length} />
       )}
+      {open?.kind === 'console' && <ConsoleDialog console={state.console} refresh={refresh} onClose={close} />}
       {open?.kind === 'password' && <PasswordDialog onClose={close} />}
     </>
   )

@@ -3,6 +3,7 @@ package admin
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -48,7 +49,9 @@ func newBench(t *testing.T) *bench {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	alarms := alarm.New(st, h, log)
 	positions := position.Open(filepath.Join(t.TempDir(), "positions.json"), log)
-	return &bench{t: t, store: st, hub: h, alarms: alarms, where: positions, api: New(st, h, alarms, positions, false, log).Handler()}
+	return &bench{t: t, store: st, hub: h, alarms: alarms, where: positions, api: New(st, h, alarms, positions, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, valid func() bool) {
+		fmt.Fprint(w, group, valid())
+	}, false, log).Handler()}
 }
 
 // call envoie une demande, vérifie le code de réponse et décode la réponse dans out.
@@ -98,7 +101,7 @@ func TestToutExigeUneConnexion(t *testing.T) {
 	for _, c := range []string{
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
-		"GET /api/events", "POST /api/alarms/1/ack",
+		"GET /api/voice", "PUT /api/console", "GET /api/events", "POST /api/alarms/1/ack",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 401, nil)
@@ -300,5 +303,23 @@ func TestPositionDansLaConsole(t *testing.T) {
 	b.call("GET", "/api/state", "", 200, &got)
 	if got.Devices[0].Position != nil || !got.Devices[0].NoLocation || b.where.Get("A") != nil {
 		t.Error("couper le suivi doit effacer la position")
+	}
+}
+
+func TestVoixDeLaConsole(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	b.call("GET", "/api/voice?group=9", "", 404, nil)
+	b.call("GET", "/api/voice?group=1", "", 200, nil)
+	var got state
+	b.call("GET", "/api/state", "", 200, &got)
+	if got.Console.Label != "Console" || got.Console.Priority != store.MaxPriority {
+		t.Errorf("réglage par défaut : %+v", got.Console)
+	}
+	b.call("PUT", "/api/console", `{"label":"","priority":1}`, 400, nil)
+	b.call("PUT", "/api/console", `{"label":"PC sécurité","priority":4}`, 204, nil)
+	b.call("GET", "/api/state", "", 200, &got)
+	if got.Console.Label != "PC sécurité" || got.Console.Priority != 4 {
+		t.Errorf("réglage : %+v", got.Console)
 	}
 }
