@@ -1,0 +1,207 @@
+package com.tenezis.pocpro
+
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Base64
+import android.util.Log
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.URI
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLException
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
+import kotlin.concurrent.thread
+
+/**
+ * Une connexion au serveur : WebSocket pour le contrôle, UDP chiffré pour la voix.
+ * Ne se reconnecte pas : le service crée un nouveau lien après [Listener.onClosed].
+ */
+class ServerLink(private val config: Config, private val listener: Listener) {
+    interface Listener {
+        /** Message de contrôle, sur le thread principal. */
+        fun onMessage(link: ServerLink, message: JSONObject)
+
+        /** Fin de la connexion, une seule fois, sur le thread principal. */
+        fun onClosed(link: ServerLink, reason: CloseReason)
+
+        /** Voix reçue, sur un thread du réseau. */
+        fun onVoice(frame: Frame)
+    }
+
+    enum class CloseReason { NETWORK, CERTIFICATE, REFUSED, REPLACED }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val client = client(config)
+    private var socket: WebSocket? = null
+    private var reason = CloseReason.NETWORK
+
+    @Volatile private var udp: UdpVoice? = null
+    @Volatile private var closed = false
+
+    fun open() {
+        socket = client.newWebSocket(Request.Builder().url(config.url).build(), Events())
+    }
+
+    /** Ferme sans prévenir [listener]. */
+    fun close() {
+        closed = true
+        udp?.close()
+        socket?.cancel()
+    }
+
+    fun send(type: String, group: Int? = null) {
+        socket?.send(JSONObject().put("type", type).apply { if (group != null) put("group", group) }.toString())
+    }
+
+    fun sendVoice(frame: Frame) {
+        if (udp?.send(frame) != true) socket?.send(frame.encode().toByteString())
+    }
+
+    private fun finish(reason: CloseReason) {
+        main.post {
+            if (closed) return@post
+            close()
+            listener.onClosed(this, reason)
+        }
+    }
+
+    private inner class Events : WebSocketListener() {
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            val auth = JSONObject().put("type", "auth").put("device", config.device).put("token", config.token)
+            webSocket.send(auth.toString())
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            val message = try {
+                JSONObject(text)
+            } catch (e: JSONException) {
+                Log.w(TAG, "message illisible")
+                return
+            }
+            when (message.optString("type")) {
+                "welcome" -> {
+                    val cipher = VoiceCipher(
+                        Base64.decode(message.getString("voice_key"), Base64.DEFAULT),
+                        message.getLong("session").toInt(),
+                    )
+                    message.remove("voice_key")
+                    if (!closed) udp = UdpVoice(URI(config.url).host, message.getInt("udp_port"), cipher)
+                }
+                "error" -> when (message.optString("code")) {
+                    "auth" -> reason = CloseReason.REFUSED
+                    "replaced" -> reason = CloseReason.REPLACED
+                }
+            }
+            main.post { if (!closed) listener.onMessage(this@ServerLink, message) }
+        }
+
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+            Frame.decode(bytes.toByteArray())?.let { if (it.kind == Frame.VOICE) listener.onVoice(it) }
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = finish(this@ServerLink.reason)
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            if (!closed) Log.w(TAG, "connexion perdue : $t")
+            finish(if (t is SSLException && udp == null) CloseReason.CERTIFICATE else reason)
+        }
+    }
+
+    /** Voix en UDP. Tant que le serveur n'a pas répondu récemment, la voix passe par la WebSocket. */
+    private inner class UdpVoice(host: String, port: Int, private val cipher: VoiceCipher) {
+        private val socket = DatagramSocket()
+        @Volatile private var server: InetSocketAddress? = null
+        @Volatile private var confirmedAt = -FRESH_MS
+
+        init {
+            thread(name = "udp-hello") {
+                while (!closed) {
+                    try {
+                        if (server == null) server = InetSocketAddress(InetAddress.getByName(host), port)
+                        transmit(Frame(Frame.HELLO, 0, 0, 0, ByteArray(0)))
+                    } catch (e: IOException) {
+                        if (!closed) Log.w(TAG, "hello UDP : ${e.message}")
+                    }
+                    Thread.sleep(if (fresh()) HELLO_MS else RETRY_MS)
+                }
+            }
+            thread(name = "udp-reception") {
+                val packet = DatagramPacket(ByteArray(VoiceCipher.MAX_PACKET), VoiceCipher.MAX_PACKET)
+                while (!closed) {
+                    try {
+                        packet.length = VoiceCipher.MAX_PACKET
+                        socket.receive(packet)
+                    } catch (e: IOException) {
+                        if (!closed) Thread.sleep(100)
+                        continue
+                    }
+                    val frame = cipher.open(packet.data.copyOf(packet.length)) ?: continue
+                    if (frame.kind == Frame.HELLO) {
+                        if (!fresh()) Log.i(TAG, "voix en UDP")
+                        confirmedAt = SystemClock.elapsedRealtime()
+                    } else listener.onVoice(frame)
+                }
+            }
+        }
+
+        private fun fresh() = SystemClock.elapsedRealtime() - confirmedAt < FRESH_MS
+
+        fun send(frame: Frame): Boolean {
+            if (!fresh()) return false
+            return try {
+                transmit(frame)
+                true
+            } catch (e: IOException) {
+                false
+            }
+        }
+
+        private fun transmit(frame: Frame) {
+            val data = cipher.seal(frame)
+            socket.send(DatagramPacket(data, data.size, server ?: return))
+        }
+
+        fun close() = socket.close()
+    }
+
+    private companion object {
+        const val FRESH_MS = 40_000L
+        const val HELLO_MS = 15_000L
+        const val RETRY_MS = 500L
+
+        fun client(config: Config): OkHttpClient {
+            val builder = OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .pingInterval(20, TimeUnit.SECONDS) // détecte une connexion morte
+            if (config.ca != null) {
+                val certificate = CertificateFactory.getInstance("X.509").generateCertificate(config.ca.byteInputStream())
+                val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+                    load(null)
+                    setCertificateEntry("serveur", certificate)
+                }
+                val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+                    .apply { init(store) }.trustManagers.first { it is X509TrustManager } as X509TrustManager
+                val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+                builder.sslSocketFactory(tls.socketFactory, trust)
+            }
+            return builder.build()
+        }
+    }
+}

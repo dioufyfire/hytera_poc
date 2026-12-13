@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PoC Pro</string>
+    <string name="not_configured">Radio non configurée</string>
+    <string name="connecting">Connexion…</string>
+    <string name="refused">Radio refusée</string>
+    <string name="replaced">Connectée ailleurs</string>
+    <string name="bad_certificate">Serveur non reconnu. Vérifiez la date.</string>
+    <string name="connected">En ligne · %1$d</string>
+    <string name="no_group">Aucun groupe</string>
+    <string name="confirm_group">OK pour choisir</string>
+    <string name="speaker">%1$s parle</string>
+    <string name="wait">Attendez le bip</string>
+    <string name="talk">Parlez</string>
+    <string name="denied">Occupé</string>
+    <string name="cut">Parole retirée</string>
+    <string name="idle">PTT pour parler</string>
+    <string name="mic_error">Micro indisponible</string>
+</resources>
