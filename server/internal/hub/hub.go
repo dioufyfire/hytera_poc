@@ -30,6 +30,7 @@ type Session struct {
 	ID       uint32
 	Device   string
 	Label    string
+	User     string // administrateur, si c'est la console
 	Priority int
 	Allowed  []uint16
 	CallAny  bool // peut appeler toutes les radios : la console
@@ -53,6 +54,7 @@ type floor struct {
 	holder *Session
 	since  time.Time
 	last   time.Time // dernière voix reçue
+	talk   uint64    // numéro donné à l'historique
 }
 
 type Hub struct {
@@ -66,6 +68,8 @@ type Hub struct {
 	floors   map[uint16]*floor
 	calls    map[uint16]*call
 	nextCall uint16
+	nextTalk uint64
+	recorder Recorder
 }
 
 func New(limits Limits, now func() time.Time) *Hub {
@@ -76,6 +80,7 @@ func New(limits Limits, now func() time.Time) *Hub {
 		members:  map[uint16]map[*Session]bool{},
 		floors:   map[uint16]*floor{},
 		calls:    map[uint16]*call{},
+		recorder: noRecorder{},
 	}
 }
 
@@ -216,11 +221,11 @@ func (h *Hub) Request(s *Session) {
 			return
 		}
 		f.holder.peer.Control(proto.Message{Type: proto.TypeRevoked, Group: s.group, Reason: proto.RevokedPriority})
+		h.endFloor(s.group)
 		f = nil
 	}
 	if f == nil { // une demande répétée ne remet pas la durée maximale à zéro
-		now := h.now()
-		h.floors[s.group] = &floor{holder: s, since: now, last: now}
+		h.startFloor(s)
 		h.touch(s.group)
 		h.broadcast(s.group, s, proto.Message{Type: proto.TypeTaken, Group: s.group, Speaker: speaker(s)})
 	}
@@ -245,6 +250,7 @@ func (h *Hub) Voice(s *Session, frame proto.Frame) {
 	}
 	f.last = h.now()
 	frame.Speaker = s.ID
+	h.recorder.TalkFrame(f.talk, frame)
 	for m := range h.members[s.group] {
 		if m != s {
 			m.peer.Voice(frame)
@@ -291,7 +297,7 @@ func (h *Hub) exit(s *Session) {
 }
 
 func (h *Hub) free(group uint16) {
-	delete(h.floors, group)
+	h.endFloor(group)
 	h.touch(group)
 	h.broadcast(group, nil, proto.Message{Type: proto.TypeIdle, Group: group})
 }

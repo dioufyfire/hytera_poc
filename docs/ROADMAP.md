@@ -29,7 +29,7 @@ Objectif : lever les risques avant d'écrire le produit.
 - [ ] Position approximative par le réseau quand le GPS ne capte pas, avec un service gratuit.
 - [x] Alarmes SOS : touche d'urgence, alerte console sonore, acquittement.
 - [ ] Micro ouvert automatique après un SOS, en option.
-- [ ] Historique des appels avec enregistrement et réécoute.
+- [x] Historique des appels avec enregistrement et réécoute.
 - [x] Poste dispatcher web : parole et écoute depuis le navigateur, carte et alarmes.
 - [x] Poste dispatcher web : appels privés.
 - [ ] Personnalisation logo + nom de l'organisation.

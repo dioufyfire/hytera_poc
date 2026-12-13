@@ -1,0 +1,67 @@
+package admin
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/dioufyfire/hytera_poc/server/internal/history"
+	"github.com/dioufyfire/hytera_poc/server/internal/store"
+)
+
+const historyPage = 50
+
+func (a *API) listHistory(w http.ResponseWriter, r *http.Request, _ string) error {
+	q := r.URL.Query()
+	f := history.Filter{Device: q.Get("device"), Limit: historyPage}
+	var err error
+	if v := q.Get("before"); v != "" {
+		if f.Before, err = strconv.ParseInt(v, 10, 64); err != nil {
+			return store.InvalidError("date illisible")
+		}
+	}
+	if v := q.Get("group"); v != "" {
+		group, err := strconv.ParseUint(v, 10, 16)
+		if err != nil {
+			return store.InvalidError("groupe illisible")
+		}
+		f.Group = uint16(group)
+	}
+	list, err := a.history.List(f)
+	if err != nil {
+		return err
+	}
+	reply(w, http.StatusOK, list)
+	return nil
+}
+
+func (a *API) playHistory(w http.ResponseWriter, r *http.Request, user string) error {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return store.ErrNotFound
+	}
+	file := a.history.Audio(id)
+	if file == "" {
+		return store.ErrNotFound
+	}
+	if part := r.Header.Get("Range"); part == "" || part == "bytes=0-" { // une fois par écoute
+		a.audit(user, "écoute enregistrement", id)
+	}
+	w.Header().Set("Content-Type", "audio/ogg")
+	w.Header().Set("Cache-Control", "private, no-store")
+	http.ServeFile(w, r, file)
+	return nil
+}
+
+func (a *API) setRecording(w http.ResponseWriter, r *http.Request, user string) error {
+	var in store.Recording
+	if err := read(w, r, &in); err != nil {
+		return err
+	}
+	if err := a.store.SetRecording(in); err != nil {
+		return err
+	}
+	a.audit(user, "réglage enregistrement", in)
+	a.history.Purge()
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}

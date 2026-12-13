@@ -1,0 +1,217 @@
+package history
+
+import (
+	"bytes"
+	"encoding/binary"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/proto"
+	"github.com/dioufyfire/hytera_poc/server/internal/store"
+)
+
+var voice = []byte{0x58, 1, 2, 3} // SILK, une trame de 60 ms
+
+type peer struct{}
+
+func (peer) Control(proto.Message) {}
+func (peer) Voice(proto.Frame)     {}
+func (peer) Close(string)          {}
+
+type bench struct {
+	*Recorder
+	hub *hub.Hub
+	st  *store.Store
+}
+
+func newBench(t *testing.T) *bench {
+	path := filepath.Join(t.TempDir(), "ptt.json")
+	if err := store.Create(path, "Général"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	b := &bench{hub: hub.New(hub.DefaultLimits, time.Now), st: st}
+	b.reopen(t, filepath.Join(t.TempDir(), "history"))
+	return b
+}
+
+func (b *bench) reopen(t *testing.T, dir string) {
+	r, err := Open(dir, b.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Recorder = r
+	b.hub.Record(r)
+}
+
+func (b *bench) radio(id string, priority int) *hub.Session {
+	s := &hub.Session{Device: id, Label: "Radio " + id, Priority: priority, Allowed: []uint16{1}}
+	b.hub.Connect(s, peer{}, func() {})
+	b.hub.Join(s, 1)
+	return s
+}
+
+func (b *bench) talk(s *hub.Session, seqs ...uint32) {
+	b.hub.Request(s)
+	for _, seq := range seqs {
+		b.hub.Voice(s, proto.Frame{Kind: proto.KindVoice, Group: b.hub.GroupOf(s), Seq: seq, Opus: voice})
+	}
+}
+
+func list(t *testing.T, r *Recorder, f Filter) []Entry {
+	t.Helper()
+	if f.Limit == 0 {
+		f.Limit = 100
+	}
+	out, err := r.List(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestPrisesDeParole(t *testing.T) {
+	b := newBench(t)
+	a, chief := b.radio("A", 0), b.radio("CHEF", 5)
+	b.talk(a) // sans voix : pas gardé
+	b.hub.Release(a)
+	b.talk(a, 0, 1, 4, 3) // 2 et 3 perdues, 3 arrive trop tard
+	b.talk(chief, 0)      // coupe la parole, encore en cours à l'arrêt
+	b.Close()
+
+	l := list(t, b.Recorder, Filter{})
+	if len(l) != 2 || l[0].From.Device != "CHEF" || l[1].From.Device != "A" || l[1].Ms != 300 || l[1].Group != 1 {
+		t.Fatalf("historique : %+v", l)
+	}
+	raw, err := os.ReadFile(b.Audio(l[1].ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := bytes.Count(raw, voice); n != 3 || !bytes.Contains(raw, []byte{0x5b, 1, 0x5b, 1}) {
+		t.Errorf("%d trames, son : %x", n, raw)
+	}
+	checkPages(t, raw, 300*48)
+	if l := list(t, b.Recorder, Filter{Device: "A"}); len(l) != 1 {
+		t.Errorf("filtre par radio : %+v", l)
+	}
+	if l := list(t, b.Recorder, Filter{Limit: 1, Before: l[0].ID}); len(l) != 1 || l[0].From.Device != "A" {
+		t.Errorf("suite : %+v", l)
+	}
+	if b.Audio(1) != "" {
+		t.Error("enregistrement inconnu")
+	}
+}
+
+func TestAppelsPrives(t *testing.T) {
+	b := newBench(t)
+	a, o := b.radio("A", 0), b.radio("B", 0)
+	b.hub.Call(a, o.ID)
+	b.talk(a, 0)
+	b.hub.Release(a)
+	b.hub.HangUp(a) // B n'a pas parlé
+	b.hub.Call(a, o.ID)
+	b.talk(o, 0)
+	b.hub.HangUp(a)
+	b.Close()
+
+	calls, talks := []Entry{}, []Entry{}
+	for _, e := range list(t, b.Recorder, Filter{Device: "B"}) {
+		if e.Call {
+			calls = append(calls, e)
+		} else {
+			talks = append(talks, e)
+		}
+	}
+	if len(calls) != 2 || !calls[0].Answered || calls[1].Answered || calls[0].To.Label != "Radio B" {
+		t.Errorf("appels : %+v", calls)
+	}
+	// Par défaut, la voix des appels privés n'est pas enregistrée.
+	if len(talks) != 2 || talks[0].Audio || talks[1].Audio || talks[0].To.Device != "A" || talks[0].Group != 0 {
+		t.Errorf("prises de parole : %+v", talks)
+	}
+}
+
+func TestEffacement(t *testing.T) {
+	b := newBench(t)
+	b.Close()
+	old := time.Now().UTC().AddDate(0, 0, -91).Format(dayFormat)
+	recent := time.Now().UTC().AddDate(0, 0, -89).Format(dayFormat)
+	for _, name := range []string{old, recent, "autre"} {
+		if err := os.Mkdir(filepath.Join(b.dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.reopen(t, b.dir)
+	b.Close()
+	for name, want := range map[string]bool{old: false, recent: true, "autre": true} {
+		if _, err := os.Stat(filepath.Join(b.dir, name)); (err == nil) != want {
+			t.Errorf("%s gardé : %v", name, err == nil)
+		}
+	}
+	if err := b.st.SetRecording(store.Recording{Days: 10}); err != nil {
+		t.Fatal(err)
+	}
+	b.reopen(t, b.dir)
+	b.Purge()
+	b.Close()
+	if _, err := os.Stat(filepath.Join(b.dir, recent)); err == nil {
+		t.Error("durée raccourcie : le jour doit être effacé")
+	}
+}
+
+func TestDureeDesPaquets(t *testing.T) {
+	for _, c := range []struct {
+		packet []byte
+		count  int
+		total  time.Duration
+	}{
+		{[]byte{0x58}, 1, 60 * time.Millisecond},    // SILK 60 ms
+		{[]byte{0x7b, 3}, 3, 60 * time.Millisecond}, // hybride, 3 trames de 20 ms
+		{[]byte{0xfc}, 1, 20 * time.Millisecond},    // CELT 20 ms
+		{[]byte{0xe1}, 2, 5 * time.Millisecond},     // CELT, 2 trames de 2,5 ms
+		{[]byte{0x7b}, 0, 0}, {nil, 0, 0}, {[]byte{0x7b, 63}, 0, 0},
+	} {
+		if n, d := frames(c.packet); n != c.count || d != c.total {
+			t.Errorf("%x : %d, %v", c.packet, n, d)
+		}
+	}
+}
+
+// checkPages relit un fichier Ogg : sommes de contrôle, numéros de page et durée finale.
+func checkPages(t *testing.T, raw []byte, granule uint64) {
+	t.Helper()
+	var last uint64
+	for page := uint32(0); len(raw) > 0; page++ {
+		if len(raw) < 27 || string(raw[:4]) != "OggS" || binary.LittleEndian.Uint32(raw[18:]) != page {
+			t.Fatalf("page %d illisible", page)
+		}
+		size := 27 + int(raw[26])
+		for _, n := range raw[27:size] {
+			size += int(n)
+		}
+		p := bytes.Clone(raw[:size])
+		want := binary.LittleEndian.Uint32(p[22:])
+		clear(p[22:26])
+		var crc uint32
+		for _, b := range p {
+			crc = crc<<8 ^ crcTable[byte(crc>>24)^b]
+		}
+		if crc != want {
+			t.Errorf("page %d : somme de contrôle", page)
+		}
+		last = binary.LittleEndian.Uint64(p[6:])
+		raw = raw[size:]
+	}
+	if last != granule {
+		t.Errorf("durée : %d, attendu %d", last, granule)
+	}
+}

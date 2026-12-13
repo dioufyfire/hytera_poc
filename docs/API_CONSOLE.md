@@ -15,6 +15,9 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `PUT /api/console` | `label`, `priority`, `texts` | nom et priorité de parole de la console dans les groupes, réponses rapides des radios |
 | `GET /api/messages` | | messages écrits, du plus ancien au plus récent |
 | `POST /api/messages` | `text` et soit `group`, soit `to` | écrit à un groupe ou à une radio |
+| `GET /api/history` | `?group=`, `device=`, `before=`, tous facultatifs | 50 prises de parole et appels privés, du plus récent au plus ancien |
+| `GET /api/history/{id}/audio` | | enregistrement, en Ogg Opus |
+| `PUT /api/recording` | `days`, `groups`, `private` | durée de conservation en jours, voix des groupes et des appels privés enregistrées ou non |
 | `GET /api/events` | | reste ouvert (Server-Sent Events) et envoie un message à chaque changement d'alerte SOS |
 | `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
 | `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location` | ajoute une radio et renvoie son `token` |
@@ -37,11 +40,16 @@ La console redemande `state` toutes les 2 secondes, et tout de suite après un m
 
 Dans `GET /api/messages`, `from` est la radio qui a écrit ; sans lui, c'est l'administrateur `by`. Un message sans `group` ni `to` est destiné à la console. `status` donne, pour chaque radio destinataire, 0 (en attente), 1 (reçu) ou 2 (lu). Le champ `messages` de `GET /api/state` change à chaque nouveauté : la console relit alors la liste.
 
+## Historique
+
+Dans `GET /api/history`, `id` est l'heure de début en millisecondes ; le donner dans `before` demande la suite. `from` a parlé, dans `group` ou en privé avec `to`. `call` signale un appel privé terminé, et `answered` que la personne appelée a parlé. `ms` est la durée, et `audio` indique qu'un enregistrement existe. Le champ `history` de `GET /api/state` change à chaque nouveauté.
+
 ## Sécurité
 
 - Mots de passe dérivés avec PBKDF2-SHA256, 600 000 tours. Après 10 essais faux, une adresse est bloquée 5 minutes.
 - Cookie `HttpOnly`, `Secure` et `SameSite=Strict`. Les demandes venant d'un autre site sont refusées.
 - `/api/voice` refuse une page d'un autre site, et se ferme en 10 secondes au plus après une déconnexion.
+- Chaque écoute d'un enregistrement est inscrite dans le journal du serveur.
 - Le jeton d'une radio n'est montré qu'à sa création. Le serveur n'en garde qu'une empreinte.
 - Chaque modification est inscrite dans le journal du serveur avec le nom de l'administrateur.
 - La page ne charge rien d'un autre site, sauf les images de la carte, demandées à `tile.openstreetmap.org`.

@@ -4,9 +4,11 @@ import { Alarms } from './Alarms'
 import { ConsoleDialog } from './ConsoleDialog'
 import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
 import { GroupDialog, RemoveGroupDialog } from './GroupDialogs'
+import { History } from './History'
 import { Map } from './Map'
 import { Messages } from './Messages'
 import { PasswordDialog } from './PasswordDialog'
+import { RecordingDialog } from './RecordingDialog'
 import { TextsDialog } from './TextsDialog'
 import { VoiceBar } from './VoiceBar'
 
@@ -17,7 +19,7 @@ type Open =
   | { kind: 'token'; id: string; token: string }
   | { kind: 'group'; group?: Group }
   | { kind: 'remove-group'; group: Group }
-  | { kind: 'password' | 'console' | 'texts' }
+  | { kind: 'password' | 'console' | 'texts' | 'recording' }
 
 const SEEN = 'messages-vus' // dernier message vu, gardé par le navigateur
 
@@ -27,7 +29,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
-  const [view, setView] = useState<'list' | 'map' | 'messages'>('list')
+  const [view, setView] = useState<'list' | 'map' | 'messages' | 'history'>('list')
   const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
   const heard = state.groups.find(g => g.id === listening)
   const [called, setCalled] = useState<Device | null>(null) // radio appelée en privé
@@ -120,16 +122,24 @@ export function Console({ state, offline, refresh, logout }: Props) {
               }}>
                 Messages{unseen > 0 && <b className="badge">{unseen}<span className="hidden"> non vus</span></b>}
               </button>
+              <button aria-pressed={view === 'history'} onClick={() => setView('history')}>Historique</button>
             </span>
-            <input type="search" placeholder="Nom ou numéro de série" aria-label="Chercher une radio"
-              value={search} onChange={e => setSearch(e.target.value)} />
-            <button className="primary" onClick={() => setOpen({ kind: 'device' })}>Ajouter une radio</button>
+            {(view === 'list' || view === 'map') && (
+              <>
+                <input type="search" placeholder="Nom ou numéro de série" aria-label="Chercher une radio"
+                  value={search} onChange={e => setSearch(e.target.value)} />
+                <button className="primary" onClick={() => setOpen({ kind: 'device' })}>Ajouter une radio</button>
+              </>
+            )}
           </div>
           {view === 'map' ? (
             <Map devices={devices} sos={sos} focus={focus} />
           ) : view === 'messages' ? (
             <Messages messages={messages} groups={state.groups} devices={state.devices} group={group}
               to={writeTo} onTo={setWriteTo} onTexts={() => setOpen({ kind: 'texts' })} />
+          ) : view === 'history' ? (
+            <History groups={state.groups} devices={state.devices} group={group} recording={state.recording}
+              revision={state.history} onSettings={() => setOpen({ kind: 'recording' })} />
           ) : devices.length === 0 ? (
             <p className="empty">{text ? 'Aucune radio ne correspond à cette recherche.' : 'Aucune radio ici pour le moment.'}</p>
           ) : (
@@ -178,6 +188,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
           count={state.devices.filter(d => d.groups.includes(open.group.id)).length} />
       )}
       {open?.kind === 'console' && <ConsoleDialog console={state.console} refresh={refresh} onClose={close} />}
+      {open?.kind === 'recording' && <RecordingDialog recording={state.recording} refresh={refresh} onClose={close} />}
       {open?.kind === 'texts' && <TextsDialog console={state.console} refresh={refresh} onClose={close} />}
       {open?.kind === 'password' && <PasswordDialog onClose={close} />}
     </>
