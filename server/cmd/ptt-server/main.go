@@ -21,6 +21,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/battery"
 	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/journal"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/server"
@@ -129,7 +130,8 @@ func serve(args []string) error {
 		return errors.New("indiquer soit -cert et -key, soit -behind-proxy")
 	}
 
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	lines := journal.New()
+	log := slog.New(lines.Handler(slog.NewTextHandler(os.Stderr, nil)))
 	st, err := store.Open(*data)
 	if err != nil {
 		return err
@@ -173,7 +175,7 @@ func serve(args []string) error {
 	go s.Run(ctx)
 	mux := http.NewServeMux()
 	mux.Handle("/", s.Handler())
-	mux.Handle("/api/", admin.New(st, h, alarms, positions, batteries, messages, past, s.Console, *proxy, log).Handler())
+	mux.Handle("/api/", admin.New(st, h, alarms, positions, batteries, messages, past, lines, s.Console, *proxy, log).Handler())
 	if *web != "" {
 		if _, err := os.Stat(filepath.Join(*web, "index.html")); err != nil {
 			return fmt.Errorf("console web introuvable, la compiler d'abord : %w", err)

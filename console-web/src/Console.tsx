@@ -6,6 +6,7 @@ import { ConsoleDialog } from './ConsoleDialog'
 import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
 import { GroupDialog, RemoveGroupDialog } from './GroupDialogs'
 import { History } from './History'
+import { Logs } from './Logs'
 import { Map } from './Map'
 import { Messages } from './Messages'
 import { PasswordDialog } from './PasswordDialog'
@@ -32,10 +33,10 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
-  const [view, setView] = useState<'list' | 'map' | 'messages' | 'history' | 'users'>('list')
+  const [view, setView] = useState<'list' | 'map' | 'messages' | 'history' | 'users' | 'logs'>('list')
   const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
   const admin = !state.operator
-  const shownView = !admin && view === 'users' ? 'list' : view // les droits peuvent changer en cours de route
+  const shownView = !admin && (view === 'users' || view === 'logs') ? 'list' : view // les droits peuvent changer en cours de route
   const heard = state.groups.find(g => g.id === listening)
   const [called, setCalled] = useState<Device | null>(null) // radio appelée en privé
   const [messages, setMessages] = useState<Message[]>([])
@@ -131,6 +132,7 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
               </button>
               <button aria-pressed={view === 'history'} onClick={() => setView('history')}>Historique</button>
               {admin && <button aria-pressed={view === 'users'} onClick={() => { setSelected(0); setView('users') }}>Comptes</button>}
+              {admin && <button aria-pressed={view === 'logs'} onClick={() => { setSelected(0); setView('logs') }}>Journal</button>}
             </span>
             {(shownView === 'list' || shownView === 'map') && (
               <>
@@ -147,6 +149,8 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
               to={writeTo} onTo={setWriteTo} onTexts={admin ? () => setOpen({ kind: 'texts' }) : undefined} />
           ) : shownView === 'users' ? (
             <Users me={state.user} refresh={refresh} />
+          ) : shownView === 'logs' ? (
+            <Logs devices={state.devices} />
           ) : shownView === 'history' ? (
             <History groups={state.groups} alarms={state.alarms} devices={state.devices} group={group} recording={state.recording}
               revision={state.history} onSettings={admin ? () => setOpen({ kind: 'recording' }) : undefined} />

@@ -28,6 +28,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `POST /api/groups` | `name` | ajoute un groupe (admin) |
 | `PUT /api/groups/{id}` | `name` | renomme un groupe (admin) |
 | `DELETE /api/groups/{id}` | | supprime le groupe et le retire des radios (admin) |
+| `GET /api/logs` | `?after=`, facultatif | 2000 dernières lignes du journal au plus, après la ligne `after` ; les 5000 dernières sont gardées en mémoire (admin) |
 | `GET /api/users` | | comptes de la console : `user` et `operator` (admin) |
 | `POST /api/users` | `user`, `operator` | ajoute un compte et renvoie son `password` (admin) |
 | `PUT /api/users/{user}` | `operator` | change les droits, tout de suite (admin) |

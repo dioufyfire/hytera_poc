@@ -168,20 +168,22 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 	s.alarm.Connected(c.session)
 	s.texts.Connected(c.session)
 	log := s.log.With("radio", device.ID, "session", c.session.ID)
-	log.Info("radio connectée")
+	log.Info("radio connectée", "nom", device.Label)
+	start := time.Now()
+	var reason error
 	defer func() {
 		s.hub.Disconnect(c.session)
 		s.mu.Lock()
 		delete(s.conns, c.session.ID)
 		s.mu.Unlock()
-		log.Info("radio déconnectée")
+		log.Info("radio déconnectée", "duree_s", int(time.Since(start).Seconds()), "raison", reason)
 	}()
 
 	go func() {
 		defer cancel()
 		c.writeLoop(ctx, ws)
 	}()
-	s.readLoop(ctx, ws, c, log)
+	reason = s.readLoop(ctx, ws, c, log)
 }
 
 func (s *Server) authenticate(ctx context.Context, ws *websocket.Conn) (store.Settings, bool) {
@@ -204,11 +206,11 @@ func (s *Server) authenticate(ctx context.Context, ws *websocket.Conn) (store.Se
 	return store.Settings{}, false
 }
 
-func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log *slog.Logger) {
+func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log *slog.Logger) error {
 	for {
 		kind, data, err := ws.Read(ctx)
 		if err != nil {
-			return
+			return err
 		}
 		if kind == websocket.MessageBinary { // voix de repli, sans UDP
 			if f, err := proto.DecodeFrame(data); err == nil && f.Kind == proto.KindVoice {

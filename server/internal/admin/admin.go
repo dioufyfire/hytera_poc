@@ -13,6 +13,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/battery"
 	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/journal"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
@@ -29,6 +30,7 @@ type API struct {
 	power    *battery.Tracker
 	messages *message.Center
 	history  *history.Recorder
+	journal  *journal.Journal
 	voice    Voice
 	log      *slog.Logger
 	sessions *sessions
@@ -36,8 +38,8 @@ type API struct {
 	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, voice Voice, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, voice Voice, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
 }
 
 func (a *API) Handler() http.Handler {
@@ -68,6 +70,7 @@ func (a *API) Handler() http.Handler {
 		"DELETE /api/groups/{id}":         a.removeGroup,
 		"PUT /api/console":                a.setConsole,
 		"PUT /api/recording":              a.setRecording,
+		"GET /api/logs":                   a.listLogs,
 		"GET /api/users":                  a.listUsers,
 		"POST /api/users":                 a.addUser,
 		"PUT /api/users/{user}":           a.setUser,

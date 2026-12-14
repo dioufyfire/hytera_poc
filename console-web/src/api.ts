@@ -81,6 +81,9 @@ export type HistoryFilter = { group?: number; device?: string; before?: number }
 /** Ce qui est enregistré, et la durée de conservation en jours. */
 export type Recording = { days: number; groups: boolean; private: boolean }
 
+/** Ligne du journal du serveur. */
+export type LogLine = { id: number; at: string; level: string; text: string; fields: { name: string; value: string }[] }
+
 /** Compte de la console. Un opérateur a des droits réduits. */
 export type User = { user: string; operator: boolean }
 
@@ -143,6 +146,7 @@ export const api = {
   recording: (id: number) => `/api/history/${id}/audio`,
   setRecording: (recording: Recording) => call('PUT', '/recording', recording),
 
+  logs: (after: number) => call<LogLine[]>('GET', `/logs?after=${after}`),
   users: () => call<User[]>('GET', '/users'),
   addUser: (user: User) => call<{ password: string }>('POST', '/users', user),
   setUser: (user: User) => call('PUT', account(user.user), user),
