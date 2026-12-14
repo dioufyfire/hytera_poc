@@ -1,0 +1,35 @@
+PoC Pro : préparer une radio PNC360S depuis Windows
+
+UNE FOIS PAR PC
+1. Décompressez tout le dossier, par exemple sur le Bureau.
+2. Ouvrez PowerShell et installez l'outil adb de Google :
+       winget install --id=Google.PlatformTools -e
+   Sans winget, téléchargez « SDK Platform-Tools for Windows » sur
+   https://developer.android.com/tools/releases/platform-tools
+   et décompressez son dossier « platform-tools » à côté de ce fichier.
+
+POUR CHAQUE RADIO, UNE À LA FOIS
+1. Sur la radio : réglez la date, l'heure et le fuseau, activez le débogage USB,
+   désinstallez l'ancienne app PTT, et choisissez l'APN Internet de la carte SIM
+   (avec Orange : « internet », pas « wap »).
+2. Branchez la radio en USB et acceptez le message affiché sur son écran.
+3. Double-cliquez sur « preparer-radio.cmd ». Il affiche le numéro de série.
+4. Dans la console, cliquez sur « Ajouter une radio », entrez ce numéro, un nom et
+   les groupes, puis copiez le jeton affiché.
+5. Collez le jeton dans la fenêtre (clic droit, il reste caché) et appuyez sur Entrée.
+6. Attendez « Radio ... prête et connectée », puis débranchez la radio.
+
+METTRE À JOUR UNE RADIO DÉJÀ PRÉPARÉE
+1. Branchez la radio en USB et double-cliquez sur « preparer-radio.cmd ».
+2. Quand le jeton est demandé, appuyez seulement sur Entrée : la radio garde son nom,
+   ses groupes et son jeton. Rien n'est à changer dans la console.
+3. Attendez « Radio ... prête et connectée », puis débranchez la radio.
+
+Le jeton est le mot de passe de la radio : ne l'envoyez à personne.
+
+SI LA RADIO N'EST PAS TROUVÉE
+- Essayez un autre câble : certains ne servent qu'à charger.
+- Vérifiez que le débogage USB est toujours activé.
+- Ouvrez le Gestionnaire de périphériques. Si la radio a un point d'exclamation, il manque
+  son pilote USB : installez le « Google USB Driver »
+  (https://developer.android.com/studio/run/win-usb) ou le pilote fourni par Hytera.
