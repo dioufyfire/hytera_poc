@@ -31,6 +31,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `text` | `key`, `text` | envoie un message écrit |
 | `text_received`, `text_read` | `text.id` | signale qu'un message est arrivé, puis lu |
 | `position` | `position` | dernière position, seulement si `welcome` contenait `locate` à vrai |
+| `battery` | `battery` | niveau de la batterie : `level` en pourcentage et `charging` ; envoyé à la connexion et à chaque changement |
 
 ### Serveur vers radio
 

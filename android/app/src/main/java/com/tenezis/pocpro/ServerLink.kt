@@ -91,6 +91,11 @@ class ServerLink(private val config: Config, private val listener: Listener) {
         socket?.send(JSONObject().put("type", "position").put("position", position).toString())
     }
 
+    fun sendBattery(battery: Battery) {
+        val json = JSONObject().put("level", battery.level).put("charging", battery.charging)
+        socket?.send(JSONObject().put("type", "battery").put("battery", json).toString())
+    }
+
     fun sendVoice(frame: Frame) {
         if (udp?.send(frame) != true) socket?.send(frame.encode().toByteString())
     }

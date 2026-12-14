@@ -47,6 +47,24 @@ docker compose up -d --wait
 
 Ajouter une radio dans la console, puis la configurer en USB depuis un poste avec la commande affichée, sans certificat à ajouter.
 
+## Contrôler les ports
+
+PoC Pro n'a besoin que de trois ports publics :
+
+| Port | Usage | Protection |
+|---|---|---|
+| TCP 443 | console et contrôle des radios | HTTPS, mot de passe ou jeton de radio |
+| UDP 50001 | voix | chaque paquet est chiffré et vérifié, les autres sont ignorés |
+| TCP 80 | certificat et renvoi vers le HTTPS | aucune donnée |
+
+Cette commande montre tout ce qui écoute sur le serveur, avec ce qui n'est pas attendu. Elle ne modifie rien :
+
+```bash
+./check-ports.sh
+```
+
+Pour chaque ligne « À VÉRIFIER » : arrêter le service s'il ne sert plus, ou fermer le port dans le pare-feu de l'hébergeur. Les ports publiés par Docker passent à côté de `ufw`. Garder SSH ouvert, si possible avec une clé et sans mot de passe.
+
 ## Mettre à jour
 
 Les données sont conservées. Les radios sont coupées quelques secondes et se reconnectent seules.
