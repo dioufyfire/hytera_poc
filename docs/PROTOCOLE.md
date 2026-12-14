@@ -119,4 +119,4 @@ Sur la WebSocket, la trame est envoyée telle quelle en message binaire. En UDP,
 
 ### Choix entre UDP et WebSocket
 
-La radio envoie un hello UDP toutes les 500 ms jusqu'à la réponse du serveur, puis toutes les 15 secondes. Le serveur lui envoie la voix en UDP tant qu'il a reçu un paquet valide depuis moins de 40 secondes, sinon par la WebSocket. Il suit les changements d'adresse de la radio.
+La radio envoie un hello UDP toutes les 500 ms jusqu'à la réponse du serveur, puis toutes les 15 secondes. Elle en envoie aussi toutes les 40 ms entre l'appui sur le PTT et la première trame de voix, pour que la 4G soit prête. Le serveur lui envoie la voix en UDP tant qu'il a reçu un paquet valide depuis moins de 40 secondes, sinon par la WebSocket. Il suit les changements d'adresse de la radio.

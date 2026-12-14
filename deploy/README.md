@@ -82,4 +82,14 @@ docker compose up -d --wait
 | Mot de passe oublié | `docker compose stop ptt`, puis la commande `admin` de l'étape 3, puis `docker compose up -d` |
 | Le reste | `docker compose ps` et `docker compose logs ptt` |
 
+### La voix arrive en retard
+
+Le serveur note comment il a reçu chaque prise de parole d'une radio :
+
+```bash
+docker compose logs ptt --since 1h | grep "voix reçue"
+```
+
+`premiere_ms` va de l'appui sur le PTT à la première trame, bip compris : 300 à 600 est normal. `retard_debut_ms` et `retard_max_ms` disent de combien la voix est arrivée en retard sur son rythme. S'ils sont grands, le retard vient du réseau de la radio qui parle ; sinon, il vient de celles qui écoutent. `udp=false` signale une voix passée par la connexion sécurisée, plus lente.
+
 Pour tout retirer en gardant les données : `docker compose down`. Ne pas ajouter `-v`, qui les efface.

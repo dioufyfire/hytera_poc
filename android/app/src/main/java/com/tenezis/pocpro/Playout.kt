@@ -8,8 +8,8 @@ package com.tenezis.pocpro
  * - une réserve jouée en retard, qui grandit après une irrégularité et diminue quand tout va bien ;
  * - si la réserve s'épuise, Opus prolonge le dernier son en attendant la suite.
  *
- * À l'inverse, une radio au repos met parfois une seconde à se réveiller, puis reçoit d'un coup le début
- * du message. La voix est alors jouée un peu plus vite jusqu'à ce que ce retard soit rattrapé.
+ * À l'inverse, le début d'un message arrive parfois d'un coup avec une seconde de retard, surtout quand
+ * celui qui parle est en 4G. La voix est alors jouée un peu plus vite jusqu'à ce que ce retard soit rattrapé.
  *
  * Garder une instance par radio : la réserve apprise sert aux messages suivants. Un seul thread.
  */

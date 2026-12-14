@@ -95,6 +95,9 @@ class ServerLink(private val config: Config, private val listener: Listener) {
         if (udp?.send(frame) != true) socket?.send(frame.encode().toByteString())
     }
 
+    /** Envoie un paquet sans contenu, pour que le réseau mobile soit prêt quand la voix part. */
+    fun keepAwake() { udp?.hello() }
+
     private fun finish(reason: CloseReason) {
         main.post {
             if (closed) return@post
@@ -148,6 +151,7 @@ class ServerLink(private val config: Config, private val listener: Listener) {
     /** Voix en UDP. Tant que le serveur n'a pas répondu récemment, la voix passe par la WebSocket. */
     private inner class UdpVoice(host: String, port: Int, private val cipher: VoiceCipher) {
         private val socket = DatagramSocket()
+        private val hello = Frame(Frame.HELLO, 0, 0, 0, ByteArray(0))
         @Volatile private var server: InetSocketAddress? = null
         @Volatile private var confirmedAt = -FRESH_MS
 
@@ -156,7 +160,7 @@ class ServerLink(private val config: Config, private val listener: Listener) {
                 while (!closed) {
                     try {
                         if (server == null) server = InetSocketAddress(InetAddress.getByName(host), port)
-                        transmit(Frame(Frame.HELLO, 0, 0, 0, ByteArray(0)))
+                        transmit(hello)
                     } catch (e: IOException) {
                         if (!closed) Log.w(TAG, "hello UDP : ${e.message}")
                     }
@@ -191,6 +195,14 @@ class ServerLink(private val config: Config, private val listener: Listener) {
                 true
             } catch (e: IOException) {
                 false
+            }
+        }
+
+        fun hello() {
+            try {
+                transmit(hello)
+            } catch (e: IOException) {
+                // sans gravité : la voix suivra de toute façon
             }
         }
 
