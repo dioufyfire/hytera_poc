@@ -40,10 +40,12 @@ Avec `-sos`, la radio simulée déclenche une alerte.
 - `internal/hub` : règles des groupes et de la prise de parole, sans réseau
 - `internal/message` : messages écrits et accusés, dans `messages.json`
 - `internal/battery` : dernier niveau de batterie de chaque radio, en mémoire
+- `internal/journal` : dernières lignes du journal, pour la console
 - `internal/position` : dernière position de chaque radio, dans `positions.json`
 - `internal/proto` : messages, trames voix et chiffrement
 - `internal/server` : WebSocket et UDP
-- `internal/store` : radios, groupes et administrateurs, dans un fichier JSON en attendant PostgreSQL
+- `internal/stats` : données et communications par jour, radio et groupe, dans le dossier `stats`
+- `internal/store` : radios, groupes et comptes de la console, dans un fichier JSON en attendant PostgreSQL
 - `internal/client` : client radio en Go, pour les tests et `radio-sim`
 
 ```bash

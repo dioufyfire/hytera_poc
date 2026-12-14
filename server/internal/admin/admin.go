@@ -13,9 +13,11 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/battery"
 	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
+	"github.com/dioufyfire/hytera_poc/server/internal/journal"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
+	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 )
 
@@ -29,6 +31,8 @@ type API struct {
 	power    *battery.Tracker
 	messages *message.Center
 	history  *history.Recorder
+	journal  *journal.Journal
+	stats    *stats.Counter
 	voice    Voice
 	log      *slog.Logger
 	sessions *sessions
@@ -36,36 +40,47 @@ type API struct {
 	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, voice Voice, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, counts *stats.Counter, voice Voice, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, stats: counts, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
 }
 
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("POST /api/logout", a.logout)
-	for pattern, h := range map[string]func(http.ResponseWriter, *http.Request, string) error{
-		"GET /api/state":               a.state,
-		"POST /api/password":           a.password,
-		"POST /api/devices":            a.addDevice,
-		"PUT /api/devices/{id}":        a.setDevice,
-		"DELETE /api/devices/{id}":     a.removeDevice,
-		"POST /api/devices/{id}/token": a.renewToken,
-		"POST /api/groups":             a.addGroup,
-		"PUT /api/groups/{id}":         a.renameGroup,
-		"DELETE /api/groups/{id}":      a.removeGroup,
-		"GET /api/voice":               a.openVoice,
-		"PUT /api/console":             a.setConsole,
-		"GET /api/messages":            a.listMessages,
-		"POST /api/messages":           a.sendMessage,
-		"GET /api/history":             a.listHistory,
-		"GET /api/history/{id}/audio":  a.playHistory,
-		"PUT /api/recording":           a.setRecording,
-		"GET /api/events":              a.events,
-		"GET /api/alarms":              a.listAlarms,
-		"POST /api/alarms/{id}/ack":    a.ackAlarm,
+	for pattern, h := range map[string]handler{
+		"GET /api/state":              a.state,
+		"POST /api/password":          a.password,
+		"GET /api/voice":              a.openVoice,
+		"GET /api/messages":           a.listMessages,
+		"POST /api/messages":          a.sendMessage,
+		"GET /api/history":            a.listHistory,
+		"GET /api/history/{id}/audio": a.playHistory,
+		"GET /api/events":             a.events,
+		"GET /api/alarms":             a.listAlarms,
+		"POST /api/alarms/{id}/ack":   a.ackAlarm,
 	} {
-		mux.HandleFunc(pattern, a.private(h))
+		mux.HandleFunc(pattern, a.private(false, h))
+	}
+	for pattern, h := range map[string]handler{ // refusé aux opérateurs
+		"POST /api/devices":               a.addDevice,
+		"PUT /api/devices/{id}":           a.setDevice,
+		"DELETE /api/devices/{id}":        a.removeDevice,
+		"POST /api/devices/{id}/token":    a.renewToken,
+		"POST /api/groups":                a.addGroup,
+		"PUT /api/groups/{id}":            a.renameGroup,
+		"DELETE /api/groups/{id}":         a.removeGroup,
+		"PUT /api/console":                a.setConsole,
+		"PUT /api/recording":              a.setRecording,
+		"GET /api/logs":                   a.listLogs,
+		"GET /api/stats":                  a.showStats,
+		"GET /api/users":                  a.listUsers,
+		"POST /api/users":                 a.addUser,
+		"PUT /api/users/{user}":           a.setUser,
+		"DELETE /api/users/{user}":        a.removeUser,
+		"POST /api/users/{user}/password": a.resetPassword,
+	} {
+		mux.HandleFunc(pattern, a.private(true, h))
 	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		fail(w, http.StatusNotFound, "adresse inconnue")
@@ -74,15 +89,22 @@ func (a *API) Handler() http.Handler {
 	return http.NewCrossOriginProtection().Handler(mux)
 }
 
-// private réserve une adresse aux administrateurs connectés et traduit les erreurs.
-func (a *API) private(h func(w http.ResponseWriter, r *http.Request, user string) error) http.HandlerFunc {
+// handler répond à une demande du compte user.
+type handler func(w http.ResponseWriter, r *http.Request, user string) error
+
+// private réserve une adresse aux comptes connectés, ou aux seuls administrateurs, et traduit les erreurs.
+func (a *API) private(adminOnly bool, h handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		user, ok := a.sessions.user(r)
+		user, ok := a.user(r)
 		if !ok {
 			fail(w, http.StatusUnauthorized, "connexion nécessaire")
 			return
 		}
-		err := h(w, r, user)
+		if adminOnly && user.Operator {
+			fail(w, http.StatusForbidden, "réservé aux administrateurs")
+			return
+		}
+		err := h(w, r, user.User)
 		var invalid store.InvalidError
 		switch {
 		case err == nil:
@@ -122,11 +144,12 @@ type deviceState struct {
 }
 
 type state struct {
-	User    string        `json:"user"`
-	Console store.Console `json:"console"`
-	Groups  []store.Group `json:"groups"`
-	Devices []deviceState `json:"devices"`
-	Alarms  []alarmState  `json:"alarms"` // en cours, la plus récente d'abord
+	User     string        `json:"user"`
+	Operator bool          `json:"operator"` // droits réduits
+	Console  store.Console `json:"console"`
+	Groups   []store.Group `json:"groups"`
+	Devices  []deviceState `json:"devices"`
+	Alarms   []alarmState  `json:"alarms"` // en cours, la plus récente d'abord
 	// Change avec chaque message : la console relit alors GET /api/messages.
 	Messages  int             `json:"messages"`
 	History   int64           `json:"history"` // de même avec GET /api/history
@@ -135,7 +158,8 @@ type state struct {
 
 func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 	online := a.hub.Online()
-	out := state{User: user, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.alarmStates(true), Messages: a.messages.Revision(),
+	me, _ := a.store.User(user)
+	out := state{User: user, Operator: me.Operator, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.alarmStates(true), Messages: a.messages.Revision(),
 		History: a.history.Revision(), Recording: a.store.Recording()}
 	for _, d := range a.store.Devices() {
 		s, ok := online[d.ID]

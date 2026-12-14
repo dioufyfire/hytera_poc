@@ -80,7 +80,7 @@ func New(limits Limits, now func() time.Time) *Hub {
 		members:  map[uint16]map[*Session]bool{},
 		floors:   map[uint16]*floor{},
 		calls:    map[uint16]*call{},
-		recorder: noRecorder{},
+		recorder: recorders{},
 	}
 }
 

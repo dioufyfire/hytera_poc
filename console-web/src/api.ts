@@ -81,7 +81,19 @@ export type HistoryFilter = { group?: number; device?: string; before?: number }
 /** Ce qui est enregistré, et la durée de conservation en jours. */
 export type Recording = { days: number; groups: boolean; private: boolean }
 
-export type State = { user: string; console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; messages: number; history: number; recording: Recording }
+/** Activité : up et down sont des octets envoyés et reçus par les radios. */
+export type Count = { talks: number; ms: number; calls: number; up: number; down: number }
+
+/** rows : total de la période par radio et par groupe. Le groupe 0 est la liaison, PRIVATE_CALL les appels privés. */
+export type Report = { rows: (Count & { device: string; group: number })[]; days: (Count & { day: string })[] }
+
+/** Ligne du journal du serveur. */
+export type LogLine = { id: number; at: string; level: string; text: string; fields: { name: string; value: string }[] }
+
+/** Compte de la console. Un opérateur a des droits réduits. */
+export type User = { user: string; operator: boolean }
+
+export type State = User & { console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; messages: number; history: number; recording: Recording }
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -109,6 +121,7 @@ async function call<T = void>(method: string, path: string, body?: unknown): Pro
 }
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1) + '.'
+const account = (name: string) => '/users/' + encodeURIComponent(name)
 const at = (id: string) => '/devices/' + encodeURIComponent(id)
 
 export const api = {
@@ -138,6 +151,14 @@ export const api = {
   },
   recording: (id: number) => `/api/history/${id}/audio`,
   setRecording: (recording: Recording) => call('PUT', '/recording', recording),
+
+  stats: (days: number, group?: number) => call<Report>('GET', `/stats?days=${days}${group ? `&group=${group}` : ''}`),
+  logs: (after: number) => call<LogLine[]>('GET', `/logs?after=${after}`),
+  users: () => call<User[]>('GET', '/users'),
+  addUser: (user: User) => call<{ password: string }>('POST', '/users', user),
+  setUser: (user: User) => call('PUT', account(user.user), user),
+  removeUser: (name: string) => call('DELETE', account(name)),
+  resetPassword: (name: string) => call<{ password: string }>('POST', account(name) + '/password'),
 
   alarms: () => call<Alarm[]>('GET', '/alarms'),
   ackAlarm: (id: number) => call('POST', `/alarms/${id}/ack`),

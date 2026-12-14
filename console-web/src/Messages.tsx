@@ -14,7 +14,8 @@ type Props = {
   /** Radio à qui écrire, choisie dans la liste. */
   to: string
   onTo: (device: string) => void
-  onTexts: () => void
+  /** Absent : pas le droit de changer les réponses rapides. */
+  onTexts?: () => void
 }
 
 /** Messages écrits : envoi à un groupe ou à une radio, et suivi de qui les a reçus et lus. */
@@ -84,7 +85,7 @@ export function Messages({ messages, groups, devices, group, to, onTo, onTexts }
           <input value={text} onChange={e => setText(e.target.value)} maxLength={MAX_TEXT} required autoComplete="off" />
         </label>
         <button className="primary" disabled={busy}>Envoyer</button>
-        <button type="button" onClick={onTexts}>Réponses rapides</button>
+        {onTexts && <button type="button" onClick={onTexts}>Réponses rapides</button>}
         {error && <p className="error" role="alert">{error}</p>}
       </form>
       <p className="note">Une radio hors ligne reçoit ses messages à son retour, pendant 7 jours.</p>

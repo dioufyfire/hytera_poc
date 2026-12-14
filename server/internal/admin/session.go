@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dioufyfire/hytera_poc/server/internal/store"
 )
 
 const (
@@ -138,6 +140,15 @@ func (a *API) client(r *http.Request) string {
 	return host
 }
 
+// user renvoie le compte connecté, avec ses droits actuels. ok est faux s'il a été supprimé entre-temps.
+func (a *API) user(r *http.Request) (u store.User, ok bool) {
+	name, ok := a.sessions.user(r)
+	if !ok {
+		return u, false
+	}
+	return a.store.User(name)
+}
+
 // verify contrôle un mot de passe et répond elle-même en cas de refus.
 func (a *API) verify(w http.ResponseWriter, r *http.Request, user, password string) bool {
 	addr := a.client(r)
@@ -190,7 +201,7 @@ func (a *API) password(w http.ResponseWriter, r *http.Request, user string) erro
 	if !a.verify(w, r, user, in.Current) {
 		return nil
 	}
-	if err := a.store.SetAdmin(user, in.New); err != nil {
+	if err := a.store.SetPassword(user, in.New); err != nil {
 		return err
 	}
 	a.sessions.closeAll(user)

@@ -45,6 +45,25 @@ button.danger { background: var(--danger); border-color: var(--danger); color: v
 .battery { white-space: nowrap; }
 .battery meter { width: 2.6em; vertical-align: middle; }
 
+.me { align-self: center; text-align: right; line-height: 1.2; }
+.dashboard h2 { margin: 1.4rem 0 .6rem; }
+.tiles { display: flex; flex-wrap: wrap; gap: .8rem; margin: 0 0 .8rem; }
+.tiles div { flex: 1 1 10rem; padding: .8rem 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.tiles dt { color: var(--muted); font-size: .85em; }
+.tiles dd { margin: 0; font-size: 1.5rem; font-weight: 600; }
+.chart { margin: 0; padding: .8rem 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.chart figcaption { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: .6rem; }
+.bars { display: flex; }
+.day { flex: 1 1 0; min-width: 0; text-align: center; }
+.day small { overflow: visible; white-space: nowrap; margin-top: .3rem; display: flex; justify-content: center; }
+.slot { display: flex; align-items: flex-end; justify-content: center; height: 10rem; padding: 0 1px; border-bottom: 1px solid var(--line); }
+.slot i { width: 100%; max-width: 24px; background: var(--accent); border-radius: 4px 4px 0 0; }
+.day:hover .slot, .day:focus-visible .slot { background: var(--bg); }
+.counts :is(th, td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.logs td { font-size: .85em; padding: .3rem .8rem; overflow-wrap: anywhere; }
+.logs td:nth-child(-n+2) { white-space: nowrap; }
+
 .alarms { display: grid; gap: .6rem; padding: 1.2rem 1.2rem 0; max-width: 90rem; margin: auto; }
 .alarms:empty { display: none; }
 .alarm { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding: 1rem 1.2rem; border-radius: 8px; background: #b3261e; color: #fff; }
@@ -56,7 +75,7 @@ button.danger { background: var(--danger); border-color: var(--danger); color: v
 .sound { margin: 0; color: var(--danger); }
 
 .layout { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.5rem; padding: 1.2rem; max-width: 90rem; margin: auto; }
-.heading { display: flex; align-items: center; gap: .6rem; min-height: 2.4rem; margin-bottom: .8rem; }
+.heading { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; min-height: 2.4rem; margin-bottom: .8rem; }
 aside .heading { justify-content: space-between; }
 .heading input { margin-left: auto; flex: 0 1 15rem; width: 9rem; }
 
@@ -140,7 +159,9 @@ code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
 
 @media (max-width: 50rem) {
   .layout { grid-template-columns: minmax(0, 1fr); padding: .8rem; }
-  .heading { flex-wrap: wrap; }
+  .top nav { flex-wrap: wrap; }
+  .views { flex-wrap: wrap; gap: .3rem; }
+  .views button:nth-child(n) { border-radius: 6px; border-left: 1px solid var(--line); }
   .messages form { grid-template-columns: minmax(0, 1fr); }
   .heading input { margin-left: 0; flex: 1 0 100%; order: 1; }
 }

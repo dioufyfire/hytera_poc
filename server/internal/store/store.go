@@ -1,4 +1,4 @@
-// Package store garde les groupes, les radios et les administrateurs dans un fichier JSON.
+// Package store garde les groupes, les radios et les comptes de la console dans un fichier JSON.
 //
 // Tout tient en mémoire et chaque modification réécrit le fichier : c'est suffisant pour
 // quelques milliers de radios. PostgreSQL viendra avec l'historique, les messages et le GPS.
@@ -62,7 +62,8 @@ type Device struct {
 
 type Admin struct {
 	User     string `json:"user"`
-	Password string `json:"password"` // dérivé, voir password.go
+	Password string `json:"password"`           // dérivé, voir password.go
+	Operator bool   `json:"operator,omitempty"` // droits réduits, voir user.go
 }
 
 // data est le contenu du fichier.

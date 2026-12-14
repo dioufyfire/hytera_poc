@@ -14,7 +14,7 @@ type Voice func(w http.ResponseWriter, r *http.Request, user string, group uint1
 
 func (a *API) openVoice(w http.ResponseWriter, r *http.Request, user string) error {
 	valid := func() bool {
-		_, ok := a.sessions.user(r)
+		_, ok := a.user(r)
 		return ok
 	}
 	if device := r.URL.Query().Get("call"); device != "" {

@@ -3,15 +3,18 @@ import { api, PRIVATE_CALL, type Device, type Group, type Message, type State } 
 import { Alarms } from './Alarms'
 import { BatteryLevel, LowBatteries } from './Batteries'
 import { ConsoleDialog } from './ConsoleDialog'
+import { Dashboard } from './Dashboard'
 import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
 import { GroupDialog, RemoveGroupDialog } from './GroupDialogs'
 import { History } from './History'
+import { Logs } from './Logs'
 import { Map } from './Map'
 import { Messages } from './Messages'
 import { PasswordDialog } from './PasswordDialog'
 import { RecordingDialog } from './RecordingDialog'
 import { ServerStatus, type Pulse } from './ServerStatus'
 import { TextsDialog } from './TextsDialog'
+import { Users } from './Users'
 import { VoiceBar } from './VoiceBar'
 
 /** Fenêtre ouverte par-dessus la console. */
@@ -31,8 +34,14 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
-  const [view, setView] = useState<'list' | 'map' | 'messages' | 'history'>('list')
+  const [view, setView] = useState<'list' | 'map' | 'messages' | 'history' | 'users' | 'logs' | 'dashboard'>('list')
   const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
+  const admin = !state.operator
+  const shownView = !admin && ['users', 'logs', 'dashboard'].includes(view) ? 'list' : view // les droits peuvent changer en cours de route
+  const select = (id: number) => {
+    setSelected(id)
+    if (view === 'users' || view === 'logs') setView('list') // ces vues ne dépendent pas d'un groupe
+  }
   const heard = state.groups.find(g => g.id === listening)
   const [called, setCalled] = useState<Device | null>(null) // radio appelée en privé
   const [messages, setMessages] = useState<Message[]>([])
@@ -73,7 +82,8 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
         <strong>PoC Pro</strong>
         <ServerStatus pulse={pulse} offline={offline} />
         <nav>
-          <button onClick={() => setOpen({ kind: 'console' })}>Voix</button>
+          <span className="me">{state.user}<small>{admin ? 'Administrateur' : 'Opérateur'}</small></span>
+          {admin && <button onClick={() => setOpen({ kind: 'console' })}>Voix</button>}
           <button onClick={() => setOpen({ kind: 'password' })}>Mot de passe</button>
           <button onClick={logout}>Se déconnecter</button>
         </nav>
@@ -92,16 +102,16 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
         <aside>
           <div className="heading">
             <h2>Groupes</h2>
-            <button onClick={() => setOpen({ kind: 'group' })}>Ajouter</button>
+            {admin && <button onClick={() => setOpen({ kind: 'group' })}>Ajouter</button>}
           </div>
           <ul className="groups">
             <GroupRow name="Toutes les radios" devices={state.devices} online={state.devices.filter(d => d.online)}
-              active={!group} onSelect={() => setSelected(0)} />
+              active={!group} onSelect={() => select(0)} />
             {state.groups.map(g => (
               <GroupRow key={g.id} name={g.name}
                 devices={state.devices.filter(d => d.groups.includes(g.id))}
                 online={state.devices.filter(d => d.online && d.group === g.id)}
-                active={g === group} onSelect={() => setSelected(g.id)} />
+                active={g === group} onSelect={() => select(g.id)} />
             ))}
           </ul>
         </aside>
@@ -112,8 +122,8 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
             {group && (
               <>
                 {listening !== group.id && <button className="primary" onClick={() => setListening(group.id)}>Écouter</button>}
-                <button onClick={() => setOpen({ kind: 'group', group })}>Renommer</button>
-                <button onClick={() => setOpen({ kind: 'remove-group', group })}>Supprimer</button>
+                {admin && <button onClick={() => setOpen({ kind: 'group', group })}>Renommer</button>}
+                {admin && <button onClick={() => setOpen({ kind: 'remove-group', group })}>Supprimer</button>}
               </>
             )}
             <span className="views" role="group" aria-label="Affichage">
@@ -126,23 +136,32 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
                 Messages{unseen > 0 && <b className="badge">{unseen}<span className="hidden"> non vus</span></b>}
               </button>
               <button aria-pressed={view === 'history'} onClick={() => setView('history')}>Historique</button>
+              {admin && <button aria-pressed={view === 'dashboard'} onClick={() => setView('dashboard')}>Tableau de bord</button>}
+              {admin && <button aria-pressed={view === 'users'} onClick={() => { setSelected(0); setView('users') }}>Comptes</button>}
+              {admin && <button aria-pressed={view === 'logs'} onClick={() => { setSelected(0); setView('logs') }}>Journal</button>}
             </span>
-            {(view === 'list' || view === 'map') && (
+            {(shownView === 'list' || shownView === 'map') && (
               <>
                 <input type="search" placeholder="Nom ou numéro de série" aria-label="Chercher une radio"
                   value={search} onChange={e => setSearch(e.target.value)} />
-                <button className="primary" onClick={() => setOpen({ kind: 'device' })}>Ajouter une radio</button>
+                {admin && <button className="primary" onClick={() => setOpen({ kind: 'device' })}>Ajouter une radio</button>}
               </>
             )}
           </div>
-          {view === 'map' ? (
+          {shownView === 'map' ? (
             <Map devices={devices} sos={sos} focus={focus} />
-          ) : view === 'messages' ? (
+          ) : shownView === 'messages' ? (
             <Messages messages={messages} groups={state.groups} devices={state.devices} group={group}
-              to={writeTo} onTo={setWriteTo} onTexts={() => setOpen({ kind: 'texts' })} />
-          ) : view === 'history' ? (
+              to={writeTo} onTo={setWriteTo} onTexts={admin ? () => setOpen({ kind: 'texts' }) : undefined} />
+          ) : shownView === 'users' ? (
+            <Users me={state.user} refresh={refresh} />
+          ) : shownView === 'dashboard' ? (
+            <Dashboard groups={state.groups} devices={state.devices} group={group} />
+          ) : shownView === 'logs' ? (
+            <Logs devices={state.devices} />
+          ) : shownView === 'history' ? (
             <History groups={state.groups} alarms={state.alarms} devices={state.devices} group={group} recording={state.recording}
-              revision={state.history} onSettings={() => setOpen({ kind: 'recording' })} />
+              revision={state.history} onSettings={admin ? () => setOpen({ kind: 'recording' }) : undefined} />
           ) : devices.length === 0 ? (
             <p className="empty">{text ? 'Aucune radio ne correspond à cette recherche.' : 'Aucune radio ici pour le moment.'}</p>
           ) : (
@@ -162,9 +181,13 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
                       <td className="actions">
                         {d.online && !called && <button onClick={() => setCalled(d)} aria-label={`Appeler ${d.label}`}>Appeler</button>}
                         <button onClick={() => { setWriteTo(d.id); setView('messages') }} aria-label={`Écrire à ${d.label}`}>Écrire</button>
-                        <button onClick={() => setOpen({ kind: 'device', device: d })} aria-label={`Modifier ${d.label}`}>Modifier</button>
-                        <button onClick={() => setOpen({ kind: 'renew-token', device: d })} aria-label={`Nouveau jeton pour ${d.label}`}>Jeton</button>
-                        <button onClick={() => setOpen({ kind: 'remove-device', device: d })} aria-label={`Supprimer ${d.label}`}>Supprimer</button>
+                        {admin && (
+                          <>
+                            <button onClick={() => setOpen({ kind: 'device', device: d })} aria-label={`Modifier ${d.label}`}>Modifier</button>
+                            <button onClick={() => setOpen({ kind: 'renew-token', device: d })} aria-label={`Nouveau jeton pour ${d.label}`}>Jeton</button>
+                            <button onClick={() => setOpen({ kind: 'remove-device', device: d })} aria-label={`Supprimer ${d.label}`}>Supprimer</button>
+                          </>
+                        )}
                       </td>
                     </tr>
                   ))}
