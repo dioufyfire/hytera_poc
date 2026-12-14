@@ -44,6 +44,7 @@ class PttService : Service(), ServerLink.Listener {
         set(value) {
             val before = PttState.current.connection == Connection.CONNECTED
             PttState.current = value
+            led.show(Led.lightFor(value))
             val after = value.connection == Connection.CONNECTED
             if (before == after) return
             main.removeCallbacks(remindOffline)
@@ -56,6 +57,7 @@ class PttService : Service(), ServerLink.Listener {
     private var locate = false // demandé par le serveur
     private val locator by lazy { Locator(this, ::sendPosition) }
     private val batteryWatch by lazy { BatteryWatch(this, ::sendBattery) }
+    private val led by lazy { Led(this) }
     private val readTexts = mutableSetOf<Long>() // lus ici, même si le serveur ne le sait pas encore
     private val outbox = linkedMapOf<String, JSONObject>() // messages sans réponse du serveur, par clé
     private val heardAlarms = mutableSetOf<Int>() // une reconnexion ne refait pas sonner une alerte
@@ -141,6 +143,7 @@ class PttService : Service(), ServerLink.Listener {
         wifiLock.release()
         wakeLock.release()
         PttState.current = PttState()
+        led.show(Led.Light.OFF)
         super.onDestroy()
     }
 

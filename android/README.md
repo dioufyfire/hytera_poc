@@ -55,6 +55,7 @@ Le GPS a besoin du ciel : à l'intérieur, la console garde la dernière positio
 - `Talker`, `VoiceLevel`, `Player`, `Audio` : micro, niveau de la voix, lecture et bips
 - `Sos` : notre alerte, gardée jusqu'à sa prise en charge
 - `BatteryWatch` : niveau de la batterie, envoyé à la console
+- `Led` : LED rouge clignotante hors connexion, verte pendant une communication
 - `Locator` : position GPS
 - `MainActivity` et `PttState` : écran
 - `HardwareKeys` : touches de la PNC360S
