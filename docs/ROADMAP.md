@@ -42,11 +42,16 @@ Objectif : lever les risques avant d'écrire le produit.
 - [x] Indicateur en direct « Serveur en ligne ».
 - [x] Bip chaque minute sur une radio déconnectée.
 - [x] Contrôle des ports et des flux du serveur.
-- [ ] LED de la radio : rouge clignotant déconnectée, vert continu en communication, si la PNC360S le permet.
+- [x] LED de la radio : rouge clignotant déconnectée, vert continu en communication.
 - [x] Rôles de la console : opérateur ou administrateur.
 - [x] Journaux de débogage dans la console, pour l'administrateur.
 - [x] Tableau de bord : données consommées et communications par radio et par groupe.
 - [ ] Alarmes de maisons, d'appartements et de magasins dans la console, une fois le matériel choisi.
+- [ ] Mise à jour de l'app à distance (OTA) : dépôt d'une version dans la console, téléchargement et installation par les radios, suivi des versions. L'installation sans confirmation demande un réglage de chaque radio par USB, une seule fois.
+- [ ] Batterie, première étape : mesurer la baisse de niveau par heure et par radio, regrouper les signaux de présence (aujourd'hui 15, 20 et 30 s, chacun de son côté), espacer le GPS quand la radio ne bouge pas.
+- [ ] Batterie, deuxième étape : laisser le processeur dormir entre deux signaux, sans retarder les appels ni les SOS.
+- [ ] 3G, première étape : type de réseau visible dans la console et le journal, réserve de son plus grande et débit réduit en 3G.
+- [ ] 3G, deuxième étape : réglages d'après les mesures faites sur le terrain.
 
 ## Phase 3 — Console TENEZIS et licences (3 à 4 semaines)
 - [ ] `tenezis-admin` : organisations, abonnements, inventaire radios, fonctionnalités activées.
@@ -57,7 +62,6 @@ Objectif : lever les risques avant d'écrire le produit.
 **Livrable** : TENEZIS crée et pilote ses clients sans intervention technique.
 
 ## Phase 4 — Industrialisation et extensions
-- [ ] Mises à jour OTA de l'app Android.
 - [ ] Prise en charge d'autres modèles de radios (table de touches configurable, mode apprentissage).
 - [ ] 2FA admins, rôles fins, rapports (temps de parole, alarmes).
 - [ ] Sauvegardes automatisées, supervision Prometheus/Grafana, tests de charge.
