@@ -18,7 +18,8 @@ type Props = {
   revision: number
   /** Alarmes en cours : leur historique est relu quand elles changent. */
   alarms: Alarm[]
-  onSettings: () => void
+  /** Absent : pas le droit de régler l'enregistrement. */
+  onSettings?: () => void
 }
 
 /** Historique des voix ou des alarmes, au choix, avec les mêmes filtres. */
@@ -49,7 +50,7 @@ export function History({ groups, devices, group, recording, revision, alarms, o
           Jusqu'au
           <input type="date" value={day} onChange={e => setDay(e.target.value)} />
         </label>
-        {kind === 'voice' && <button onClick={onSettings}>Enregistrement</button>}
+        {kind === 'voice' && onSettings && <button onClick={onSettings}>Enregistrement</button>}
       </div>
       {kind === 'alarms' ? (
         <AlarmHistory filter={filter} groups={groups} revision={alarms.map(a => a.id).join()} />

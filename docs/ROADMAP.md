@@ -43,7 +43,7 @@ Objectif : lever les risques avant d'écrire le produit.
 - [x] Bip chaque minute sur une radio déconnectée.
 - [x] Contrôle des ports et des flux du serveur.
 - [ ] LED de la radio : rouge clignotant déconnectée, vert continu en communication, si la PNC360S le permet.
-- [ ] Rôles de la console : opérateur ou administrateur.
+- [x] Rôles de la console : opérateur ou administrateur.
 - [ ] Journaux de débogage dans la console, pour l'administrateur.
 - [ ] Tableau de bord : données consommées et communications par radio et par groupe.
 - [ ] Alarmes de maisons, d'appartements et de magasins dans la console, une fois le matériel choisi.

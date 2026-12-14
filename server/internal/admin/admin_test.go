@@ -115,6 +115,7 @@ func TestToutExigeUneConnexion(t *testing.T) {
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
 		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "GET /api/alarms", "POST /api/alarms/1/ack",
+		"GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 401, nil)
@@ -143,6 +144,76 @@ func TestConnexion(t *testing.T) {
 	b.call("GET", "/api/state", "", 401, nil)
 	b.cookie = old
 	b.login(password, 403)
+}
+
+func TestComptes(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	admin := b.cookie
+	var added passwordReply
+	b.call("POST", "/api/users", `{"user":"Awa","operator":true}`, 201, &added)
+	b.call("POST", "/api/users", `{"user":"awa"}`, 400, nil)
+	b.call("DELETE", "/api/users/admin", "", 400, nil) // son propre compte
+	b.call("PUT", "/api/users/admin", `{"operator":true}`, 400, nil)
+	b.call("PUT", "/api/users/inconnu", `{}`, 404, nil)
+
+	login := func(password string, status int) {
+		b.cookie = nil
+		w := b.call("POST", "/api/login", `{"user":"Awa","password":"`+password+`"}`, status, nil)
+		if status == 204 {
+			b.cookie = w.Result().Cookies()[0]
+		}
+	}
+	login(added.Password, 204)
+	operator := b.cookie
+	var got state
+	b.call("GET", "/api/state", "", 200, &got)
+	if got.User != "Awa" || !got.Operator {
+		t.Errorf("état : %+v", got)
+	}
+	// L'opérateur exploite, sans rien régler.
+	for _, c := range []string{"GET /api/messages", "GET /api/history", "GET /api/alarms", "GET /api/voice?group=1"} {
+		method, path, _ := strings.Cut(c, " ")
+		b.call(method, path, "", 200, nil)
+	}
+	for _, c := range []string{
+		"POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A", "POST /api/devices/A/token",
+		"POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1", "PUT /api/console", "PUT /api/recording",
+		"GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password",
+	} {
+		method, path, _ := strings.Cut(c, " ")
+		b.call(method, path, "{}", 403, nil)
+	}
+	// Changer son mot de passe ne donne pas d'autres droits.
+	w := b.call("POST", "/api/password", `{"current":"`+added.Password+`","new":"mot de passe de Awa"}`, 204, nil)
+	b.cookie = w.Result().Cookies()[0]
+	b.call("GET", "/api/users", "", 403, nil)
+	operator, b.cookie = b.cookie, admin
+
+	// Les nouveaux droits valent tout de suite, sans se reconnecter.
+	b.call("PUT", "/api/users/Awa", `{"operator":false}`, 204, nil)
+	b.cookie = operator
+	b.call("GET", "/api/users", "", 200, nil)
+	b.call("PUT", "/api/users/admin", `{"operator":true}`, 204, nil)
+	b.call("DELETE", "/api/users/admin", "", 204, nil)
+	b.cookie = admin
+	b.call("GET", "/api/state", "", 401, nil)
+
+	if _, err := b.store.AddUser(store.User{User: "Moussa", Operator: true}); err != nil {
+		t.Fatal(err)
+	}
+	b.cookie = operator
+	var reset passwordReply
+	b.call("POST", "/api/users/Moussa/password", "", 200, &reset)
+	if !b.store.CheckAdmin("Moussa", reset.Password) {
+		t.Error("le nouveau mot de passe doit marcher")
+	}
+	if err := b.store.SetOperator("Awa", true); err == nil {
+		t.Error("le dernier administrateur doit le rester")
+	}
+	if err := b.store.RemoveUser("Awa"); err == nil {
+		t.Error("le dernier administrateur ne peut pas être supprimé")
+	}
 }
 
 func TestTropDEssais(t *testing.T) {

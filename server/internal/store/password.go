@@ -7,7 +7,6 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
-	"slices"
 	"unicode/utf8"
 )
 
@@ -43,24 +42,52 @@ func matches(password, stored string) bool {
 	return subtle.ConstantTimeCompare([]byte(derive(password, salt, rounds)), []byte(stored)) == 1
 }
 
-// SetAdmin crée un administrateur ou change son mot de passe.
+// newPassword dérive un mot de passe avec un sel neuf.
+func newPassword(password string) string {
+	salt := make([]byte, 16)
+	rand.Read(salt) // ne renvoie jamais d'erreur
+	return derive(password, salt, iterations)
+}
+
+func checkPassword(password string) error {
+	if n := utf8.RuneCountInString(password); n < MinPassword || n > maxPassword {
+		return InvalidError(fmt.Sprintf("le mot de passe doit avoir entre %d et %d caractères", MinPassword, maxPassword))
+	}
+	return nil
+}
+
+// SetAdmin crée un administrateur. Si le compte existe, il reçoit ce mot de passe et devient administrateur.
 func (s *Store) SetAdmin(user, password string) error {
 	user, err := cleanName(user, maxDeviceLabel)
 	if err != nil {
 		return err
 	}
-	if n := utf8.RuneCountInString(password); n < MinPassword || n > maxPassword {
-		return InvalidError(fmt.Sprintf("le mot de passe doit avoir entre %d et %d caractères", MinPassword, maxPassword))
+	if err := checkPassword(password); err != nil {
+		return err
 	}
-	salt := make([]byte, 16)
-	rand.Read(salt) // ne renvoie jamais d'erreur
-	a := Admin{User: user, Password: derive(password, salt, iterations)}
+	a := Admin{User: user, Password: newPassword(password)}
 	return s.update(func(next *data) error {
-		if i := slices.IndexFunc(next.Admins, func(o Admin) bool { return o.User == user }); i >= 0 {
+		if i := next.admin(user); i >= 0 {
 			next.Admins[i] = a
 		} else {
 			next.Admins = append(next.Admins, a)
 		}
+		return nil
+	})
+}
+
+// SetPassword change le mot de passe d'un compte, sans toucher à ses droits.
+func (s *Store) SetPassword(user, password string) error {
+	if err := checkPassword(password); err != nil {
+		return err
+	}
+	derived := newPassword(password)
+	return s.update(func(next *data) error {
+		i := next.admin(user)
+		if i < 0 {
+			return ErrNotFound
+		}
+		next.Admins[i].Password = derived
 		return nil
 	})
 }

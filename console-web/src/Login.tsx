@@ -3,7 +3,7 @@ import { api } from './api'
 import { useAction } from './ui'
 
 export function Login({ expired, onDone }: { expired: boolean; onDone: () => Promise<void> }) {
-  const [user, setUser] = useState('admin')
+  const [user, setUser] = useState('')
   const [password, setPassword] = useState('')
   const { busy, error, run } = useAction()
 
@@ -19,7 +19,7 @@ export function Login({ expired, onDone }: { expired: boolean; onDone: () => Pro
         }}
       >
         <h1>PoC Pro</h1>
-        <p>Administration des radios</p>
+        <p>Console des radios</p>
         {expired && (
           <p className="warning" role="alert">
             Votre connexion a pris fin. Les alertes SOS ne sonnent plus ici : reconnectez-vous.
@@ -27,13 +27,13 @@ export function Login({ expired, onDone }: { expired: boolean; onDone: () => Pro
         )}
         <label>
           Utilisateur
-          <input value={user} onChange={e => setUser(e.target.value)} autoComplete="username" required />
+          <input value={user} onChange={e => setUser(e.target.value)} autoComplete="username" autoFocus required />
         </label>
         <label>
           Mot de passe
           <input
             type="password" value={password} onChange={e => setPassword(e.target.value)}
-            autoComplete="current-password" autoFocus required
+            autoComplete="current-password" required
           />
         </label>
         {error && <p className="error" role="alert">{error}</p>}

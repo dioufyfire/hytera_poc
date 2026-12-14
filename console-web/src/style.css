@@ -45,6 +45,8 @@ button.danger { background: var(--danger); border-color: var(--danger); color: v
 .battery { white-space: nowrap; }
 .battery meter { width: 2.6em; vertical-align: middle; }
 
+.me { align-self: center; text-align: right; line-height: 1.2; }
+
 .alarms { display: grid; gap: .6rem; padding: 1.2rem 1.2rem 0; max-width: 90rem; margin: auto; }
 .alarms:empty { display: none; }
 .alarm { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding: 1rem 1.2rem; border-radius: 8px; background: #b3261e; color: #fff; }

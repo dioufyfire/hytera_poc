@@ -86,7 +86,7 @@ func (a *API) events(w http.ResponseWriter, r *http.Request, _ string) error {
 		case <-tick.C: // garde la liaison ouverte et vérifie que l'administrateur est toujours connecté
 			line = ": \n\n"
 		}
-		if _, ok := a.sessions.user(r); !ok {
+		if _, ok := a.user(r); !ok {
 			return nil
 		}
 	}

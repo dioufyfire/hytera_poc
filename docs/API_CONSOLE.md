@@ -2,7 +2,7 @@
 
 Utilisée par `console-web`. Code côté serveur : `server/internal/admin`.
 
-Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"texte à afficher"}`. Sans connexion, toutes les adresses sauf `login` et `logout` répondent 401.
+Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"texte à afficher"}`. Sans connexion, toutes les adresses sauf `login` et `logout` répondent 401. Un opérateur reçoit 403 pour celles marquées « admin ».
 
 | Demande | Corps | Effet |
 |---|---|---|
@@ -12,22 +12,29 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `GET /api/state` | | groupes, radios et leur activité en direct, alertes SOS en cours |
 | `GET /api/voice?group={id}` | | WebSocket : écoute un groupe et y parle, voir plus bas |
 | `GET /api/voice?call={id}` | | WebSocket : appelle une radio en privé |
-| `PUT /api/console` | `label`, `priority`, `texts` | nom et priorité de parole de la console dans les groupes, réponses rapides des radios |
+| `PUT /api/console` | `label`, `priority`, `texts` | nom et priorité de parole de la console dans les groupes, réponses rapides des radios (admin) |
 | `GET /api/messages` | | messages écrits, du plus ancien au plus récent |
 | `POST /api/messages` | `text` et soit `group`, soit `to` | écrit à un groupe ou à une radio |
 | `GET /api/history` | `?group=`, `device=`, `before=`, tous facultatifs | 50 prises de parole et appels privés, du plus récent au plus ancien |
 | `GET /api/history/{id}/audio` | | enregistrement, en Ogg Opus |
-| `PUT /api/recording` | `days`, `groups`, `private` | durée de conservation en jours, voix des groupes et des appels privés enregistrées ou non |
+| `PUT /api/recording` | `days`, `groups`, `private` | durée de conservation en jours, voix des groupes et des appels privés enregistrées ou non (admin) |
 | `GET /api/events` | | reste ouvert (Server-Sent Events) et envoie un message à chaque changement d'alerte SOS |
 | `GET /api/alarms` | | alertes SOS, en cours et traitées, de la plus récente à la plus ancienne ; les 500 dernières sont gardées |
 | `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
-| `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location` | ajoute une radio et renvoie son `token` |
-| `PUT /api/devices/{id}` | les mêmes champs, `id` ignoré | remplace les réglages d'une radio |
-| `POST /api/devices/{id}/token` | | renvoie un nouveau `token`, l'ancien est refusé |
-| `DELETE /api/devices/{id}` | | supprime la radio |
-| `POST /api/groups` | `name` | ajoute un groupe |
-| `PUT /api/groups/{id}` | `name` | renomme un groupe |
-| `DELETE /api/groups/{id}` | | supprime le groupe et le retire des radios |
+| `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location` | ajoute une radio et renvoie son `token` (admin) |
+| `PUT /api/devices/{id}` | les mêmes champs, `id` ignoré | remplace les réglages d'une radio (admin) |
+| `POST /api/devices/{id}/token` | | renvoie un nouveau `token`, l'ancien est refusé (admin) |
+| `DELETE /api/devices/{id}` | | supprime la radio (admin) |
+| `POST /api/groups` | `name` | ajoute un groupe (admin) |
+| `PUT /api/groups/{id}` | `name` | renomme un groupe (admin) |
+| `DELETE /api/groups/{id}` | | supprime le groupe et le retire des radios (admin) |
+| `GET /api/users` | | comptes de la console : `user` et `operator` (admin) |
+| `POST /api/users` | `user`, `operator` | ajoute un compte et renvoie son `password` (admin) |
+| `PUT /api/users/{user}` | `operator` | change les droits, tout de suite (admin) |
+| `POST /api/users/{user}/password` | | renvoie un nouveau `password` et déconnecte le compte (admin) |
+| `DELETE /api/users/{user}` | | supprime le compte (admin) |
+
+Personne ne peut changer ses propres droits ni supprimer son compte, et il reste toujours un administrateur. `operator` dans `state` donne les droits du compte connecté.
 
 Dans `state`, une radio dont la position est connue porte `position` : `lat`, `lon`, `accuracy` en mètres et `at`. `no_location` coupe le suivi de la radio et efface sa position. `battery` donne de même `level` en pourcentage, `charging` et `at` ; ce niveau est oublié au redémarrage du serveur et revient quand la radio se reconnecte.
 
