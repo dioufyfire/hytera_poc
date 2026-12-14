@@ -109,6 +109,7 @@ func (s *Server) datagram(from netip.AddrPort, packet []byte) {
 	case proto.KindHello:
 		c.sendUDP(from, proto.Frame{Kind: proto.KindHello})
 	case proto.KindVoice:
+		c.heard(frame, true)
 		s.hub.Voice(c.session, frame)
 	}
 }
@@ -178,7 +179,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		c.writeLoop(ctx, ws)
 	}()
-	s.readLoop(ctx, ws, c)
+	s.readLoop(ctx, ws, c, log)
 }
 
 func (s *Server) authenticate(ctx context.Context, ws *websocket.Conn) (store.Settings, bool) {
@@ -201,7 +202,7 @@ func (s *Server) authenticate(ctx context.Context, ws *websocket.Conn) (store.Se
 	return store.Settings{}, false
 }
 
-func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {
+func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log *slog.Logger) {
 	for {
 		kind, data, err := ws.Read(ctx)
 		if err != nil {
@@ -209,6 +210,7 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {
 		}
 		if kind == websocket.MessageBinary { // voix de repli, sans UDP
 			if f, err := proto.DecodeFrame(data); err == nil && f.Kind == proto.KindVoice {
+				c.heard(f, false)
 				s.hub.Voice(c.session, f)
 			}
 			continue
@@ -221,8 +223,15 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {
 		case proto.TypeJoin:
 			s.hub.Join(c.session, m.Group)
 		case proto.TypeRequest:
+			c.mu.Lock()
+			c.uplink.report(log) // la précédente a pu être coupée sans être rendue
+			c.uplink.ask(time.Now())
+			c.mu.Unlock()
 			s.hub.Request(c.session)
 		case proto.TypeRelease:
+			c.mu.Lock()
+			c.uplink.report(log)
+			c.mu.Unlock()
 			s.hub.Release(c.session)
 		case proto.TypeContacts:
 			s.hub.Contacts(c.session)

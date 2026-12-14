@@ -434,7 +434,7 @@ class PttService : Service(), ServerLink.Listener {
         main.removeCallbacks(ring)
         state = state.copy(talk = Talk.WAITING)
         lateinit var t: Talker
-        t = Talker(state.group, link::sendVoice) { result ->
+        t = Talker(state.group, link::sendVoice, link::keepAwake) { result ->
             main.post {
                 if (talker == t && result == Talker.Result.MIC_ERROR) {
                     stopTalking()

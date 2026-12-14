@@ -7,9 +7,15 @@ import android.util.Log
  * Une prise de parole, du PTT enfoncé au PTT relâché.
  *
  * Le micro s'ouvre dès l'appui. Quand le serveur accorde la parole, un bip invite à parler ;
- * ce qui précède la fin du bip n'est pas envoyé.
+ * ce qui précède la fin du bip n'est pas envoyé. En attendant, de petits paquets gardent la 4G prête :
+ * une radio au repos y envoie sinon ses premières trames avec du retard.
  */
-class Talker(private val group: Int, private val send: (Frame) -> Unit, private val done: (Result) -> Unit) {
+class Talker(
+    private val group: Int,
+    private val send: (Frame) -> Unit,
+    private val keepAwake: () -> Unit,
+    private val done: (Result) -> Unit,
+) {
     enum class Result { FINISHED, MIC_ERROR }
 
     @Volatile private var active = true
@@ -35,11 +41,17 @@ class Talker(private val group: Int, private val send: (Frame) -> Unit, private 
             rec.startRecording()
             val pcm = ShortArray(RATE * PACKET_MS / 1000)
             val scrap = ShortArray(RATE / 100)
-            while (active && !granted) if (rec.read(scrap, 0, scrap.size) <= 0) return Result.MIC_ERROR
+            var waited = 0
+            /** Jette 10 ms de micro. */
+            fun skip(): Boolean {
+                if (waited++ % AWAKE_EVERY == 0) keepAwake()
+                return rec.read(scrap, 0, scrap.size) > 0
+            }
+            while (active && !granted) if (!skip()) return Result.MIC_ERROR
             if (!active) return Result.FINISHED
 
             val beep = Thread { Tone.GRANTED.play() }.apply { start() }
-            while (active && beep.isAlive) if (rec.read(scrap, 0, scrap.size) <= 0) return Result.MIC_ERROR
+            while (active && beep.isAlive) if (!skip()) return Result.MIC_ERROR
             if (!active) return Result.FINISHED
             speaking = true
             onReady()
@@ -75,5 +87,7 @@ class Talker(private val group: Int, private val send: (Frame) -> Unit, private 
         // Le bruit du bouton commence environ 60 ms avant que l'app apprenne le relâchement.
         // Chaque trame attend ce délai pour pouvoir être jetée.
         const val HOLD_MS = 40L
+
+        const val AWAKE_EVERY = 4 // toutes les 40 ms environ
     }
 }

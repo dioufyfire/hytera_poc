@@ -41,6 +41,7 @@ type conn struct {
 	seen    time.Time
 	replay  proto.Replay
 	counter uint64
+	uplink  uplink
 }
 
 var _ hub.Peer = (*conn)(nil)
@@ -64,6 +65,13 @@ func (c *conn) Voice(f proto.Frame) {
 		return
 	}
 	c.enqueue(outgoing{kind: websocket.MessageBinary, data: f.Encode()})
+}
+
+// heard note l'arrivée d'une trame de voix de la radio.
+func (c *conn) heard(f proto.Frame, udp bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.uplink.frame(f.Seq, udp, time.Now())
 }
 
 func (c *conn) Close(code string) {

@@ -8,6 +8,9 @@ package com.tenezis.pocpro
  * - une réserve jouée en retard, qui grandit après une irrégularité et diminue quand tout va bien ;
  * - si la réserve s'épuise, Opus prolonge le dernier son en attendant la suite.
  *
+ * À l'inverse, le début d'un message arrive parfois d'un coup avec une seconde de retard, surtout quand
+ * celui qui parle est en 4G. La voix est alors jouée un peu plus vite jusqu'à ce que ce retard soit rattrapé.
+ *
  * Garder une instance par radio : la réserve apprise sert aux messages suivants. Un seul thread.
  */
 class Playout(private val source: Source) {
@@ -37,7 +40,7 @@ class Playout(private val source: Source) {
         fun decode(packet: ByteArray?, out: ShortArray): Int
     }
 
-    class Stats(var received: Int = 0, var lost: Int = 0, var filled: Int = 0, var skipped: Int = 0)
+    class Stats(var received: Int = 0, var lost: Int = 0, var filled: Int = 0, var caughtUpMs: Int = 0)
 
     /** Réserve visée, en ms. */
     var reserveMs = MIN_RESERVE_MS
@@ -46,21 +49,29 @@ class Playout(private val source: Source) {
     /** Joue un message. Renvoie la première trame de l'orateur suivant s'il a déjà commencé. */
     fun play(first: Frame, out: Output, decoder: Decoder, stats: Stats = Stats()): Frame? {
         val pcm = ShortArray(FRAME)
-        val skippedPcm = ShortArray(FRAME)
         var expected = first.seq
         var fillers = 0 // trames inventées depuis la dernière vraie
-        var skip = false
+        var lateMs = 0 // retard à rattraper
         var minAhead = Int.MAX_VALUE
         var sinceCheck = 0
 
-        fun write(opus: ByteArray?, shape: (Int) -> Float = { 1f }) {
-            val n = decoder.decode(opus, pcm)
-            if (n <= 0) return
+        fun write(opus: ByteArray?, catchUp: Boolean = false, shape: (Int) -> Float = { 1f }) {
+            val full = decoder.decode(opus, pcm)
+            if (full <= 0) return
+            val n = if (catchUp) shorten(pcm, full) else full
+            val cutMs = (full - n) * 1000 / PLAY_RATE
+            lateMs -= cutMs
+            stats.caughtUpMs += cutMs
             for (i in 0 until n) pcm[i] = (pcm[i] * shape(i)).toInt().toShort()
             out.write(pcm, n)
         }
 
-        source.sleep(reserveMs.toLong())
+        var slept = 0
+        while (slept < reserveMs && source.waiting() * PACKET_MS < reserveMs) { // inutile si la suite est déjà là
+            source.sleep(POLL_MS)
+            slept += POLL_MS.toInt()
+        }
+        lateMs = source.waiting() * PACKET_MS - reserveMs - PACKET_MS
         out.start()
         var frame: Frame = first
         while (true) {
@@ -75,41 +86,15 @@ class Playout(private val source: Source) {
                     stats.lost += gap
                     repeat(gap - fillers) { write(null) } // les trames inventées ont déjà pris leur place
                 }
-                if (skip) { // rattrape un retard : on passe une trame, en fondu pour ne pas claquer
-                    val n = decoder.decode(frame.opus, skippedPcm)
-                    stats.skipped++
-                    skip = false
-                    val next = source.poll(0)
-                    if (next != null && next.speaker == frame.speaker && next.seq == frame.seq + 1) {
-                        stats.received++
-                        frame = next
-                        val m = decoder.decode(frame.opus, pcm)
-                        for (i in 0 until minOf(n, m, FADE)) {
-                            pcm[i] = ((skippedPcm[i] * (FADE - i) + pcm[i] * i) / FADE).toShort()
-                        }
-                        if (m > 0) out.write(pcm, m)
-                    } else { // rien à mettre à la place : on la joue
-                        stats.skipped--
-                        if (n > 0) out.write(skippedPcm, n)
-                        if (next != null) {
-                            stats.received++
-                            expected = frame.seq + 1
-                            fillers = 0
-                            frame = next
-                            continue
-                        }
-                    }
-                } else {
-                    val afterSilence = fillers > 1
-                    write(frame.opus) { if (afterSilence && it < FADE) it.toFloat() / FADE else 1f }
-                }
+                val afterSilence = fillers > 1
+                write(frame.opus, catchUp = lateMs > 0) { if (afterSilence && it < FADE) it.toFloat() / FADE else 1f }
                 stats.received++
                 expected = frame.seq + 1
                 fillers = 0
 
                 minAhead = minOf(minAhead, out.pendingMs() + source.waiting() * PACKET_MS)
                 if (++sinceCheck == CHECK_FRAMES) {
-                    skip = minAhead > reserveMs + 2 * PACKET_MS
+                    lateMs = if (minAhead > reserveMs + 2 * PACKET_MS) minAhead - reserveMs - PACKET_MS else 0
                     sinceCheck = 0
                     minAhead = Int.MAX_VALUE
                 }
