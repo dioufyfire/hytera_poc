@@ -12,6 +12,7 @@ const (
 	TypeSOS     = "sos" // aussi du serveur vers les radios du groupe
 
 	TypePosition = "position"
+	TypeBattery  = "battery"
 	TypeContacts = "contacts" // aussi la réponse du serveur
 	TypeCall     = "call"
 	TypeHangUp   = "call_end"
@@ -88,6 +89,11 @@ type Position struct {
 	Age      int     `json:"age"`      // secondes écoulées depuis la mesure
 }
 
+type Battery struct {
+	Level    int  `json:"level"` // pourcentage
+	Charging bool `json:"charging"`
+}
+
 // Text est un message écrit. La radio envoie text avec group ou reply ; pour un accusé, id suffit.
 type Text struct {
 	ID    uint32 `json:"id,omitempty"`
@@ -114,6 +120,7 @@ type Message struct {
 	Locate   bool    `json:"locate,omitempty"`    // welcome : la radio doit envoyer sa position
 
 	Position *Position `json:"position,omitempty"` // position
+	Battery  *Battery  `json:"battery,omitempty"`  // battery
 
 	Online  []string `json:"online,omitempty"`  // presence
 	Speaker *Speaker `json:"speaker,omitempty"` // joined, floor_denied, floor_taken ; call_started : le correspondant

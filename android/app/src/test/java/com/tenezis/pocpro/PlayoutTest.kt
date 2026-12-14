@@ -14,6 +14,8 @@ class PlayoutTest {
         private var started = false
         var holes = 0
         var written = 0
+        val delays = mutableMapOf<Int, Int>() // par trame, quand elle est jouée
+        private var decoding = -1
         val tags = mutableListOf<Int>() // premier octet des trames jouées, 0 pour une trame inventée
 
         override fun poll(ms: Long): Frame? {
@@ -31,6 +33,7 @@ class PlayoutTest {
 
         override fun write(pcm: ShortArray, samples: Int) {
             if (now > emptyAt) { if (written > 0) holes++; emptyAt = now }
+            if (decoding >= 0) delays[decoding] = (emptyAt - decoding * PACKET_MS).toInt()
             emptyAt += samples * 1000.0 / PLAY_RATE
             if (emptyAt - now > CAPACITY_MS) now = emptyAt - CAPACITY_MS // tampon plein : write attend
             written += samples
@@ -39,6 +42,7 @@ class PlayoutTest {
         fun done() = network.isEmpty()
         val decoder = Playout.Decoder { packet, out ->
             tags += packet?.get(0)?.toInt() ?: 0
+            decoding = packet?.let { it[0] - 1 } ?: -1
             out.fill(1000)
             out.size
         }
@@ -52,7 +56,7 @@ class PlayoutTest {
     private fun run(playout: (Playout.Source) -> Playout, arrivals: List<Pair<Int, Frame>>, endAt: Int): Triple<World, Playout.Stats, Frame?> {
         val world = World(arrivals, endAt)
         val stats = Playout.Stats()
-        val first = world.poll(1000)!!
+        val first = world.poll(2000)!!
         val following = playout(world).play(first, world, world.decoder, stats)
         return Triple(world, stats, following)
     }
@@ -61,7 +65,7 @@ class PlayoutTest {
     fun reseauRegulier() {
         val (world, stats, _) = run({ Playout(it) }, message(50) { 20 }, 3020)
         assertEquals(50, stats.received)
-        assertEquals(0, stats.filled + stats.lost + stats.skipped)
+        assertEquals(0, stats.filled + stats.lost + stats.caughtUpMs)
         assertEquals(0, world.holes)
         assertEquals((1..50).toList(), world.tags.filter { it != 0 })
     }
@@ -118,8 +122,24 @@ class PlayoutTest {
         // Une coupure d'une seconde, puis tout arrive d'un coup.
         val (world, stats, _) = run({ Playout(it) }, message(100) { if (it in 10..20) 400 - (it - 10) * 40 else 0 }, 6000)
         assertEquals(100, stats.received)
-        assertTrue("retard rattrapé : ${stats.skipped}", world.pendingMs() < 400)
+        assertTrue("retard rattrapé : ${stats.caughtUpMs}", world.pendingMs() < 400)
         assertEquals(0, world.holes)
+    }
+
+    /** Retard de la voix en ms au moment où la trame [seq] est écrite : entre son départ et sa sortie du haut-parleur. */
+    private fun World.delayOf(seq: Int) = delays.getValue(delays.keys.filter { it >= seq }.min())
+
+    @Test
+    fun reveilDuReseau() {
+        // En 4G, une radio au repos met du temps à se réveiller : le début du message arrive en retard, d'un coup.
+        for (wake in listOf(0, 300, 600, 1000, 1300)) {
+            val (world, stats, _) = run({ Playout(it) }, message(80) { maxOf(50, wake - it * PACKET_MS) }, 80 * 60 + 100)
+            println("réveil $wake ms : retard ${listOf(0, 8, 16, 33, 50, 79).map { world.delayOf(it) }}")
+            assertEquals(80, stats.received)
+            assertEquals(0, stats.lost)
+            assertEquals(0, world.holes)
+            assertTrue("réveil $wake", world.delayOf(50) < 350)
+        }
     }
 
     @Test

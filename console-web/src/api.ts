@@ -18,12 +18,16 @@ export const PRIVATE_CALL = 0x8000
 /** Dernière position connue d'une radio ; accuracy est un rayon en mètres. */
 export type Position = { lat: number; lon: number; accuracy: number; at: string }
 
+/** Dernier niveau annoncé par une radio, en pourcentage. */
+export type Battery = { level: number; charging: boolean; at: string }
+
 export type Device = DeviceSettings & {
   online: boolean
   /** Groupe écouté en ce moment, 0 si aucun, PRIVATE_CALL ou plus pendant un appel privé. */
   group: number
   talking: boolean
   position?: Position
+  battery?: Battery
 }
 
 /** Alerte SOS, en cours tant que acked_at est absent. */

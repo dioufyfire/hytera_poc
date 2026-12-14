@@ -47,6 +47,24 @@ docker compose up -d --wait
 
 Ajouter une radio dans la console, puis la configurer en USB depuis un poste avec la commande affichée, sans certificat à ajouter.
 
+## Contrôler les ports
+
+PoC Pro n'a besoin que de trois ports publics :
+
+| Port | Usage | Protection |
+|---|---|---|
+| TCP 443 | console et contrôle des radios | HTTPS, mot de passe ou jeton de radio |
+| UDP 50001 | voix | chaque paquet est chiffré et vérifié, les autres sont ignorés |
+| TCP 80 | certificat et renvoi vers le HTTPS | aucune donnée |
+
+Cette commande montre tout ce qui écoute sur le serveur, avec ce qui n'est pas attendu. Elle ne modifie rien :
+
+```bash
+./check-ports.sh
+```
+
+Pour chaque ligne « À VÉRIFIER » : arrêter le service s'il ne sert plus, ou fermer le port dans le pare-feu de l'hébergeur. Les ports publiés par Docker passent à côté de `ufw`. Garder SSH ouvert, si possible avec une clé et sans mot de passe.
+
 ## Mettre à jour
 
 Les données sont conservées. Les radios sont coupées quelques secondes et se reconnectent seules.
@@ -81,5 +99,15 @@ docker compose up -d --wait
 | Certificat refusé sur une radio | la date et l'heure de la radio |
 | Mot de passe oublié | `docker compose stop ptt`, puis la commande `admin` de l'étape 3, puis `docker compose up -d` |
 | Le reste | `docker compose ps` et `docker compose logs ptt` |
+
+### La voix arrive en retard
+
+Le serveur note comment il a reçu chaque prise de parole d'une radio :
+
+```bash
+docker compose logs ptt --since 1h | grep "voix reçue"
+```
+
+`premiere_ms` va de l'appui sur le PTT à la première trame, bip compris : 300 à 600 est normal. `retard_debut_ms` et `retard_max_ms` disent de combien la voix est arrivée en retard sur son rythme. S'ils sont grands, le retard vient du réseau de la radio qui parle ; sinon, il vient de celles qui écoutent. `udp=false` signale une voix passée par la connexion sécurisée, plus lente.
 
 Pour tout retirer en gardant les données : `docker compose down`. Ne pas ajouter `-v`, qui les efface.

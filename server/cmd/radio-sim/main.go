@@ -33,6 +33,7 @@ func main() {
 	sos := flag.Bool("sos", false, "déclencher un SOS au démarrage")
 	lat := flag.Float64("lat", 0, "latitude à envoyer, avec -lon")
 	lon := flag.Float64("lon", 0, "longitude à envoyer")
+	level := flag.Int("battery", -1, "niveau de batterie à envoyer, en pourcentage")
 	flag.Parse()
 
 	conf := &tls.Config{}
@@ -98,6 +99,9 @@ func main() {
 					send(proto.Message{Type: proto.TypeContacts})
 				}
 				log.Printf("dans le groupe %d", m.Group)
+				if *level >= 0 {
+					send(proto.Message{Type: proto.TypeBattery, Battery: &proto.Battery{Level: *level}})
+				}
 				if *lat != 0 || *lon != 0 {
 					send(proto.Message{Type: proto.TypePosition, Position: &proto.Position{Lat: *lat, Lon: *lon, Accuracy: 12}})
 				}

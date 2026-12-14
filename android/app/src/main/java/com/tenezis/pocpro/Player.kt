@@ -1,6 +1,7 @@
 package com.tenezis.pocpro
 
 import android.media.AudioTrack
+import android.os.SystemClock
 import android.util.Log
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -10,6 +11,7 @@ class Player : Playout.Source {
     private val incoming = LinkedBlockingQueue<Frame>()
     @Volatile private var open = true
     @Volatile private var ending = false // le serveur a annoncé la fin, il reste les derniers paquets
+    @Volatile private var announcedAt = 0L // le serveur a annoncé l'orateur
     private val playout = Playout(this)
 
     init {
@@ -28,7 +30,10 @@ class Player : Playout.Source {
 
     fun add(frame: Frame) { incoming.add(frame) }
 
-    fun speakerChanged() { ending = false }
+    fun speakerChanged() {
+        ending = false
+        announcedAt = SystemClock.elapsedRealtime()
+    }
 
     fun speakerDone() { ending = true }
 
@@ -40,6 +45,7 @@ class Player : Playout.Source {
     override fun sleep(ms: Long) = Thread.sleep(ms)
 
     private fun playMessage(first: Frame): Frame? {
+        val startMs = SystemClock.elapsedRealtime() - announcedAt
         val track = newTrack()
         val stats = Playout.Stats()
         try {
@@ -48,7 +54,7 @@ class Player : Playout.Source {
             if (following == null) Thread.sleep(100) // laisse le tampon se vider
             Log.i(
                 TAG, "recu ${stats.received} trames, ${stats.lost} perdues, ${stats.filled} retards combles, " +
-                    "${stats.skipped} sautees, ${track.underrunCount} coupures, reserve ${playout.reserveMs} ms",
+                    "${stats.caughtUpMs} ms rattrapees, depart apres $startMs ms, ${track.underrunCount} coupures, reserve ${playout.reserveMs} ms",
             )
             return following
         } finally {

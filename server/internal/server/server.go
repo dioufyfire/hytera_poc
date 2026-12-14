@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
+	"github.com/dioufyfire/hytera_poc/server/internal/battery"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
@@ -36,6 +37,7 @@ type Server struct {
 	hub   *hub.Hub
 	alarm *alarm.Center
 	where *position.Tracker
+	power *battery.Tracker
 	texts *message.Center
 	udp   *net.UDPConn
 	port  int // port UDP annoncé aux radios
@@ -47,11 +49,11 @@ type Server struct {
 
 // New prépare le serveur. advertisedPort est le port UDP vu par les radios
 // (0 : celui de udp), différent seulement derrière une redirection de port.
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, texts *message.Center, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, texts *message.Center, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
 	if advertisedPort == 0 {
 		advertisedPort = udp.LocalAddr().(*net.UDPAddr).Port
 	}
-	return &Server{store: st, hub: h, alarm: alarms, where: positions, texts: texts, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
+	return &Server{store: st, hub: h, alarm: alarms, where: positions, power: batteries, texts: texts, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -109,6 +111,7 @@ func (s *Server) datagram(from netip.AddrPort, packet []byte) {
 	case proto.KindHello:
 		c.sendUDP(from, proto.Frame{Kind: proto.KindHello})
 	case proto.KindVoice:
+		c.heard(frame, true)
 		s.hub.Voice(c.session, frame)
 	}
 }
@@ -178,7 +181,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		c.writeLoop(ctx, ws)
 	}()
-	s.readLoop(ctx, ws, c)
+	s.readLoop(ctx, ws, c, log)
 }
 
 func (s *Server) authenticate(ctx context.Context, ws *websocket.Conn) (store.Settings, bool) {
@@ -201,7 +204,7 @@ func (s *Server) authenticate(ctx context.Context, ws *websocket.Conn) (store.Se
 	return store.Settings{}, false
 }
 
-func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {
+func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log *slog.Logger) {
 	for {
 		kind, data, err := ws.Read(ctx)
 		if err != nil {
@@ -209,6 +212,7 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {
 		}
 		if kind == websocket.MessageBinary { // voix de repli, sans UDP
 			if f, err := proto.DecodeFrame(data); err == nil && f.Kind == proto.KindVoice {
+				c.heard(f, false)
 				s.hub.Voice(c.session, f)
 			}
 			continue
@@ -221,8 +225,15 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {
 		case proto.TypeJoin:
 			s.hub.Join(c.session, m.Group)
 		case proto.TypeRequest:
+			c.mu.Lock()
+			c.uplink.report(log) // la précédente a pu être coupée sans être rendue
+			c.uplink.ask(time.Now())
+			c.mu.Unlock()
 			s.hub.Request(c.session)
 		case proto.TypeRelease:
+			c.mu.Lock()
+			c.uplink.report(log)
+			c.mu.Unlock()
 			s.hub.Release(c.session)
 		case proto.TypeContacts:
 			s.hub.Contacts(c.session)
@@ -256,6 +267,10 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn) {
 				continue // suivi coupé entre-temps
 			}
 			if m.Position == nil || !s.where.Set(c.session.Device, *m.Position) {
+				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
+			}
+		case proto.TypeBattery:
+			if m.Battery == nil || !s.power.Set(c.session.Device, *m.Battery) {
 				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
 			}
 		default:

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, PRIVATE_CALL, type Device, type Group, type Message, type State } from './api'
 import { Alarms } from './Alarms'
+import { BatteryLevel, LowBatteries } from './Batteries'
 import { ConsoleDialog } from './ConsoleDialog'
 import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
 import { GroupDialog, RemoveGroupDialog } from './GroupDialogs'
@@ -9,6 +10,7 @@ import { Map } from './Map'
 import { Messages } from './Messages'
 import { PasswordDialog } from './PasswordDialog'
 import { RecordingDialog } from './RecordingDialog'
+import { ServerStatus, type Pulse } from './ServerStatus'
 import { TextsDialog } from './TextsDialog'
 import { VoiceBar } from './VoiceBar'
 
@@ -23,9 +25,9 @@ type Open =
 
 const SEEN = 'messages-vus' // dernier message vu, gardé par le navigateur
 
-type Props = { state: State; offline: boolean; refresh: () => Promise<void>; logout: () => Promise<void> }
+type Props = { state: State; offline: boolean; pulse: Pulse; refresh: () => Promise<void>; logout: () => Promise<void> }
 
-export function Console({ state, offline, refresh, logout }: Props) {
+export function Console({ state, offline, pulse, refresh, logout }: Props) {
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
@@ -69,7 +71,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
     <>
       <header className="top">
         <strong>PoC Pro</strong>
-        {offline && <span className="warning" role="status">Connexion au serveur perdue, état non à jour</span>}
+        <ServerStatus pulse={pulse} offline={offline} />
         <nav>
           <button onClick={() => setOpen({ kind: 'console' })}>Voix</button>
           <button onClick={() => setOpen({ kind: 'password' })}>Mot de passe</button>
@@ -79,6 +81,7 @@ export function Console({ state, offline, refresh, logout }: Props) {
 
       <Alarms alarms={state.alarms} groups={state.groups} devices={state.devices} refresh={refresh} onLocate={locate}
         listening={listening} onListen={setListening} />
+      <LowBatteries devices={state.devices} />
       {called ? (
         <VoiceBar key={called.id} name={called.label} target={{ call: called.id }} console={state.console} onStop={() => setCalled(null)} />
       ) : heard && (
@@ -146,13 +149,14 @@ export function Console({ state, offline, refresh, logout }: Props) {
             <div className="scroll">
               <table>
                 <thead>
-                  <tr><th>Radio</th><th>État</th><th>Groupes autorisés</th><th>Priorité</th><th /></tr>
+                  <tr><th>Radio</th><th>État</th><th>Batterie</th><th>Groupes autorisés</th><th>Priorité</th><th /></tr>
                 </thead>
                 <tbody>
                   {devices.map(d => (
                     <tr key={d.id} className={d.disabled ? 'disabled' : undefined}>
                       <td><b>{d.label}</b><small>{d.id}</small></td>
                       <td><Status device={d} groups={state.groups} /></td>
+                      <td><BatteryLevel device={d} /></td>
                       <td>{state.groups.filter(g => d.groups.includes(g.id)).map(g => g.name).join(', ') || 'Aucun'}</td>
                       <td>{d.priority}</td>
                       <td className="actions">
