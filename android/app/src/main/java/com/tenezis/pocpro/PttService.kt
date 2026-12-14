@@ -41,13 +41,21 @@ class PttService : Service(), ServerLink.Listener {
 
     private var state
         get() = PttState.current
-        set(value) { PttState.current = value }
+        set(value) {
+            val before = PttState.current.connection == Connection.CONNECTED
+            PttState.current = value
+            val after = value.connection == Connection.CONNECTED
+            if (before == after) return
+            main.removeCallbacks(remindOffline)
+            if (!after) main.postDelayed(remindOffline, REMIND_MS)
+        }
 
     private val preferences by lazy { getSharedPreferences("ptt", MODE_PRIVATE) }
     private val sos by lazy { Sos(preferences) }
     private var sosHeld = false
     private var locate = false // demandé par le serveur
     private val locator by lazy { Locator(this, ::sendPosition) }
+    private val batteryWatch by lazy { BatteryWatch(this, ::sendBattery) }
     private val readTexts = mutableSetOf<Long>() // lus ici, même si le serveur ne le sait pas encore
     private val outbox = linkedMapOf<String, JSONObject>() // messages sans réponse du serveur, par clé
     private val heardAlarms = mutableSetOf<Int>() // une reconnexion ne refait pas sonner une alerte
@@ -94,6 +102,8 @@ class PttService : Service(), ServerLink.Listener {
         filter.addAction(HardwareKeys.ACTION_PTT_RELEASE)
         registerReceiver(keys, filter, HardwareKeys.SENDER_PERMISSION, null)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networks)
+        batteryWatch.start()
+        main.postDelayed(remindOffline, REMIND_MS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -122,6 +132,7 @@ class PttService : Service(), ServerLink.Listener {
     override fun onDestroy() {
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networks)
         unregisterReceiver(keys)
+        batteryWatch.stop()
         main.removeCallbacksAndMessages(null)
         talker?.stop()
         locator.every(0)
@@ -129,7 +140,7 @@ class PttService : Service(), ServerLink.Listener {
         player.close()
         wifiLock.release()
         wakeLock.release()
-        state = PttState()
+        PttState.current = PttState()
         super.onDestroy()
     }
 
@@ -182,6 +193,16 @@ class PttService : Service(), ServerLink.Listener {
         reconnect(delay)
     }
 
+    /** Rappelle chaque minute que la radio n'est pas joignable. */
+    private val remindOffline = object : Runnable {
+        override fun run() {
+            main.postDelayed(this, REMIND_MS)
+            if (config == null) return // pas encore préparée
+            Log.i(TAG, "toujours deconnecte")
+            playTone(Tone.LOST)
+        }
+    }
+
     override fun onMessage(link: ServerLink, message: JSONObject) {
         if (link != this.link) return
         val group = message.optInt("group")
@@ -200,6 +221,7 @@ class PttService : Service(), ServerLink.Listener {
                 locate = message.optBoolean("locate")
                 updateLocator()
                 sendPosition()
+                sendBattery()
                 // Même déjà reçu, notre SOS est renvoyé : il a pu être pris en charge pendant la coupure.
                 sos.key?.let(link::sendSos)
                 sendOutbox.run()
@@ -422,6 +444,10 @@ class PttService : Service(), ServerLink.Listener {
         if (locate && state.connection == Connection.CONNECTED) locator.position()?.let { link?.sendPosition(it) }
     }
 
+    private fun sendBattery() {
+        if (state.connection == Connection.CONNECTED) batteryWatch.battery?.let { link?.sendBattery(it) }
+    }
+
     // --- Prise de parole ---
 
     private fun pttDown() {
@@ -506,6 +532,7 @@ class PttService : Service(), ServerLink.Listener {
         private const val TEXT_RESEND_MS = 5000L
         private const val LATE_MS = 120_000L
         private const val EXTRA_CONTACT = "contact"
+        private const val REMIND_MS = 60_000L
         private const val RING_MS = 5000L
         private const val SCREEN_MS = 15_000L
 

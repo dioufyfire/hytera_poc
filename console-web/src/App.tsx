@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, watchAlarms, type State } from './api'
 import { Console } from './Console'
 import { Login } from './Login'
+import type { Pulse } from './ServerStatus'
 
 const REFRESH_MS = 2000
 const EXPIRED = 'connexion-perdue' // gardé pendant le rechargement de la page
@@ -10,14 +11,17 @@ const EXPIRED = 'connexion-perdue' // gardé pendant le rechargement de la page
 export function App() {
   const [state, setState] = useState<State | null>(null)
   const [signedOut, setSignedOut] = useState(false)
+  const [pulse, setPulse] = useState<Pulse>({ at: 0, ms: 0 })
   const [offline, setOffline] = useState(false)
   const [expired, setExpired] = useState(() => sessionStorage.getItem(EXPIRED) !== null)
   const opened = useRef(false)
   const leaving = useRef(false) // déconnexion demandée, et non subie
 
   const refresh = useCallback(async () => {
+    const asked = Date.now()
     try {
       setState(await api.state())
+      setPulse({ at: Date.now(), ms: Date.now() - asked })
       opened.current = true
       leaving.current = false
       sessionStorage.removeItem(EXPIRED)
@@ -65,5 +69,5 @@ export function App() {
 
   if (signedOut) return <Login expired={expired} onDone={refresh} />
   if (!state) return <p className="loading">{offline ? 'Le serveur ne répond pas. Nouvel essai en cours.' : 'Chargement'}</p>
-  return <Console state={state} offline={offline} refresh={refresh} logout={logout} />
+  return <Console state={state} offline={offline} pulse={pulse} refresh={refresh} logout={logout} />
 }

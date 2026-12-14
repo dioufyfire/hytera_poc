@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
+	"github.com/dioufyfire/hytera_poc/server/internal/battery"
 	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
@@ -25,6 +26,7 @@ type API struct {
 	hub      *hub.Hub
 	alarms   *alarm.Center
 	where    *position.Tracker
+	power    *battery.Tracker
 	messages *message.Center
 	history  *history.Recorder
 	voice    Voice
@@ -34,8 +36,8 @@ type API struct {
 	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, messages *message.Center, past *history.Recorder, voice Voice, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, where: positions, messages: messages, history: past, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, voice Voice, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
 }
 
 func (a *API) Handler() http.Handler {
@@ -116,6 +118,7 @@ type deviceState struct {
 
 	NoLocation bool               `json:"no_location"`
 	Position   *position.Position `json:"position,omitempty"` // dernière connue
+	Battery    *battery.State     `json:"battery,omitempty"`  // dernier niveau annoncé
 }
 
 type state struct {
@@ -141,7 +144,7 @@ func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 		}
 		v := deviceState{
 			ID: d.ID, Label: d.Label, Priority: d.Priority, Groups: d.Groups, Disabled: d.Disabled,
-			Online: ok, Group: s.Group, Talking: s.Talking, NoLocation: d.NoLocation,
+			Online: ok, Group: s.Group, Talking: s.Talking, NoLocation: d.NoLocation, Battery: a.power.Get(d.ID),
 		}
 		if !d.NoLocation {
 			v.Position = a.where.Get(d.ID)
@@ -233,6 +236,7 @@ func (a *API) removeDevice(w http.ResponseWriter, r *http.Request, user string) 
 	a.messages.Forget(id)
 	a.hub.Kick(id, proto.ErrAuth)
 	a.where.Forget(id)
+	a.power.Forget(id)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

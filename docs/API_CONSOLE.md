@@ -29,7 +29,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `PUT /api/groups/{id}` | `name` | renomme un groupe |
 | `DELETE /api/groups/{id}` | | supprime le groupe et le retire des radios |
 
-Dans `state`, une radio dont la position est connue porte `position` : `lat`, `lon`, `accuracy` en mètres et `at`. `no_location` coupe le suivi de la radio et efface sa position.
+Dans `state`, une radio dont la position est connue porte `position` : `lat`, `lon`, `accuracy` en mètres et `at`. `no_location` coupe le suivi de la radio et efface sa position. `battery` donne de même `level` en pourcentage, `charging` et `at` ; ce niveau est oublié au redémarrage du serveur et revient quand la radio se reconnecte.
 
 La console redemande `state` toutes les 2 secondes, et tout de suite après un message de `events`. Un changement s'applique tout de suite : les radios concernées sont coupées et se reconnectent avec leurs nouveaux réglages.
 

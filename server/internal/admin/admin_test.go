@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
+	"github.com/dioufyfire/hytera_poc/server/internal/battery"
 	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
@@ -30,6 +31,7 @@ type bench struct {
 	hub    *hub.Hub
 	alarms *alarm.Center
 	where  *position.Tracker
+	power  *battery.Tracker
 	past   *history.Recorder
 	api    http.Handler
 	cookie *http.Cookie
@@ -59,7 +61,8 @@ func newBench(t *testing.T) *bench {
 	}
 	t.Cleanup(past.Close)
 	h.Record(past)
-	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, api: New(st, h, alarms, positions, messages, past, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
+	batteries := battery.New()
+	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, power: batteries, api: New(st, h, alarms, positions, batteries, messages, past, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
 		fmt.Fprint(w, group, valid())
 	}, false, log).Handler()}
 }
@@ -318,6 +321,26 @@ func TestPositionDansLaConsole(t *testing.T) {
 	b.call("GET", "/api/state", "", 200, &got)
 	if got.Devices[0].Position != nil || !got.Devices[0].NoLocation || b.where.Get("A") != nil {
 		t.Error("couper le suivi doit effacer la position")
+	}
+}
+
+func TestBatterieDansLaConsole(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	b.call("POST", "/api/devices", `{"id":"A","label":"A"}`, 201, nil)
+	var got state
+	b.call("GET", "/api/state", "", 200, &got)
+	if got.Devices[0].Battery != nil {
+		t.Error("niveau inconnu attendu")
+	}
+	b.power.Set("A", proto.Battery{Level: 12})
+	b.call("GET", "/api/state", "", 200, &got)
+	if p := got.Devices[0].Battery; p == nil || p.Level != 12 {
+		t.Errorf("batterie : %+v", p)
+	}
+	b.call("DELETE", "/api/devices/A", "", 204, nil)
+	if b.power.Get("A") != nil {
+		t.Error("niveau gardé après la suppression")
 	}
 }
 

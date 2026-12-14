@@ -37,6 +37,17 @@ Objectif : lever les risques avant d'écrire le produit.
 
 **Livrable** : périmètre fonctionnel demandé couvert pour une organisation.
 
+## Demandes du terrain (décembre 2026)
+- [x] Batterie des radios dans la console, avec demande de recharge.
+- [x] Indicateur en direct « Serveur en ligne ».
+- [x] Bip chaque minute sur une radio déconnectée.
+- [x] Contrôle des ports et des flux du serveur.
+- [ ] LED de la radio : rouge clignotant déconnectée, vert continu en communication, si la PNC360S le permet.
+- [ ] Rôles de la console : opérateur ou administrateur.
+- [ ] Journaux de débogage dans la console, pour l'administrateur.
+- [ ] Tableau de bord : données consommées et communications par radio et par groupe.
+- [ ] Alarmes de maisons, d'appartements et de magasins dans la console, une fois le matériel choisi.
+
 ## Phase 3 — Console TENEZIS et licences (3 à 4 semaines)
 - [ ] `tenezis-admin` : organisations, abonnements, inventaire radios, fonctionnalités activées.
 - [ ] Licences signées Ed25519, synchronisation automatique avec les instances, période de grâce.

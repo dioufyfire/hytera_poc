@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
+	"github.com/dioufyfire/hytera_poc/server/internal/battery"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
@@ -36,6 +37,7 @@ type Server struct {
 	hub   *hub.Hub
 	alarm *alarm.Center
 	where *position.Tracker
+	power *battery.Tracker
 	texts *message.Center
 	udp   *net.UDPConn
 	port  int // port UDP annoncé aux radios
@@ -47,11 +49,11 @@ type Server struct {
 
 // New prépare le serveur. advertisedPort est le port UDP vu par les radios
 // (0 : celui de udp), différent seulement derrière une redirection de port.
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, texts *message.Center, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, texts *message.Center, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
 	if advertisedPort == 0 {
 		advertisedPort = udp.LocalAddr().(*net.UDPAddr).Port
 	}
-	return &Server{store: st, hub: h, alarm: alarms, where: positions, texts: texts, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
+	return &Server{store: st, hub: h, alarm: alarms, where: positions, power: batteries, texts: texts, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -265,6 +267,10 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 				continue // suivi coupé entre-temps
 			}
 			if m.Position == nil || !s.where.Set(c.session.Device, *m.Position) {
+				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
+			}
+		case proto.TypeBattery:
+			if m.Battery == nil || !s.power.Set(c.session.Device, *m.Battery) {
 				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
 			}
 		default:

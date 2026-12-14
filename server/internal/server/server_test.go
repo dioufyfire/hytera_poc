@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
+	"github.com/dioufyfire/hytera_poc/server/internal/battery"
 	"github.com/dioufyfire/hytera_poc/server/internal/client"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
@@ -35,6 +36,7 @@ type bench struct {
 	server *server.Server
 	alarm  *alarm.Center
 	where  *position.Tracker
+	power  *battery.Tracker
 	http   *httptest.Server
 }
 
@@ -55,10 +57,11 @@ func newBench(t *testing.T) *bench {
 	alarms := alarm.New(st, h, log)
 	positions := position.Open(filepath.Join(t.TempDir(), "positions.json"), log)
 	messages := message.Open(filepath.Join(t.TempDir(), "messages.json"), st, h, log)
-	s := server.New(st, h, alarms, positions, messages, udp, 0, log)
+	batteries := battery.New()
+	s := server.New(st, h, alarms, positions, batteries, messages, udp, 0, log)
 	ctx, cancel := context.WithCancel(context.Background())
 	go s.Run(ctx)
-	b := &bench{t, st, s, alarms, positions, httptest.NewTLSServer(s.Handler())}
+	b := &bench{t, st, s, alarms, positions, batteries, httptest.NewTLSServer(s.Handler())}
 	t.Cleanup(func() { cancel(); b.http.CloseClientConnections(); b.http.Close() })
 	return b
 }
@@ -332,6 +335,21 @@ func TestPosition(t *testing.T) {
 	a.wait(proto.TypeError)
 	if b.where.Get("A") != nil {
 		t.Error("position gardée alors que le suivi est coupé")
+	}
+}
+
+func TestBatterie(t *testing.T) {
+	b := newBench(t)
+	token, err := b.store.AddDevice(store.Device{ID: "A", Label: "A", Groups: []uint16{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := b.connect("A", token, false)
+	a.send(proto.Message{Type: proto.TypeBattery, Battery: &proto.Battery{Level: 15, Charging: true}})
+	a.send(proto.Message{Type: proto.TypeBattery, Battery: &proto.Battery{Level: 101}})
+	a.wait(proto.TypeError)
+	if s := b.power.Get("A"); s == nil || s.Level != 15 || !s.Charging {
+		t.Errorf("batterie : %+v", s)
 	}
 }
 
