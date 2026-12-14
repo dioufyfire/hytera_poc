@@ -3,6 +3,7 @@ import { api, PRIVATE_CALL, type Device, type Group, type Message, type State } 
 import { Alarms } from './Alarms'
 import { BatteryLevel, LowBatteries } from './Batteries'
 import { ConsoleDialog } from './ConsoleDialog'
+import { Dashboard } from './Dashboard'
 import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
 import { GroupDialog, RemoveGroupDialog } from './GroupDialogs'
 import { History } from './History'
@@ -33,10 +34,14 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
-  const [view, setView] = useState<'list' | 'map' | 'messages' | 'history' | 'users' | 'logs'>('list')
+  const [view, setView] = useState<'list' | 'map' | 'messages' | 'history' | 'users' | 'logs' | 'dashboard'>('list')
   const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
   const admin = !state.operator
-  const shownView = !admin && (view === 'users' || view === 'logs') ? 'list' : view // les droits peuvent changer en cours de route
+  const shownView = !admin && ['users', 'logs', 'dashboard'].includes(view) ? 'list' : view // les droits peuvent changer en cours de route
+  const select = (id: number) => {
+    setSelected(id)
+    if (view === 'users' || view === 'logs') setView('list') // ces vues ne dépendent pas d'un groupe
+  }
   const heard = state.groups.find(g => g.id === listening)
   const [called, setCalled] = useState<Device | null>(null) // radio appelée en privé
   const [messages, setMessages] = useState<Message[]>([])
@@ -101,12 +106,12 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
           </div>
           <ul className="groups">
             <GroupRow name="Toutes les radios" devices={state.devices} online={state.devices.filter(d => d.online)}
-              active={!group} onSelect={() => setSelected(0)} />
+              active={!group} onSelect={() => select(0)} />
             {state.groups.map(g => (
               <GroupRow key={g.id} name={g.name}
                 devices={state.devices.filter(d => d.groups.includes(g.id))}
                 online={state.devices.filter(d => d.online && d.group === g.id)}
-                active={g === group} onSelect={() => setSelected(g.id)} />
+                active={g === group} onSelect={() => select(g.id)} />
             ))}
           </ul>
         </aside>
@@ -131,6 +136,7 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
                 Messages{unseen > 0 && <b className="badge">{unseen}<span className="hidden"> non vus</span></b>}
               </button>
               <button aria-pressed={view === 'history'} onClick={() => setView('history')}>Historique</button>
+              {admin && <button aria-pressed={view === 'dashboard'} onClick={() => setView('dashboard')}>Tableau de bord</button>}
               {admin && <button aria-pressed={view === 'users'} onClick={() => { setSelected(0); setView('users') }}>Comptes</button>}
               {admin && <button aria-pressed={view === 'logs'} onClick={() => { setSelected(0); setView('logs') }}>Journal</button>}
             </span>
@@ -149,6 +155,8 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
               to={writeTo} onTo={setWriteTo} onTexts={admin ? () => setOpen({ kind: 'texts' }) : undefined} />
           ) : shownView === 'users' ? (
             <Users me={state.user} refresh={refresh} />
+          ) : shownView === 'dashboard' ? (
+            <Dashboard groups={state.groups} devices={state.devices} group={group} />
           ) : shownView === 'logs' ? (
             <Logs devices={state.devices} />
           ) : shownView === 'history' ? (

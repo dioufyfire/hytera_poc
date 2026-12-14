@@ -44,6 +44,7 @@ Avec `-sos`, la radio simulée déclenche une alerte.
 - `internal/position` : dernière position de chaque radio, dans `positions.json`
 - `internal/proto` : messages, trames voix et chiffrement
 - `internal/server` : WebSocket et UDP
+- `internal/stats` : données et communications par jour, radio et groupe, dans le dossier `stats`
 - `internal/store` : radios, groupes et comptes de la console, dans un fichier JSON en attendant PostgreSQL
 - `internal/client` : client radio en Go, pour les tests et `radio-sim`
 

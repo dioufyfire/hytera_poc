@@ -29,6 +29,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `PUT /api/groups/{id}` | `name` | renomme un groupe (admin) |
 | `DELETE /api/groups/{id}` | | supprime le groupe et le retire des radios (admin) |
 | `GET /api/logs` | `?after=`, facultatif | 2000 dernières lignes du journal au plus, après la ligne `after` ; les 5000 dernières sont gardées en mémoire (admin) |
+| `GET /api/stats` | `?days=`, et `group=` facultatif | données et communications des derniers jours, par jour et par radio et groupe, voir plus bas (admin) |
 | `GET /api/users` | | comptes de la console : `user` et `operator` (admin) |
 | `POST /api/users` | `user`, `operator` | ajoute un compte et renvoie son `password` (admin) |
 | `PUT /api/users/{user}` | `operator` | change les droits, tout de suite (admin) |
@@ -52,6 +53,10 @@ Dans `GET /api/messages`, `from` est la radio qui a écrit ; sans lui, c'est l'a
 ## Historique
 
 Dans `GET /api/history`, `id` est l'heure de début en millisecondes ; le donner dans `before` demande la suite. `from` a parlé, dans `group` ou en privé avec `to`. `call` signale un appel privé terminé, et `answered` que la personne appelée a parlé. `ms` est la durée, et `audio` indique qu'un enregistrement existe. Le champ `history` de `GET /api/state` change à chaque nouveauté.
+
+## Statistiques
+
+`GET /api/stats` renvoie `days`, un total par jour, et `rows`, un total par `device` et `group` sur la période. `talks` compte les prises de parole, `ms` leur durée, `calls` les appels privés passés, `up` et `down` les octets envoyés et reçus par la radio. Le groupe 0 est la liaison elle-même : maintien de la connexion, positions et messages. Le groupe 32768 réunit les appels privés. `device` vaut `console` pour toutes les consoles, dont les données ne sont pas comptées. Les octets sont estimés : taille des messages et coût du réseau autour. Les jours sont en temps universel et gardés 400 jours.
 
 ## Sécurité
 

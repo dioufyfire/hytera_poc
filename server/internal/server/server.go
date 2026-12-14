@@ -21,6 +21,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
+	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 )
 
@@ -39,6 +40,7 @@ type Server struct {
 	where *position.Tracker
 	power *battery.Tracker
 	texts *message.Center
+	stats *stats.Counter
 	udp   *net.UDPConn
 	port  int // port UDP annoncé aux radios
 	log   *slog.Logger
@@ -49,11 +51,11 @@ type Server struct {
 
 // New prépare le serveur. advertisedPort est le port UDP vu par les radios
 // (0 : celui de udp), différent seulement derrière une redirection de port.
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, texts *message.Center, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, texts *message.Center, counts *stats.Counter, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
 	if advertisedPort == 0 {
 		advertisedPort = udp.LocalAddr().(*net.UDPAddr).Port
 	}
-	return &Server{store: st, hub: h, alarm: alarms, where: positions, power: batteries, texts: texts, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
+	return &Server{store: st, hub: h, alarm: alarms, where: positions, power: batteries, texts: texts, stats: counts, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -107,6 +109,7 @@ func (s *Server) datagram(from netip.AddrPort, packet []byte) {
 	if !ok {
 		return
 	}
+	c.count(frame.Group, len(packet)+stats.UDPOverhead, 0) // groupe 0 pour un hello
 	switch frame.Kind {
 	case proto.KindHello:
 		c.sendUDP(from, proto.Frame{Kind: proto.KindHello})
@@ -118,7 +121,13 @@ func (s *Server) datagram(from netip.AddrPort, packet []byte) {
 
 // radio gère la WebSocket d'une radio, de l'authentification à la déconnexion.
 func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
-	ws, err := websocket.Accept(w, r, nil)
+	var c *conn
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		OnPingReceived: func(context.Context, []byte) bool {
+			c.count(0, stats.WSOverhead+stats.WSAck, stats.WSOverhead+stats.WSAck)
+			return true
+		},
+	})
 	if err != nil {
 		return // Accept a déjà répondu
 	}
@@ -140,11 +149,11 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	c := &conn{
+	c = &conn{
 		session: &hub.Session{
 			Device: device.ID, Label: device.Label, Priority: device.Priority, Allowed: device.Groups,
 		},
-		udp: s.udp, cipher: cipher, out: make(chan outgoing, queueSize), cancel: cancel,
+		stats: s.stats, udp: s.udp, cipher: cipher, out: make(chan outgoing, queueSize), cancel: cancel,
 	}
 	groups := []proto.Group{}
 	for _, g := range settings.Groups {
@@ -168,6 +177,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 	s.alarm.Connected(c.session)
 	s.texts.Connected(c.session)
 	log := s.log.With("radio", device.ID, "session", c.session.ID)
+	c.count(0, stats.ConnectUp, stats.ConnectDown)
 	log.Info("radio connectée", "nom", device.Label)
 	start := time.Now()
 	var reason error
@@ -214,11 +224,13 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 		}
 		if kind == websocket.MessageBinary { // voix de repli, sans UDP
 			if f, err := proto.DecodeFrame(data); err == nil && f.Kind == proto.KindVoice {
+				c.count(f.Group, len(data)+stats.WSOverhead, stats.WSAck)
 				c.heard(f, false)
 				s.hub.Voice(c.session, f)
 			}
 			continue
 		}
+		c.count(0, len(data)+stats.WSOverhead, stats.WSAck)
 		var m proto.Message
 		if err := json.Unmarshal(data, &m); err != nil {
 			m.Type = ""

@@ -75,7 +75,7 @@ cd ~/pocpro && git pull && cd deploy && docker compose up -d --build --wait
 
 ## Sauvegarder
 
-`backup.sh` copie radios, groupes, administrateurs et messages dans `deploy/backups` et garde 30 jours. Les enregistrements vocaux n'en font pas partie : ils restent dans le dossier `history` du volume de données, environ 10 Mo par heure de parole. Pour le lancer chaque nuit, ajouter avec `crontab -e` :
+`backup.sh` copie radios, groupes, administrateurs et messages dans `deploy/backups` et garde 30 jours. Les enregistrements vocaux n'en font pas partie : ils restent dans le dossier `history` du volume de données, environ 10 Mo par heure de parole. Les statistiques du tableau de bord non plus : elles sont dans le dossier `stats` du même volume. Pour le lancer chaque nuit, ajouter avec `crontab -e` :
 
 ```
 15 2 * * * $HOME/pocpro/deploy/backup.sh
@@ -97,7 +97,7 @@ docker compose up -d --wait
 | Page « 404 page not found » | `TRAEFIK_ENTRYPOINT` et `PTT_DOMAIN` |
 | Certificat inconnu dans le navigateur | `TRAEFIK_RESOLVER`, et les journaux de Traefik |
 | Certificat refusé sur une radio | la date et l'heure de la radio |
-| Mot de passe oublié | `docker compose stop ptt`, puis la commande `admin` de l'étape 3, puis `docker compose up -d` |
+| Mot de passe oublié | un autre administrateur en crée un dans « Comptes » ; sinon `docker compose stop ptt`, puis la commande `admin` de l'étape 3, puis `docker compose up -d` |
 | Le reste | `docker compose ps` et `docker compose logs ptt` |
 
 ### La voix arrive en retard

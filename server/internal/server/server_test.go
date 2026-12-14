@@ -26,6 +26,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/server"
+	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 )
 
@@ -37,6 +38,7 @@ type bench struct {
 	alarm  *alarm.Center
 	where  *position.Tracker
 	power  *battery.Tracker
+	stats  *stats.Counter
 	http   *httptest.Server
 }
 
@@ -58,10 +60,15 @@ func newBench(t *testing.T) *bench {
 	positions := position.Open(filepath.Join(t.TempDir(), "positions.json"), log)
 	messages := message.Open(filepath.Join(t.TempDir(), "messages.json"), st, h, log)
 	batteries := battery.New()
-	s := server.New(st, h, alarms, positions, batteries, messages, udp, 0, log)
+	counts, err := stats.Open(filepath.Join(t.TempDir(), "stats"), log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Record(counts)
+	s := server.New(st, h, alarms, positions, batteries, messages, counts, udp, 0, log)
 	ctx, cancel := context.WithCancel(context.Background())
 	go s.Run(ctx)
-	b := &bench{t, st, s, alarms, positions, batteries, httptest.NewTLSServer(s.Handler())}
+	b := &bench{t, st, s, alarms, positions, batteries, counts, httptest.NewTLSServer(s.Handler())}
 	t.Cleanup(func() { cancel(); b.http.CloseClientConnections(); b.http.Close() })
 	return b
 }
@@ -190,6 +197,18 @@ func TestVoixEntreRadiosUDPEtRepli(t *testing.T) {
 		t.Fatal(err)
 	}
 	alice.hear("recu", true)
+
+	carol.send(proto.Message{Type: proto.TypeRelease})
+	carol.wait(proto.TypeIdle)
+
+	// Chaque radio est comptée dans le groupe : envoi pour qui parle, réception pour les autres.
+	rows := map[string]stats.Row{}
+	for _, r := range b.stats.Report(1, 1).Rows {
+		rows[r.Device] = r
+	}
+	if a, c := rows["A"], rows["C"]; a.Talks != 1 || c.Talks != 1 || a.Up == 0 || a.Down == 0 || c.Up <= a.Up || rows["B"].Up != 0 || rows["B"].Down == 0 {
+		t.Errorf("statistiques : %+v", rows)
+	}
 }
 
 func TestPrioriteSurLeReseau(t *testing.T) {

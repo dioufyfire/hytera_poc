@@ -15,6 +15,13 @@ func (a *API) listUsers(w http.ResponseWriter, _ *http.Request, _ string) error 
 	return nil
 }
 
+func describe(u store.User) string {
+	if u.Operator {
+		return u.User + ", opérateur"
+	}
+	return u.User + ", administrateur"
+}
+
 func (a *API) addUser(w http.ResponseWriter, r *http.Request, user string) error {
 	var in store.User
 	if err := read(w, r, &in); err != nil {
@@ -24,7 +31,7 @@ func (a *API) addUser(w http.ResponseWriter, r *http.Request, user string) error
 	if err != nil {
 		return err
 	}
-	a.audit(user, "ajout compte", in)
+	a.audit(user, "ajout compte", describe(in))
 	reply(w, http.StatusCreated, passwordReply{password})
 	return nil
 }
@@ -50,7 +57,7 @@ func (a *API) setUser(w http.ResponseWriter, r *http.Request, user string) error
 	if err := a.store.SetOperator(name, in.Operator); err != nil {
 		return err
 	}
-	a.audit(user, "droits du compte", store.User{User: name, Operator: in.Operator})
+	a.audit(user, "droits du compte", describe(store.User{User: name, Operator: in.Operator}))
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

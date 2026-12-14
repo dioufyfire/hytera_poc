@@ -17,6 +17,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
+	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 )
 
@@ -31,6 +32,7 @@ type API struct {
 	messages *message.Center
 	history  *history.Recorder
 	journal  *journal.Journal
+	stats    *stats.Counter
 	voice    Voice
 	log      *slog.Logger
 	sessions *sessions
@@ -38,8 +40,8 @@ type API struct {
 	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, voice Voice, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, counts *stats.Counter, voice Voice, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, stats: counts, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
 }
 
 func (a *API) Handler() http.Handler {
@@ -71,6 +73,7 @@ func (a *API) Handler() http.Handler {
 		"PUT /api/console":                a.setConsole,
 		"PUT /api/recording":              a.setRecording,
 		"GET /api/logs":                   a.listLogs,
+		"GET /api/stats":                  a.showStats,
 		"GET /api/users":                  a.listUsers,
 		"POST /api/users":                 a.addUser,
 		"PUT /api/users/{user}":           a.setUser,

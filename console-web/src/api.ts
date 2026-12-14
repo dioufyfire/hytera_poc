@@ -81,6 +81,12 @@ export type HistoryFilter = { group?: number; device?: string; before?: number }
 /** Ce qui est enregistré, et la durée de conservation en jours. */
 export type Recording = { days: number; groups: boolean; private: boolean }
 
+/** Activité : up et down sont des octets envoyés et reçus par les radios. */
+export type Count = { talks: number; ms: number; calls: number; up: number; down: number }
+
+/** rows : total de la période par radio et par groupe. Le groupe 0 est la liaison, PRIVATE_CALL les appels privés. */
+export type Report = { rows: (Count & { device: string; group: number })[]; days: (Count & { day: string })[] }
+
 /** Ligne du journal du serveur. */
 export type LogLine = { id: number; at: string; level: string; text: string; fields: { name: string; value: string }[] }
 
@@ -146,6 +152,7 @@ export const api = {
   recording: (id: number) => `/api/history/${id}/audio`,
   setRecording: (recording: Recording) => call('PUT', '/recording', recording),
 
+  stats: (days: number, group?: number) => call<Report>('GET', `/stats?days=${days}${group ? `&group=${group}` : ''}`),
   logs: (after: number) => call<LogLine[]>('GET', `/logs?after=${after}`),
   users: () => call<User[]>('GET', '/users'),
   addUser: (user: User) => call<{ password: string }>('POST', '/users', user),

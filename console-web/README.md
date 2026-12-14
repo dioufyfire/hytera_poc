@@ -31,6 +31,7 @@ Le serveur sert ensuite le résultat avec `ptt-server serve -console ../console-
 - `src/Alarms.tsx`, `src/siren.ts` : alertes SOS et sirène
 - `src/ServerStatus.tsx` : indicateur « Serveur en ligne »
 - `src/Batteries.tsx` : niveau des batteries et alerte à 20 % et moins
+- `src/Dashboard.tsx` : données et communications, pour les administrateurs
 - `src/Logs.tsx` : journal du serveur en direct, pour les administrateurs
 - `src/Users.tsx` : comptes et droits, pour les administrateurs
 - `src/Map.tsx` : carte OpenStreetMap des positions, avec Leaflet

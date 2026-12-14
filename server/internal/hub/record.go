@@ -38,15 +38,34 @@ type Recorder interface {
 	CallEnded(Call)
 }
 
-type noRecorder struct{}
-
-func (noRecorder) TalkStarted(Talk)              {}
-func (noRecorder) TalkFrame(uint64, proto.Frame) {}
-func (noRecorder) TalkEnded(uint64)              {}
-func (noRecorder) CallEnded(Call)                {}
-
 // Record choisit qui reçoit l'activité. À appeler avant la première connexion.
-func (h *Hub) Record(r Recorder) { h.recorder = r }
+func (h *Hub) Record(r ...Recorder) { h.recorder = recorders(r) }
+
+type recorders []Recorder
+
+func (all recorders) TalkStarted(t Talk) {
+	for _, r := range all {
+		r.TalkStarted(t)
+	}
+}
+
+func (all recorders) TalkFrame(talk uint64, f proto.Frame) {
+	for _, r := range all {
+		r.TalkFrame(talk, f)
+	}
+}
+
+func (all recorders) TalkEnded(talk uint64) {
+	for _, r := range all {
+		r.TalkEnded(talk)
+	}
+}
+
+func (all recorders) CallEnded(c Call) {
+	for _, r := range all {
+		r.CallEnded(c)
+	}
+}
 
 func (s *Session) party() Party { return Party{s.Device, s.User, s.Label} }
 

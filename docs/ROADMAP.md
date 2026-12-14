@@ -45,7 +45,7 @@ Objectif : lever les risques avant d'écrire le produit.
 - [ ] LED de la radio : rouge clignotant déconnectée, vert continu en communication, si la PNC360S le permet.
 - [x] Rôles de la console : opérateur ou administrateur.
 - [x] Journaux de débogage dans la console, pour l'administrateur.
-- [ ] Tableau de bord : données consommées et communications par radio et par groupe.
+- [x] Tableau de bord : données consommées et communications par radio et par groupe.
 - [ ] Alarmes de maisons, d'appartements et de magasins dans la console, une fois le matériel choisi.
 
 ## Phase 3 — Console TENEZIS et licences (3 à 4 semaines)
