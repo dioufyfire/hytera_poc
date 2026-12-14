@@ -1,8 +1,9 @@
 # Prépare une radio branchée en USB à un PC Windows : installe PoC Pro, accorde ses droits et dépose
-# sa configuration. Équivalent de provision.sh. Lancé par preparer-radio.cmd.
+# sa configuration. Sur une radio déjà préparée, peut aussi ne mettre à jour que l'app. Équivalent de provision.sh. Lancé par preparer-radio.cmd.
 param(
     [string]$Url = 'wss://pocpro.tenezis.pro/v1/radio',
-    [string]$Apk = (Join-Path $PSScriptRoot 'PoC-Pro.apk')
+    [string]$Apk = (Join-Path $PSScriptRoot 'PoC-Pro.apk'),
+    [switch]$Update # met à jour l'app sans demander de jeton
 )
 $ErrorActionPreference = 'Stop'
 $package = 'com.tenezis.pocpro'
@@ -67,11 +68,23 @@ try {
         throw "l'ancienne app PTT (Shanli) est encore installée et prendrait le micro. Désinstallez-la, puis relancez."
     }
 
-    Write-Host 'Dans la console, ajoutez la radio avec ce numéro de série et copiez son jeton.'
-    $token = Read-Token
-    if (-not $token) { throw 'jeton vide.' }
-    $config = [IO.Path]::GetTempFileName()
-    [IO.File]::WriteAllText($config, (@{ url = $Url; device = $serial; token = $token } | ConvertTo-Json)) # UTF-8 sans BOM
+    $known = [bool](Invoke-Adb shell pm list packages $package)
+    if ($Update -and -not $known) { throw "PoC Pro n'est pas encore installé sur cette radio : préparez-la avec un jeton." }
+    $token = $null
+    if (-not $Update) {
+        if ($known) {
+            Write-Host 'PoC Pro est déjà installé. Appuyez sur Entrée pour le mettre à jour en gardant ses réglages,'
+            Write-Host 'ou collez un nouveau jeton.'
+        } else {
+            Write-Host 'Dans la console, ajoutez la radio avec ce numéro de série et copiez son jeton.'
+        }
+        $token = Read-Token
+        if (-not $token -and -not $known) { throw 'jeton vide.' }
+    }
+    if ($token) {
+        $config = [IO.Path]::GetTempFileName()
+        [IO.File]::WriteAllText($config, (@{ url = $Url; device = $serial; token = $token } | ConvertTo-Json)) # UTF-8 sans BOM
+    }
 
     Write-Host "Installation de l'app..."
     Invoke-Adb install -r $Apk | Out-Null
@@ -80,8 +93,10 @@ try {
     Invoke-Adb shell settings put secure location_providers_allowed +gps | Out-Null # allume le GPS
     # Sans cette exemption, Android coupe le réseau de l'app pendant les longues veilles.
     Invoke-Adb shell dumpsys deviceidle whitelist "+$package" | Out-Null
-    Invoke-Adb shell mkdir -p $folder | Out-Null
-    Invoke-Adb push $config "$folder/config.json" | Out-Null
+    if ($config) {
+        Invoke-Adb shell mkdir -p $folder | Out-Null
+        Invoke-Adb push $config "$folder/config.json" | Out-Null
+    }
     Invoke-Adb logcat -c | Out-Null
     # « -S » relance l'app pour qu'elle lise la nouvelle configuration.
     Invoke-Adb shell am start -S -n "$package/.MainActivity" | Out-Null
