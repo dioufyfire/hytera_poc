@@ -46,8 +46,12 @@ class Updater(
     /** Appelée sur le thread principal avec le champ « update » du serveur. */
     fun offer(json: JSONObject) {
         val offer = Offer(json.getInt("version"), json.optString("name"), json.getLong("size"), json.getString("sha256"))
-        if (offer.version <= installedVersion(context) || offer.version == working) return
-        if (preferences.getInt(failuresKey(offer.version), 0) >= MAX_FAILURES) {
+        if (offer.version <= installedVersion(context)) return
+        if (offer.version == working) { // proposée de nouveau : une confirmation a pu être ignorée
+            if (ready != null) installWhenIdle(offer)
+            return
+        }
+        if (preferences.getInt(failuresKey(offer.sha256), 0) >= MAX_FAILURES) {
             Log.w(TAG, "version ${offer.name} abandonnee apres $MAX_FAILURES echecs")
             return
         }
@@ -67,7 +71,7 @@ class Updater(
             main.post {
                 if (working != offer.version) return@post
                 if (file == null) {
-                    failed(offer.version, "fichier reçu différent de la version publiée")
+                    failed(offer, "fichier reçu différent de la version publiée")
                     return@post
                 }
                 ready = file
@@ -78,8 +82,10 @@ class Updater(
 
     private fun download(offer: Offer): File? {
         val dir = File(context.cacheDir, "mise-a-jour").apply { mkdirs() }
-        dir.listFiles()?.filter { it.name != "${offer.version}.apk" }?.forEach { it.delete() }
-        val file = File(dir, "${offer.version}.apk")
+        // Nommé par son empreinte : une version republiée avec le même numéro repart de zéro.
+        val name = "${offer.sha256.take(16)}.apk"
+        dir.listFiles()?.filter { it.name != name }?.forEach { it.delete() }
+        val file = File(dir, name)
         if (file.length() > offer.size) file.delete()
         if (file.length() < offer.size) {
             val url = config.url.replaceFirst("wss://", "https://").substringBefore("/v1/") + "/v1/app?version=${offer.version}"
@@ -120,15 +126,15 @@ class Updater(
         Log.i(TAG, "installation de ${offer.name}")
         report("install", null)
         try {
-            install(file, offer.version)
+            install(file, offer)
         } catch (e: IOException) {
-            failed(offer.version, "installation impossible : ${e.message}")
+            failed(offer, "installation impossible : ${e.message}")
         } catch (e: SecurityException) {
-            failed(offer.version, "installation refusée : ${e.message}")
+            failed(offer, "installation refusée : ${e.message}")
         }
     }
 
-    private fun install(file: File, version: Int) {
+    private fun install(file: File, offer: Offer) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)
@@ -139,14 +145,14 @@ class Updater(
                 session.fsync(out)
             }
             val action = "${context.packageName}.INSTALLE"
-            context.applicationContext.registerReceiver(Result(version), IntentFilter(action))
-            val intent = PendingIntent.getBroadcast(context, version, Intent(action).setPackage(context.packageName), PendingIntent.FLAG_UPDATE_CURRENT)
+            context.applicationContext.registerReceiver(Result(offer), IntentFilter(action))
+            val intent = PendingIntent.getBroadcast(context, offer.version, Intent(action).setPackage(context.packageName), PendingIntent.FLAG_UPDATE_CURRENT)
             session.commit(intent.intentSender)
         }
     }
 
     /** Réponse d'Android. En cas de succès, l'app est arrêtée puis relancée par BootReceiver. */
-    private inner class Result(private val version: Int) : BroadcastReceiver() {
+    private inner class Result(private val offer: Offer) : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
                 PackageInstaller.STATUS_PENDING_USER_ACTION -> {
@@ -160,23 +166,24 @@ class Updater(
                 else -> {
                     context.unregisterReceiver(this)
                     val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "erreur $status"
-                    failed(version, message)
+                    failed(offer, message)
                 }
             }
         }
     }
 
-    private fun failed(version: Int, reason: String) {
+    private fun failed(offer: Offer, reason: String) {
         Log.w(TAG, "mise a jour refusee : $reason")
-        preferences.edit().putInt(failuresKey(version), preferences.getInt(failuresKey(version), 0) + 1).apply()
-        if (working == version) working = 0
+        val key = failuresKey(offer.sha256)
+        preferences.edit().putInt(key, preferences.getInt(key, 0) + 1).apply()
+        if (working == offer.version) working = 0
         report("failed", reason)
     }
 
     companion object {
         private const val IDLE_CHECK_MS = 15_000L
         private const val MAX_FAILURES = 3
-        private fun failuresKey(version: Int) = "echecs-$version"
+        private fun failuresKey(sha256: String) = "echecs-${sha256.take(16)}"
 
         fun installedVersion(context: Context): Int {
             @Suppress("DEPRECATION")

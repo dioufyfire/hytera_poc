@@ -10,8 +10,8 @@ Messages JSON, en texte. JSON remplace le Protobuf prévu au départ : ces messa
 
 ### Connexion
 
-1. La radio envoie, dans les 5 secondes : `{"type":"auth","device":"NUMERO","token":"JETON"}`
-2. Le serveur répond `welcome` avec `session`, `voice_key` (clé AES-128 en base64), `udp_port`, `groups`, `locate` et `texts` (réponses rapides proposées sur la radio), ou `error` avec le code `auth` puis ferme.
+1. La radio envoie, dans les 5 secondes : `{"type":"auth","device":"NUMERO","token":"JETON","version":74,"version_name":"0.1.74"}`. `version` est le numéro de version Android de l'app (versionCode) ; une app plus ancienne ne l'envoie pas.
+2. Le serveur répond `welcome` avec `session`, `voice_key` (clé AES-128 en base64), `udp_port`, `groups`, `locate`, `texts` (réponses rapides proposées sur la radio) et `update` si une version plus récente de l'app est publiée pour elle, ou `error` avec le code `auth` puis ferme.
 
 Une seule connexion par radio : la nouvelle remplace l'ancienne, qui reçoit `error` / `replaced`. Le serveur envoie un ping WebSocket toutes les 30 secondes.
 
@@ -32,6 +32,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `text_received`, `text_read` | `text.id` | signale qu'un message est arrivé, puis lu |
 | `position` | `position` | dernière position, seulement si `welcome` contenait `locate` à vrai |
 | `battery` | `battery` | niveau de la batterie : `level` en pourcentage et `charging` ; envoyé à la connexion et à chaque changement |
+| `update_status` | `update_status` | avancement d'une mise à jour : `state` vaut `download`, `install`, `confirm` (Android attend une confirmation sur la radio) ou `failed`, avec `reason` |
 
 ### Serveur vers radio
 
@@ -54,6 +55,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `sos` | `alarm` | une autre radio est en détresse |
 | `sos_received` | `alarm`, `key` | le serveur a enregistré votre SOS |
 | `sos_cleared` | `alarm`, `by`, `key` pour la radio en détresse | un responsable a pris l'alerte en charge |
+| `update` | `update` | nouvelle version de l'app à installer : `version`, `name`, `size` et `sha256` ; envoyé à la publication |
 | `error` | `code` | `auth`, `group`, `bad_message`, `replaced`, `updated` |
 
 ### Règles de parole
@@ -62,6 +64,12 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 - Une priorité strictement supérieure prend la parole à l'orateur en cours.
 - La parole est retirée après 60 secondes, ou après 3 secondes sans voix.
 - `floor_idle` peut arriver avant les derniers paquets voix : la radio finit de jouer sa réserve.
+
+## Mise à jour de l'app
+
+La radio télécharge la version proposée par `GET /v1/app?version=N`, avec les en-têtes `X-Device: NUMERO` et `Authorization: Bearer JETON`. Le serveur accepte `Range` pour reprendre un téléchargement coupé, et répond 404 si cette version n'est plus publiée pour la radio. La radio vérifie la taille et l'empreinte SHA-256, puis installe quand personne ne parle, sans appel ni SOS. Android refuse un APK signé par une autre clé que l'app installée.
+
+L'installation se fait sans confirmation quand l'app est propriétaire de l'appareil, réglé une fois par USB. Une fois installée, l'app redémarre et se reconnecte avec sa nouvelle `version`.
 
 ## Appel privé
 
