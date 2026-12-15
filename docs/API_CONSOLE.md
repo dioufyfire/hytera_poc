@@ -24,6 +24,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `GET /api/alarms` | | alertes SOS, en cours et traitées, de la plus récente à la plus ancienne ; les 500 dernières sont gardées |
 | `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
 | `POST /api/alerts/{id}/seen` | | marque une alerte automatique comme vue ; elle reste affichée jusqu'à ce que sa cause cesse |
+| `GET /api/report` | `?from=` et `to=`, jours au format `2026-12-15`, `group=` facultatif | rapport d'activité des radios du groupe, ou de toutes, du premier au dernier jour compris (92 jours au plus) : par radio `talks`, `talk_ms`, `calls`, `sos`, `alerts` et `meters` (chemin parcouru), puis la liste des SOS (`alarms`) et des alertes automatiques (`alerts`, avec `ended` et `seen_at`) ; les jours sont en temps universel |
 | `POST /api/zones` | `name`, `kind`, `points`, `all`, `groups` | ajoute une zone et la renvoie avec son `id` (admin), voir plus bas |
 | `PUT /api/zones/{id}` | les mêmes champs | remplace une zone (admin) |
 | `DELETE /api/zones/{id}` | | supprime une zone et ses alertes (admin) |
@@ -59,7 +60,7 @@ La console redemande `state` toutes les 2 secondes, et tout de suite après un m
 
 ## Alertes automatiques
 
-Le serveur les vérifie toutes les 15 secondes et les met dans `state.alerts` : `id`, `device`, `label`, `kind`, `value`, `since` et `seen_by` une fois vue. Une alerte disparaît d'elle-même quand sa cause cesse, et aucune n'est gardée au redémarrage.
+Le serveur les vérifie toutes les 15 secondes et les met dans `state.alerts`. Une alerte finie est ajoutée à `alerts.jsonl`, à côté des réglages, pour les rapports. Dans `state.alerts`, chaque alerte porte : `id`, `device`, `label`, `kind`, `value`, `since`, puis `seen_by` et `seen_at` une fois vue. Une alerte disparaît d'elle-même quand sa cause cesse ; celles en cours ne sont pas gardées au redémarrage.
 
 | `kind` | Cause | `value` |
 |---|---|---|

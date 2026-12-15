@@ -69,6 +69,7 @@ func (a *API) Handler() http.Handler {
 		"POST /api/alarms/{id}/ack":   a.ackAlarm,
 		"POST /api/alerts/{id}/seen":  a.seeAlert,
 		"GET /api/devices/{id}/track": a.showTrack,
+		"GET /api/report":             a.showReport,
 	} {
 		mux.HandleFunc(pattern, a.private(false, h))
 	}

@@ -194,6 +194,7 @@ func serve(args []string) error {
 	}()
 	batteries := battery.New()
 	alerts := watch.New(st, h, positions, batteries, log, time.Now)
+	alerts.Record(filepath.Join(filepath.Dir(*data), "alerts.jsonl"))
 	go func() {
 		for range time.Tick(15 * time.Second) {
 			alerts.Check()

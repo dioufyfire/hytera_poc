@@ -17,6 +17,7 @@ import { Messages } from './Messages'
 import { PasswordDialog } from './PasswordDialog'
 import { Replay } from './Replay'
 import { Zones } from './Zones'
+import { Reports } from './Reports'
 import { RecordingDialog } from './RecordingDialog'
 import { ServerStatus, type Pulse } from './ServerStatus'
 import { TextsDialog } from './TextsDialog'
@@ -40,7 +41,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
-  const [view, setView] = useState<'list' | 'map' | 'zones' | 'messages' | 'history' | 'users' | 'logs' | 'dashboard' | 'app'>('list')
+  const [view, setView] = useState<'list' | 'map' | 'zones' | 'reports' | 'messages' | 'history' | 'users' | 'logs' | 'dashboard' | 'app'>('list')
   const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
   const [announcing, setAnnouncing] = useState(false) // annonce générale ouverte
   const admin = !state.operator
@@ -156,13 +157,14 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
               Messages{unseen > 0 && <b className="badge">{unseen}<span className="hidden"> non vus</span></b>}
             </button>
             <button aria-pressed={view === 'history'} onClick={() => setView('history')}>Historique</button>
+            <button aria-pressed={view === 'reports'} onClick={() => setView('reports')}>Rapports</button>
             {admin && <button aria-pressed={view === 'dashboard'} onClick={() => setView('dashboard')}>Tableau de bord</button>}
             {admin && <button aria-pressed={view === 'users'} onClick={() => { setSelected(0); setView('users') }}>Comptes</button>}
             {admin && <button aria-pressed={view === 'app'} onClick={() => { setSelected(0); setView('app') }}>Application</button>}
             {admin && <button aria-pressed={view === 'logs'} onClick={() => { setSelected(0); setView('logs') }}>Journal</button>}
           </nav>
           <div className="heading">
-            <h1>{shownView === 'users' ? 'Comptes de la console' : shownView === 'logs' ? 'Journal du serveur' : shownView === 'app' ? 'Application des radios' : shownView === 'zones' ? 'Zones' : group?.name ?? 'Toutes les radios'}</h1>
+            <h1>{shownView === 'users' ? 'Comptes de la console' : shownView === 'logs' ? 'Journal du serveur' : shownView === 'app' ? 'Application des radios' : shownView === 'zones' ? 'Zones' : shownView === 'reports' ? 'Rapports' : group?.name ?? 'Toutes les radios'}</h1>
             {group && (
               <>
                 {listening !== group.id && <button className="primary" onClick={() => setListening(group.id)}>Écouter</button>}
@@ -180,6 +182,8 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
           </div>
           {shownView === 'map' ? (
             replay ? <Replay devices={state.devices} onClose={() => setReplay(false)} /> : <Map devices={devices} zones={state.zones} sos={sos} focus={focus} onReplay={() => setReplay(true)} />
+          ) : shownView === 'reports' ? (
+            <Reports brand={brand} group={group} />
           ) : shownView === 'zones' ? (
             <Zones zones={state.zones} groups={state.groups} devices={state.devices} admin={admin} refresh={refresh} />
           ) : shownView === 'messages' ? (

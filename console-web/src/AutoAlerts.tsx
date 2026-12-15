@@ -6,7 +6,7 @@ import { Dialog, useAction } from './ui'
 const REQUEST = 'Batterie faible. Merci de mettre la radio en charge.'
 const duration = (minutes: number) => minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
 
-function describe(a: AutoAlert) {
+export function describe(a: Pick<AutoAlert, 'kind' | 'value' | 'zone'>) {
   switch (a.kind) {
     case 'battery': return `batterie à ${a.value} %`
     case 'offline': return `hors ligne depuis ${duration(a.value)}`

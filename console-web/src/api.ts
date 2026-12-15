@@ -58,6 +58,12 @@ export type Zone = { id: number; name: string; kind: 'forbidden' | 'site'; point
 /** Seuils des alertes automatiques, 0 : coupée. Heures de service au format 07:30, vides : toujours. */
 export type Rules = { battery: number; offline: number; stop: number; speed: number; start: string; end: string }
 
+/** Activité d'une radio sur la période d'un rapport. */
+export type DeviceReport = { id: string; label: string; talks: number; talk_ms: number; calls: number; sos: number; alerts: number; meters: number }
+
+/** Rapport d'activité, du jour from au jour to compris. Les alertes portent ended et seen_at une fois finies ou vues. */
+export type ActivityReport = { from: string; to: string; devices: DeviceReport[]; alarms: Alarm[]; alerts: (AutoAlert & { ended?: string; seen_at?: string })[] }
+
 /** La console dans les groupes, et les réponses rapides des radios. */
 export type Console = { label: string; priority: number; texts: string[] }
 
@@ -199,6 +205,7 @@ export const api = {
   app: () => call<AppStatus>('GET', '/app'),
   seeAlert: (id: number) => call('POST', `/alerts/${id}/seen`),
   setRules: (r: Rules) => call('PUT', '/rules', r),
+  report: (from: string, to: string, group: number) => call<ActivityReport>('GET', `/report?from=${from}&to=${to}${group ? `&group=${group}` : ''}`),
   addZone: (z: Omit<Zone, 'id'>) => call<Zone>('POST', '/zones', z),
   setZone: (z: Zone) => call('PUT', `/zones/${z.id}`, z),
   removeZone: (id: number) => call('DELETE', `/zones/${id}`),

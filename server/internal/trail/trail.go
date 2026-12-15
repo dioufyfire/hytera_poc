@@ -162,6 +162,39 @@ func (l *Log) Purge() {
 	}
 }
 
+// Distances renvoie le chemin parcouru par chaque radio, en mètres, jour par jour de from à to compris
+// (en temps universel). Le trajet d'une nuit est coupé à minuit, ce qui change très peu le total.
+func (l *Log) Distances(from, to time.Time) (map[string]float64, error) {
+	out := map[string]float64{}
+	for day := from.UTC().Truncate(24 * time.Hour); !day.After(to); day = day.Add(24 * time.Hour) {
+		f, err := os.Open(l.path(day))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		trips := map[string][]Point{}
+		scan := bufio.NewScanner(f)
+		for scan.Scan() {
+			var p line
+			if json.Unmarshal(scan.Bytes(), &p) == nil {
+				trips[p.Device] = append(trips[p.Device], Point{p.Lat, p.Lon, p.Accuracy, p.Speed, time.Unix(p.At, 0)})
+			}
+		}
+		err = scan.Err()
+		f.Close()
+		if err != nil {
+			return nil, err
+		}
+		for device, points := range trips {
+			slices.SortStableFunc(points, func(a, b Point) int { return a.At.Compare(b.At) })
+			out[device] += Distance(points)
+		}
+	}
+	return out, nil
+}
+
 // Distance renvoie la longueur d'un trajet en mètres, sans les points trop imprécis qui le feraient zigzaguer.
 func Distance(points []Point) float64 {
 	var total float64

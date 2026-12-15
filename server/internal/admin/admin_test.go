@@ -76,11 +76,13 @@ func newBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
+	alerts := watch.New(st, h, positions, batteries, log, time.Now)
+	alerts.Record(filepath.Join(t.TempDir(), "alerts.jsonl"))
 	updates, err := update.Open(filepath.Join(t.TempDir(), "app"), h.Send, log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, power: batteries, api: New(st, h, alarms, positions, batteries, messages, past, journal.New(), counts, updates, watch.New(st, h, positions, batteries, log, time.Now), tracks, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
+	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, power: batteries, api: New(st, h, alarms, positions, batteries, messages, past, journal.New(), counts, updates, alerts, tracks, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
 		fmt.Fprint(w, group, valid())
 	}, false, log).Handler()}
 }
@@ -132,7 +134,7 @@ func TestToutExigeUneConnexion(t *testing.T) {
 	for _, c := range []string{
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
-		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "GET /api/alarms", "POST /api/alarms/1/ack", "POST /api/alerts/1/seen", "GET /api/devices/A/track",
+		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "GET /api/alarms", "POST /api/alarms/1/ack", "POST /api/alerts/1/seen", "GET /api/devices/A/track", "GET /api/report",
 		"PUT /api/rules", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
@@ -643,4 +645,40 @@ func TestZonesDansLaConsole(t *testing.T) {
 	if len(got.Zones) != 0 {
 		t.Fatalf("zone non supprimée : %+v", got.Zones)
 	}
+}
+
+func TestRapport(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	b.call("POST", "/api/devices", `{"id":"A","label":"Awa","groups":[1]}`, 201, nil)
+	b.call("POST", "/api/groups", `{"name":"Nuit"}`, 201, nil)
+	b.call("POST", "/api/devices", `{"id":"B","label":"Binta","groups":[2]}`, 201, nil)
+	s := &hub.Session{Device: "A", Label: "Awa", Allowed: []uint16{1}}
+	b.hub.Connect(s, &peer{}, func() {})
+	b.alarms.Raise(s, "cle", "lone_worker")
+	b.where.Set("A", proto.Position{Lat: 14.700, Lon: -17.4, Accuracy: 5, Age: 2})
+	b.where.Set("A", proto.Position{Lat: 14.701, Lon: -17.4, Accuracy: 5})
+	b.power.Set("A", proto.Battery{Level: 5})
+	b.call("PUT", "/api/rules", `{"battery":15,"offline":0,"stop":0,"speed":0,"start":"","end":""}`, 204, nil) // lève l'alerte
+	b.power.Set("A", proto.Battery{Level: 80})
+	b.call("PUT", "/api/rules", `{"battery":15,"offline":0,"stop":0,"speed":0,"start":"","end":""}`, 204, nil) // la finit
+
+	today := time.Now().UTC().Format(time.DateOnly)
+	var got report
+	b.call("GET", "/api/report?from="+today+"&to="+today+"&group=1", "", 200, &got)
+	if len(got.Devices) != 1 || got.Devices[0].ID != "A" || got.Devices[0].SOS != 1 || got.Devices[0].Alerts != 1 {
+		t.Fatalf("rapport : %+v", got)
+	}
+	if m := got.Devices[0].Meters; m < 100 || m > 120 {
+		t.Errorf("distance : %.0f m", m)
+	}
+	if len(got.Alarms) != 1 || got.Alarms[0].Reason != "lone_worker" || len(got.Alerts) != 1 || got.Alerts[0].Ended.IsZero() {
+		t.Errorf("SOS et alertes : %+v %+v", got.Alarms, got.Alerts)
+	}
+	b.call("GET", "/api/report?from="+today+"&to="+today, "", 200, &got)
+	if len(got.Devices) != 2 {
+		t.Errorf("toutes les radios : %+v", got.Devices)
+	}
+	b.call("GET", "/api/report?from=2026-01-01&to=2026-12-31", "", 400, nil)
+	b.call("GET", "/api/report?from="+today+"&to=2020-01-01", "", 400, nil)
 }

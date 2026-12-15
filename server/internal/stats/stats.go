@@ -260,16 +260,20 @@ func (c *Counter) purge() {
 // Report additionne les derniers jours, aujourd'hui compris, pour un groupe ou pour tous (0). Les jours
 // sont en temps universel.
 func (c *Counter) Report(days int, group uint16) Report {
+	end, _ := time.Parse(dayFormat, c.date())
+	return c.Between(end.AddDate(0, 0, 1-days), end, group)
+}
+
+// Between additionne les jours de first à last compris, au format de time.Parse en temps universel.
+func (c *Counter) Between(first, last time.Time, group uint16) Report {
 	total := map[key]*Count{}
 	out := Report{Rows: []Row{}, Days: []Day{}}
 	c.mu.Lock()
-	today := c.date()
 	known := maps.Clone(c.ended)
 	known[c.day] = c.rows()
 	c.mu.Unlock()
-	end, _ := time.Parse(dayFormat, today)
-	for i := days - 1; i >= 0; i-- {
-		d := Day{Day: end.AddDate(0, 0, -i).Format(dayFormat)}
+	for day := first.UTC().Truncate(24 * time.Hour); !day.After(last); day = day.AddDate(0, 0, 1) {
+		d := Day{Day: day.Format(dayFormat)}
 		found, ok := known[d.Day]
 		if !ok {
 			found = c.load(d.Day)
