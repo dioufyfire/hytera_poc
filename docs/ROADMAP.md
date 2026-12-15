@@ -47,7 +47,7 @@ Objectif : lever les risques avant d'écrire le produit.
 - [x] Journaux de débogage dans la console, pour l'administrateur.
 - [x] Tableau de bord : données consommées et communications par radio et par groupe.
 - [ ] Alarmes de maisons, d'appartements et de magasins dans la console, une fois le matériel choisi.
-- [ ] Mise à jour de l'app à distance (OTA) : dépôt d'une version dans la console, téléchargement et installation par les radios, suivi des versions. L'installation sans confirmation demande un réglage de chaque radio par USB, une seule fois.
+- [x] Mise à jour de l'app à distance (OTA) : dépôt d'une version dans la console, téléchargement et installation par les radios, suivi des versions. L'installation sans confirmation demande un réglage de chaque radio par USB, une seule fois.
 - [ ] Batterie, première étape : mesurer la baisse de niveau par heure et par radio, regrouper les signaux de présence (aujourd'hui 15, 20 et 30 s, chacun de son côté), espacer le GPS quand la radio ne bouge pas.
 - [ ] Batterie, deuxième étape : laisser le processeur dormir entre deux signaux, sans retarder les appels ni les SOS.
 - [ ] 3G, première étape : type de réseau visible dans la console et le journal, réserve de son plus grande et débit réduit en 3G.

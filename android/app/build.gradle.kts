@@ -1,6 +1,10 @@
 // AGP 9 compile Kotlin sans plugin supplémentaire.
 plugins { id("com.android.application") version "9.1.0" }
 
+// Nombre de commits : augmente à chaque modification, sans rien à retenir.
+val build = providers.exec { commandLine("git", "rev-list", "--count", "HEAD"); isIgnoreExitValue = true }
+    .standardOutput.asText.get().trim().toIntOrNull() ?: 1
+
 android {
     namespace = "com.tenezis.pocpro"
     compileSdk = 36
@@ -9,8 +13,8 @@ android {
         applicationId = "com.tenezis.pocpro"
         minSdk = 24
         targetSdk = 24 // radios sous Android 7 et 8, installation par ADB
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = build // croissant : la mise à jour à distance refuse une version plus ancienne
+        versionName = "0.1.$build"
         ndk { abiFilters += "armeabi-v7a" } // la PNC360S est en 32 bits uniquement
         externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release" } }
     }

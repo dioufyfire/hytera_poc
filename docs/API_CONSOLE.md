@@ -28,6 +28,9 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `POST /api/groups` | `name` | ajoute un groupe (admin) |
 | `PUT /api/groups/{id}` | `name` | renomme un groupe (admin) |
 | `DELETE /api/groups/{id}` | | supprime le groupe et le retire des radios (admin) |
+| `GET /api/app` | | version de l'app publiée (`release`, null sans version) et, pour chaque radio connectée depuis le démarrage du serveur, sa version et l'état de sa mise à jour (admin) |
+| `PUT /api/app` | APK brut, 100 Mo au plus ; `?devices=A,B` facultatif | publie une version pour toutes les radios ou seulement celles-ci (admin) |
+| `DELETE /api/app` | | retire la version publiée ; les radios qui ne l'ont pas encore gardent la leur (admin) |
 | `GET /api/brand` | | nom `name`, couleur `color` et version `logo` du logo (vide sans logo), lisible sans connexion |
 | `GET /api/brand/logo` | `?v=` facultatif | image du logo, lisible sans connexion |
 | `PUT /api/brand` | `name`, `color` | nom de la société et couleur au format `#rrggbb` (admin) |

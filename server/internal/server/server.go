@@ -10,6 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +26,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
+	"github.com/dioufyfire/hytera_poc/server/internal/update"
 )
 
 const (
@@ -34,16 +38,17 @@ const (
 )
 
 type Server struct {
-	store *store.Store
-	hub   *hub.Hub
-	alarm *alarm.Center
-	where *position.Tracker
-	power *battery.Tracker
-	texts *message.Center
-	stats *stats.Counter
-	udp   *net.UDPConn
-	port  int // port UDP annoncé aux radios
-	log   *slog.Logger
+	store   *store.Store
+	hub     *hub.Hub
+	alarm   *alarm.Center
+	where   *position.Tracker
+	power   *battery.Tracker
+	texts   *message.Center
+	stats   *stats.Counter
+	updates *update.Center
+	udp     *net.UDPConn
+	port    int // port UDP annoncé aux radios
+	log     *slog.Logger
 
 	mu    sync.RWMutex
 	conns map[uint32]*conn // par session
@@ -51,16 +56,17 @@ type Server struct {
 
 // New prépare le serveur. advertisedPort est le port UDP vu par les radios
 // (0 : celui de udp), différent seulement derrière une redirection de port.
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, texts *message.Center, counts *stats.Counter, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, texts *message.Center, counts *stats.Counter, updates *update.Center, udp *net.UDPConn, advertisedPort int, log *slog.Logger) *Server {
 	if advertisedPort == 0 {
 		advertisedPort = udp.LocalAddr().(*net.UDPAddr).Port
 	}
-	return &Server{store: st, hub: h, alarm: alarms, where: positions, power: batteries, texts: texts, stats: counts, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
+	return &Server{store: st, hub: h, alarm: alarms, where: positions, power: batteries, texts: texts, stats: counts, updates: updates, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/radio", s.radio)
+	mux.HandleFunc("GET /v1/app", s.app)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	return mux
 }
@@ -134,7 +140,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 	defer ws.CloseNow()
 	ws.SetReadLimit(readLimit)
 
-	settings, ok := s.authenticate(r.Context(), ws)
+	settings, auth, ok := s.authenticate(r.Context(), ws)
 	if !ok {
 		return
 	}
@@ -166,6 +172,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		c.Control(proto.Message{
 			Type: proto.TypeWelcome, Session: c.session.ID, VoiceKey: key, UDPPort: s.port, Groups: groups,
 			Locate: !device.NoLocation, Texts: s.store.Console().Texts,
+			Update: s.updates.Connected(device.ID, auth.Version, auth.VersionName),
 		})
 	})
 	// Un administrateur a pu modifier la radio pendant la connexion.
@@ -183,6 +190,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 	var reason error
 	defer func() {
 		s.hub.Disconnect(c.session)
+		s.updates.Disconnected(device.ID)
 		s.mu.Lock()
 		delete(s.conns, c.session.ID)
 		s.mu.Unlock()
@@ -196,24 +204,24 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 	reason = s.readLoop(ctx, ws, c, log)
 }
 
-func (s *Server) authenticate(ctx context.Context, ws *websocket.Conn) (store.Settings, bool) {
+func (s *Server) authenticate(ctx context.Context, ws *websocket.Conn) (store.Settings, proto.Message, bool) {
 	ctx, cancel := context.WithTimeout(ctx, authTimeout)
 	defer cancel()
 	var m proto.Message
 	kind, data, err := ws.Read(ctx)
 	if err != nil {
-		return store.Settings{}, false
+		return store.Settings{}, m, false
 	}
 	if kind == websocket.MessageText && json.Unmarshal(data, &m) == nil && m.Type == proto.TypeAuth {
 		if settings, ok := s.store.Authenticate(m.Device, m.Token); ok {
-			return settings, true
+			return settings, m, true
 		}
 	}
 	s.log.Warn("authentification refusée", "radio", m.Device)
 	data, _ = json.Marshal(proto.Message{Type: proto.TypeError, Code: proto.ErrAuth})
 	ws.Write(ctx, websocket.MessageText, data)
 	ws.Close(websocket.StatusPolicyViolation, proto.ErrAuth)
-	return store.Settings{}, false
+	return store.Settings{}, m, false
 }
 
 func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log *slog.Logger) error {
@@ -249,6 +257,10 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 			c.uplink.report(log)
 			c.mu.Unlock()
 			s.hub.Release(c.session)
+		case proto.TypeUpdateStatus:
+			if m.Status != nil && len(m.Status.State) < 20 && len(m.Status.Reason) < 300 {
+				s.updates.Report(c.session.Device, *m.Status)
+			}
 		case proto.TypeContacts:
 			s.hub.Contacts(c.session)
 		case proto.TypeCall:
@@ -290,5 +302,38 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 		default:
 			c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
 		}
+	}
+}
+
+// app envoie l'APK publié à une radio, avec son numéro de série et son jeton dans les en-têtes.
+// Les demandes partielles (Range) permettent de reprendre un téléchargement coupé.
+func (s *Server) app(w http.ResponseWriter, r *http.Request) {
+	device := r.Header.Get("X-Device")
+	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if _, ok := s.store.Authenticate(device, token); !ok {
+		http.Error(w, "radio inconnue", http.StatusUnauthorized)
+		return
+	}
+	version, _ := strconv.Atoi(r.URL.Query().Get("version"))
+	path, ok := s.updates.APK(device, version)
+	if !ok {
+		http.Error(w, "version non publiée", http.StatusNotFound)
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		http.Error(w, "version non publiée", http.StatusNotFound)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		http.Error(w, "lecture impossible", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+	http.ServeContent(w, r, "pocpro.apk", info.ModTime(), f)
+	if r.Header.Get("Range") == "" || strings.HasPrefix(r.Header.Get("Range"), "bytes=0-") {
+		s.log.Info("application téléchargée", "radio", device, "version", version)
 	}
 }

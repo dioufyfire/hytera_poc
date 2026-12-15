@@ -33,7 +33,17 @@ Depuis un PC Windows, créer d'abord un kit avec la dernière app compilée, pui
 windows/creer-kit.sh
 ```
 
-Toutes les radios doivent recevoir une app compilée sur le même poste : Android refuse une mise à jour signée par un autre.
+Toutes les radios doivent recevoir une app compilée sur le même poste : Android refuse une mise à jour signée par un autre. Sauvegarder `~/.android/debug.keystore` : sans lui, plus aucune radio ne pourra être mise à jour.
+
+## Mise à jour à distance
+
+Une fois la radio préparée avec cette version, les suivantes se publient depuis la console, onglet Application, avec l'APK de `app/build/outputs/apk/debug`. Le numéro de version suit le nombre de commits : compiler après le dernier commit. Pour essayer d'abord, publier pour une ou deux radios seulement.
+
+La préparation rend l'app propriétaire de l'appareil (`dpm set-device-owner`), ce qui permet d'installer sans confirmation. Android le refuse si un compte existe sur la radio : elle demande alors de confirmer chaque installation. Avant de désinstaller l'app, lui faire rendre ce rôle, radio branchée :
+
+```bash
+adb shell am broadcast -a com.tenezis.pocpro.RENDRE_LA_RADIO -n com.tenezis.pocpro/.OwnerRelease
+```
 
 Avec un serveur de test, ajouter le chemin de son certificat. L'app n'accepte alors que ce certificat.
 
@@ -65,6 +75,7 @@ Le GPS a besoin du ciel : à l'intérieur, la console garde la dernière positio
 - `BatteryWatch` : niveau de la batterie, envoyé à la console
 - `Led` : LED rouge clignotante hors connexion, verte pendant une communication
 - `Locator` : position GPS
+- `Updater` et `Owner` : mise à jour à distance
 - `MainActivity` et `PttState` : écran
 - `HardwareKeys` : touches de la PNC360S
 - `Config`, `provision.sh` et `windows/` : préparation d'une radio

@@ -11,11 +11,12 @@ const (
 	TypeRelease = "floor_release"
 	TypeSOS     = "sos" // aussi du serveur vers les radios du groupe
 
-	TypePosition = "position"
-	TypeBattery  = "battery"
-	TypeContacts = "contacts" // aussi la réponse du serveur
-	TypeCall     = "call"
-	TypeHangUp   = "call_end"
+	TypePosition     = "position"
+	TypeBattery      = "battery"
+	TypeUpdateStatus = "update_status"
+	TypeContacts     = "contacts" // aussi la réponse du serveur
+	TypeCall         = "call"
+	TypeHangUp       = "call_end"
 
 	TypeText         = "text" // message écrit, dans les deux sens
 	TypeTextReceived = "text_received"
@@ -23,6 +24,7 @@ const (
 
 	// Serveur vers radio.
 	TypeWelcome  = "welcome"
+	TypeUpdate   = "update" // nouvelle version de l'application à installer
 	TypeJoined   = "joined"
 	TypePresence = "presence"
 	TypeGranted  = "floor_granted"
@@ -104,12 +106,31 @@ type Text struct {
 	Age   int    `json:"age,omitempty"` // secondes écoulées depuis l'envoi
 }
 
+// Update propose une version de l'application, à télécharger à /v1/app?version=.
+type Update struct {
+	Version int    `json:"version"`
+	Name    string `json:"name"`
+	Size    int    `json:"size"`
+	SHA256  string `json:"sha256"`
+}
+
+// UpdateStatus est envoyé par la radio pendant une mise à jour.
+type UpdateStatus struct {
+	State  string `json:"state"` // download, install, failed
+	Reason string `json:"reason,omitempty"`
+}
+
 // Message est l'enveloppe unique des messages de contrôle : seuls les champs utiles au type sont remplis.
 type Message struct {
 	Type string `json:"type"`
 
 	Device string `json:"device,omitempty"` // auth
 	Token  string `json:"token,omitempty"`  // auth
+
+	Version     int           `json:"version,omitempty"`       // auth : versionCode de l'application
+	VersionName string        `json:"version_name,omitempty"`  // auth
+	Update      *Update       `json:"update,omitempty"`        // welcome, update
+	Status      *UpdateStatus `json:"update_status,omitempty"` // update_status
 
 	Group uint16 `json:"group,omitempty"` // join, joined, presence, floor_*, call_started
 

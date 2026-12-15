@@ -19,6 +19,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
+	"github.com/dioufyfire/hytera_poc/server/internal/update"
 )
 
 const maxBody = 64 << 10
@@ -33,6 +34,7 @@ type API struct {
 	history  *history.Recorder
 	journal  *journal.Journal
 	stats    *stats.Counter
+	updates  *update.Center
 	voice    Voice
 	log      *slog.Logger
 	sessions *sessions
@@ -40,8 +42,8 @@ type API struct {
 	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, counts *stats.Counter, voice Voice, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, stats: counts, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, counts *stats.Counter, updates *update.Center, voice Voice, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, stats: counts, updates: updates, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
 }
 
 func (a *API) Handler() http.Handler {
@@ -74,6 +76,9 @@ func (a *API) Handler() http.Handler {
 		"DELETE /api/groups/{id}":         a.removeGroup,
 		"PUT /api/console":                a.setConsole,
 		"PUT /api/recording":              a.setRecording,
+		"GET /api/app":                    a.showApp,
+		"PUT /api/app":                    a.publishApp,
+		"DELETE /api/app":                 a.withdrawApp,
 		"PUT /api/brand":                  a.setBrand,
 		"PUT /api/brand/logo":             a.setLogo,
 		"DELETE /api/brand/logo":          a.removeLogo,

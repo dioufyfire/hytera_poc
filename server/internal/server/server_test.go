@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -10,7 +11,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -28,18 +31,20 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/server"
 	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
+	"github.com/dioufyfire/hytera_poc/server/internal/update"
 )
 
 // bench démarre un vrai serveur (TLS et UDP) sur la machine locale.
 type bench struct {
-	t      *testing.T
-	store  *store.Store
-	server *server.Server
-	alarm  *alarm.Center
-	where  *position.Tracker
-	power  *battery.Tracker
-	stats  *stats.Counter
-	http   *httptest.Server
+	t       *testing.T
+	store   *store.Store
+	server  *server.Server
+	alarm   *alarm.Center
+	where   *position.Tracker
+	power   *battery.Tracker
+	updates *update.Center
+	stats   *stats.Counter
+	http    *httptest.Server
 }
 
 func newBench(t *testing.T) *bench {
@@ -65,10 +70,14 @@ func newBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	h.Record(counts)
-	s := server.New(st, h, alarms, positions, batteries, messages, counts, udp, 0, log)
+	updates, err := update.Open(filepath.Join(t.TempDir(), "app"), h.Send, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := server.New(st, h, alarms, positions, batteries, messages, counts, updates, udp, 0, log)
 	ctx, cancel := context.WithCancel(context.Background())
 	go s.Run(ctx)
-	b := &bench{t, st, s, alarms, positions, batteries, counts, httptest.NewTLSServer(s.Handler())}
+	b := &bench{t, st, s, alarms, positions, batteries, updates, counts, httptest.NewTLSServer(s.Handler())}
 	t.Cleanup(func() { cancel(); b.http.CloseClientConnections(); b.http.Close() })
 	return b
 }
@@ -208,6 +217,93 @@ func TestVoixEntreRadiosUDPEtRepli(t *testing.T) {
 	}
 	if a, c := rows["A"], rows["C"]; a.Talks != 1 || c.Talks != 1 || a.Up == 0 || a.Down == 0 || c.Up <= a.Up || rows["B"].Up != 0 || rows["B"].Down == 0 {
 		t.Errorf("statistiques : %+v", rows)
+	}
+}
+
+func TestMiseAJour(t *testing.T) {
+	apk, err := os.ReadFile("../../../android/app/build/outputs/apk/debug/app-debug.apk")
+	if err != nil {
+		t.Skip("APK pas encore compilé")
+	}
+	b := newBench(t)
+	token, err := b.store.AddDevice(store.Device{ID: "A", Label: "Radio A", Groups: []uint16{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opt := b.options("A", token)
+	opt.Version = 0 // ancienne application
+	updates := make(chan proto.Message, 10)
+	opt.OnControl = func(m proto.Message) {
+		if m.Type == proto.TypeUpdate {
+			updates <- m
+		}
+	}
+	a, err := client.Dial(context.Background(), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if a.Welcome.Update != nil {
+		t.Fatal("rien n'est encore publié")
+	}
+	rel, err := b.updates.Publish(apk, nil, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	select { // proposée tout de suite à la radio connectée
+	case m := <-updates:
+		if m.Update.Version != rel.Version || m.Update.SHA256 != rel.SHA256 {
+			t.Errorf("proposition : %+v", m.Update)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("pas de proposition")
+	}
+
+	get := func(device, token string, version int, ranges string) *http.Response {
+		r, _ := http.NewRequest("GET", b.http.URL+"/v1/app?version="+strconv.Itoa(version), nil)
+		r.Header.Set("X-Device", device)
+		r.Header.Set("Authorization", "Bearer "+token)
+		if ranges != "" {
+			r.Header.Set("Range", ranges)
+		}
+		res, err := b.http.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	res := get("A", token, rel.Version, "")
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 200 || !bytes.Equal(body, apk) {
+		t.Errorf("téléchargement : %d, %d octets", res.StatusCode, len(body))
+	}
+	if res := get("A", token, rel.Version, "bytes=100-"); res.StatusCode != 206 {
+		t.Errorf("reprise : %d", res.StatusCode)
+	}
+	for _, c := range []struct {
+		device, token string
+		version       int
+	}{{"A", "mauvais", rel.Version}, {"A", token, rel.Version + 1}, {"inconnue", token, rel.Version}} {
+		if res := get(c.device, c.token, c.version, ""); res.StatusCode == 200 {
+			t.Errorf("%+v accepté", c)
+		}
+	}
+
+	// Une radio à jour ne reçoit rien ; une radio non visée non plus.
+	opt.Version = rel.Version
+	if a2, err := client.Dial(context.Background(), opt); err != nil || a2.Welcome.Update != nil {
+		t.Errorf("radio à jour : %v %+v", err, a2.Welcome.Update)
+	} else {
+		a2.Close()
+	}
+	if _, err := b.updates.Publish(apk, []string{"B"}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	opt.Version = 0
+	if a3, err := client.Dial(context.Background(), opt); err != nil || a3.Welcome.Update != nil {
+		t.Errorf("radio non visée : %v", err)
+	} else {
+		a3.Close()
 	}
 }
 

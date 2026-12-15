@@ -87,6 +87,14 @@ export type Count = { talks: number; ms: number; calls: number; up: number; down
 /** rows : total de la période par radio et par groupe. Le groupe 0 est la liaison, PRIVATE_CALL les appels privés. */
 export type Report = { rows: (Count & { device: string; group: number })[]; days: (Count & { day: string })[] }
 
+/** Version de l'application publiée pour les radios. devices vide : toutes. */
+export type Release = { version: number; name: string; size: number; sha256: string; devices: string[]; at: string; by: string }
+
+/** Application d'une radio depuis sa dernière connexion. version 0 : trop ancienne pour le dire. */
+export type AppRadio = { device: string; version: number; name: string; state: string; reason?: string; at: string }
+
+export type AppStatus = { release: Release | null; radios: AppRadio[] }
+
 /** Apparence choisie par le client. logo : version de l'image, vide s'il n'y en a pas. */
 export type Brand = { name: string; color: string; logo: string }
 
@@ -123,6 +131,17 @@ async function call<T = void>(method: string, path: string, body?: unknown): Pro
   return response.status === 204 ? (undefined as T) : response.json()
 }
 
+/** Envoie un fichier tel quel. */
+async function upload<T>(path: string, file: File): Promise<T> {
+  const response = await fetch('/api' + path, { method: 'PUT', body: file, signal: AbortSignal.timeout(300_000) })
+    .catch(() => { throw new ApiError(0, 'Le serveur ne répond pas.') })
+  if (!response.ok) {
+    const reply = await response.json().catch(() => null)
+    throw new ApiError(response.status, sentence(reply?.error ?? `erreur ${response.status}`))
+  }
+  return response.json()
+}
+
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1) + '.'
 const account = (name: string) => '/users/' + encodeURIComponent(name)
 const at = (id: string) => '/devices/' + encodeURIComponent(id)
@@ -157,16 +176,11 @@ export const api = {
 
   brand: () => call<Brand>('GET', '/brand'),
   setBrand: (b: Pick<Brand, 'name' | 'color'>) => call('PUT', '/brand', b),
-  setLogo: async (file: File): Promise<Brand> => {
-    const response = await fetch('/api/brand/logo', { method: 'PUT', body: file, signal: AbortSignal.timeout(30_000) })
-      .catch(() => { throw new ApiError(0, 'Le serveur ne répond pas.') })
-    if (!response.ok) {
-      const reply = await response.json().catch(() => null)
-      throw new ApiError(response.status, sentence(reply?.error ?? `erreur ${response.status}`))
-    }
-    return response.json()
-  },
+  setLogo: (file: File) => upload<Brand>('/brand/logo', file),
   removeLogo: () => call('DELETE', '/brand/logo'),
+  app: () => call<AppStatus>('GET', '/app'),
+  publishApp: (file: File, devices: string[]) => upload<AppStatus>('/app' + (devices.length ? '?devices=' + devices.map(encodeURIComponent).join(',') : ''), file),
+  withdrawApp: () => call('DELETE', '/app'),
   stats: (days: number, group?: number) => call<Report>('GET', `/stats?days=${days}${group ? `&group=${group}` : ''}`),
   logs: (after: number) => call<LogLine[]>('GET', `/logs?after=${after}`),
   users: () => call<User[]>('GET', '/users'),
