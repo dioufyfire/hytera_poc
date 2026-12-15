@@ -28,6 +28,8 @@ METTRE À JOUR UNE RADIO DÉJÀ PRÉPARÉE
 MISES À JOUR SUIVANTES, SANS CÂBLE
 Une fois la radio préparée avec cette version, les nouvelles versions se publient depuis
 la console (Admin, onglet Application). Les radios les installent seules, hors communication.
+La préparation coupe le contrôle Play Protect du Play Store, qui bloque ces installations
+sur la PNC360S. Il ne vérifie que les apps installées hors du Play Store.
 
 AVANT DE DÉSINSTALLER POC PRO
 La préparation rend l'app « propriétaire » de la radio pour installer ses mises à jour sans

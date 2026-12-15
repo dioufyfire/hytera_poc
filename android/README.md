@@ -39,7 +39,9 @@ Toutes les radios doivent recevoir une app compilée sur le même poste : Androi
 
 Une fois la radio préparée avec cette version, les suivantes se publient depuis la console, onglet Application, avec l'APK de `app/build/outputs/apk/debug`. Le numéro de version suit le nombre de commits : compiler après le dernier commit. Pour essayer d'abord, publier pour une ou deux radios seulement.
 
-La préparation rend l'app propriétaire de l'appareil (`dpm set-device-owner`), ce qui permet d'installer sans confirmation. Android le refuse si un compte existe sur la radio : elle demande alors de confirmer chaque installation. Avant de désinstaller l'app, lui faire rendre ce rôle, radio branchée :
+La préparation rend l'app propriétaire de l'appareil (`dpm set-device-owner`), ce qui permet d'installer sans confirmation. Android le refuse si un compte existe sur la radio : elle demande alors de confirmer chaque installation. La préparation coupe aussi le contrôle Play Protect du Play Store (`package_verifier_enable` à 0) : sur la PNC360S il plante à chaque installation faite par l'app, qui reste alors bloquée. Il ne concerne que les apps installées hors du Play Store, et se remet avec la valeur 1.
+
+Avant de désinstaller l'app, lui faire rendre ce rôle, radio branchée :
 
 ```bash
 adb shell am broadcast -a com.tenezis.pocpro.RENDRE_LA_RADIO -n com.tenezis.pocpro/.OwnerRelease

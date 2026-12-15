@@ -93,6 +93,9 @@ try {
     Invoke-Adb shell settings put secure location_providers_allowed +gps | Out-Null # allume le GPS
     # Sans cette exemption, Android coupe le réseau de l'app pendant les longues veilles.
     Invoke-Adb shell dumpsys deviceidle whitelist "+$package" | Out-Null
+    # Le contrôle Play Protect du Play Store plante sur la PNC360S et bloque les mises à jour à distance.
+    # Il ne vérifie que les apps installées hors du Play Store. Pour le remettre : valeur 1.
+    Invoke-Adb shell settings put global package_verifier_enable 0 | Out-Null
     # Propriétaire de l'appareil : les mises à jour à distance s'installent sans confirmation.
     # Android le refuse si un compte existe sur la radio ; elle demandera alors de confirmer chaque installation.
     if (-not ((& $script:adb shell dumpsys device_policy) -match [regex]::Escape("ComponentInfo{$package/"))) {
