@@ -48,6 +48,8 @@ func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("POST /api/logout", a.logout)
+	mux.HandleFunc("GET /api/brand", a.showBrand) // avant la connexion, pour la page d'accueil
+	mux.HandleFunc("GET /api/brand/logo", a.showLogo)
 	for pattern, h := range map[string]handler{
 		"GET /api/state":              a.state,
 		"POST /api/password":          a.password,
@@ -72,6 +74,9 @@ func (a *API) Handler() http.Handler {
 		"DELETE /api/groups/{id}":         a.removeGroup,
 		"PUT /api/console":                a.setConsole,
 		"PUT /api/recording":              a.setRecording,
+		"PUT /api/brand":                  a.setBrand,
+		"PUT /api/brand/logo":             a.setLogo,
+		"DELETE /api/brand/logo":          a.removeLogo,
 		"GET /api/logs":                   a.listLogs,
 		"GET /api/stats":                  a.showStats,
 		"GET /api/users":                  a.listUsers,

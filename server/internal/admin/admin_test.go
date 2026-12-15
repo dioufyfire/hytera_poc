@@ -121,7 +121,7 @@ func TestToutExigeUneConnexion(t *testing.T) {
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
 		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "GET /api/alarms", "POST /api/alarms/1/ack",
-		"GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
+		"PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 401, nil)
@@ -185,7 +185,7 @@ func TestComptes(t *testing.T) {
 	for _, c := range []string{
 		"POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A", "POST /api/devices/A/token",
 		"POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1", "PUT /api/console", "PUT /api/recording",
-		"GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password",
+		"PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 403, nil)
@@ -220,6 +220,33 @@ func TestComptes(t *testing.T) {
 	if err := b.store.RemoveUser("Awa"); err == nil {
 		t.Error("le dernier administrateur ne peut pas être supprimé")
 	}
+}
+
+func TestPersonnalisation(t *testing.T) {
+	b := newBench(t)
+	var got brandReply
+	b.call("GET", "/api/brand", "", 200, &got) // sans connexion
+	if got.Color != "#0b6478" || got.Logo != "" {
+		t.Errorf("par défaut : %+v", got)
+	}
+	b.call("GET", "/api/brand/logo", "", 404, nil)
+	b.login(password, 204)
+	b.call("PUT", "/api/brand", `{"name":"Sécurité Plus","color":"#c0392b"}`, 204, nil)
+	b.call("PUT", "/api/brand", `{"name":"x","color":"rouge"}`, 400, nil)
+	b.call("PUT", "/api/brand/logo", "<svg onload=alert(1)></svg>", 400, nil)
+	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 40)
+	b.call("PUT", "/api/brand/logo", png, 200, &got)
+	if got.Name != "Sécurité Plus" || got.Logo == "" {
+		t.Errorf("après réglage : %+v", got)
+	}
+	b.cookie = nil
+	w := b.call("GET", "/api/brand/logo?v="+got.Logo, "", 200, nil)
+	if w.Header().Get("Content-Type") != "image/png" || w.Body.String() != png {
+		t.Errorf("logo : %q %q", w.Header().Get("Content-Type"), w.Body.String())
+	}
+	b.login(password, 204)
+	b.call("DELETE", "/api/brand/logo", "", 204, nil)
+	b.call("GET", "/api/brand/logo", "", 404, nil)
 }
 
 func TestStatistiques(t *testing.T) {

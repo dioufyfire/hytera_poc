@@ -74,6 +74,8 @@ type data struct {
 	Alarms    []Alarm    `json:"alarms,omitempty"`    // de la plus ancienne à la plus récente
 	Console   *Console   `json:"console,omitempty"`   // nil : réglages par défaut
 	Recording *Recording `json:"recording,omitempty"` // de même
+	Brand     *Brand     `json:"brand,omitempty"`     // de même
+	Logo      *logo      `json:"logo,omitempty"`
 }
 
 // Store peut être utilisé par plusieurs goroutines.
@@ -159,7 +161,7 @@ func (s *Store) update(change func(*data) error) error {
 	defer s.mu.Unlock()
 	next := data{
 		slices.Clone(s.data.Groups), slices.Clone(s.data.Devices), slices.Clone(s.data.Admins), slices.Clone(s.data.Alarms),
-		s.data.Console, s.data.Recording,
+		s.data.Console, s.data.Recording, s.data.Brand, s.data.Logo,
 	}
 	if err := change(&next); err != nil {
 		return err

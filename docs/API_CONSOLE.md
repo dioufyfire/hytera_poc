@@ -28,6 +28,11 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `POST /api/groups` | `name` | ajoute un groupe (admin) |
 | `PUT /api/groups/{id}` | `name` | renomme un groupe (admin) |
 | `DELETE /api/groups/{id}` | | supprime le groupe et le retire des radios (admin) |
+| `GET /api/brand` | | nom `name`, couleur `color` et version `logo` du logo (vide sans logo), lisible sans connexion |
+| `GET /api/brand/logo` | `?v=` facultatif | image du logo, lisible sans connexion |
+| `PUT /api/brand` | `name`, `color` | nom de la société et couleur au format `#rrggbb` (admin) |
+| `PUT /api/brand/logo` | image PNG, JPEG ou WebP de 512 Ko au plus | remplace le logo (admin) |
+| `DELETE /api/brand/logo` | | retire le logo (admin) |
 | `GET /api/logs` | `?after=`, facultatif | 2000 dernières lignes du journal au plus, après la ligne `after` ; les 5000 dernières sont gardées en mémoire (admin) |
 | `GET /api/stats` | `?days=`, et `group=` facultatif | données et communications des derniers jours, par jour et par radio et groupe, voir plus bas (admin) |
 | `GET /api/users` | | comptes de la console : `user` et `operator` (admin) |
