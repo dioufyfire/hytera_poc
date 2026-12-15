@@ -548,3 +548,62 @@ func TestConsoleDansUnGroupe(t *testing.T) {
 		}
 	}
 }
+
+func TestAnnonceDepuisLaConsole(t *testing.T) {
+	b := newBench(t)
+	if _, err := b.store.AddGroup("Atelier"); err != nil {
+		t.Fatal(err)
+	}
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b.server.Console(w, r, "admin", 0, "", func() bool { return true })
+	}))
+	defer web.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	a := b.radio("A", 0, true)
+	tok, err := b.store.AddDevice(store.Device{ID: "C", Label: "Radio C", Groups: []uint16{1, 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := b.connect("C", tok, false)
+	c.send(proto.Message{Type: proto.TypeJoin, Group: 2})
+	c.wait(proto.TypeJoined)
+
+	ws, _, err := websocket.Dial(ctx, web.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	ws.Write(ctx, websocket.MessageText, []byte(`{"type":"floor_request"}`))
+	for _, r := range []*radio{a, c} {
+		if m := r.wait(proto.TypeTaken); !m.All || m.Speaker.Label != "Console" {
+			t.Errorf("annonce : %+v", m)
+		}
+	}
+	frame := proto.Frame{Kind: proto.KindVoice, Opus: []byte("à tous")}
+	ws.Write(ctx, websocket.MessageBinary, frame.Encode())
+	a.hear("à tous", true)
+	c.hear("à tous", false)
+	ws.Write(ctx, websocket.MessageText, []byte(`{"type":"floor_release"}`))
+	a.wait(proto.TypeIdle)
+	c.wait(proto.TypeIdle)
+}
+
+func TestTravailleurIsole(t *testing.T) {
+	b := newBench(t)
+	token, err := b.store.AddDevice(store.Device{ID: "A", Label: "Radio A", Groups: []uint16{1}, LoneWorker: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := b.connect("A", token, false)
+	if a.Welcome.LoneWorker != 30 {
+		t.Errorf("welcome : %d", a.Welcome.LoneWorker)
+	}
+	a.send(proto.Message{Type: proto.TypeSOS, Key: "k", Reason: proto.SOSLoneWorker})
+	if m := a.wait(proto.TypeSOSReceived); m.Alarm.Reason != proto.SOSLoneWorker {
+		t.Errorf("alerte : %+v", m.Alarm)
+	}
+	if got := b.store.Alarms(); len(got) != 1 || got[0].Reason != proto.SOSLoneWorker {
+		t.Errorf("enregistrée : %+v", got)
+	}
+}

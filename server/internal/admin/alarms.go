@@ -17,6 +17,7 @@ type alarmState struct {
 	Device   string     `json:"device"`
 	Label    string     `json:"label"`
 	Group    uint16     `json:"group"`
+	Reason   string     `json:"reason,omitempty"` // lone_worker : pas de réponse du travailleur isolé
 	RaisedAt time.Time  `json:"raised_at"`
 	AckedBy  string     `json:"acked_by,omitempty"`
 	AckedAt  *time.Time `json:"acked_at,omitempty"` // absent : en cours
@@ -29,7 +30,7 @@ func (a *API) alarmStates(onlyActive bool) []alarmState {
 		if onlyActive && !v.Active() {
 			continue
 		}
-		s := alarmState{ID: v.ID, Device: v.Device, Label: v.Label, Group: v.Group, RaisedAt: v.RaisedAt, AckedBy: v.AckedBy}
+		s := alarmState{ID: v.ID, Device: v.Device, Label: v.Label, Group: v.Group, Reason: v.Reason, RaisedAt: v.RaisedAt, AckedBy: v.AckedBy}
 		if !v.Active() {
 			s.AckedAt = &v.AckedAt
 		}
@@ -63,6 +64,8 @@ func (a *API) events(w http.ResponseWriter, r *http.Request, _ string) error {
 	defer stop()
 	messages, stopMessages := a.messages.Watch()
 	defer stopMessages()
+	alerts, stopAlerts := a.alerts.Watch()
+	defer stopAlerts()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	out := http.NewResponseController(w)
@@ -83,6 +86,8 @@ func (a *API) events(w http.ResponseWriter, r *http.Request, _ string) error {
 			line = "data: alarm\n\n"
 		case <-messages:
 			line = "data: message\n\n"
+		case <-alerts:
+			line = "data: alert\n\n"
 		case <-tick.C: // garde la liaison ouverte et vérifie que l'administrateur est toujours connecté
 			line = ": \n\n"
 		}
@@ -90,4 +95,30 @@ func (a *API) events(w http.ResponseWriter, r *http.Request, _ string) error {
 			return nil
 		}
 	}
+}
+
+func (a *API) seeAlert(w http.ResponseWriter, r *http.Request, user string) error {
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
+	if err != nil {
+		return store.ErrNotFound
+	}
+	if err := a.alerts.See(uint32(id), user); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (a *API) setRules(w http.ResponseWriter, r *http.Request, user string) error {
+	var in store.Rules
+	if err := read(w, r, &in); err != nil {
+		return err
+	}
+	if err := a.store.SetRules(in); err != nil {
+		return err
+	}
+	a.audit(user, "réglage des alertes automatiques", in)
+	a.alerts.Check()
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }

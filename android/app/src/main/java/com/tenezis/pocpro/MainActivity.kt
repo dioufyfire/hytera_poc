@@ -64,6 +64,8 @@ class MainActivity : Activity() {
     }
 
     override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
+        if (event.repeatCount == 0) PttService.alive(this) // travailleur isolé : la personne va bien
+        if (PttState.current.askAlive) return true // la touche répond à la question, rien d'autre
         when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> move(-1)
             KeyEvent.KEYCODE_DPAD_DOWN -> move(1)
@@ -152,7 +154,7 @@ class MainActivity : Activity() {
     // --- Affichage ---
 
     /** Message à lire. Un appel ou notre SOS passe avant. */
-    private fun PttState.shownText() = texts.firstOrNull().takeIf { call == null && sos == SosState.NONE }
+    private fun PttState.shownText() = texts.firstOrNull().takeIf { call == null && sos == SosState.NONE && !askAlive }
 
     /** Hauteur du texte qui dépasse de l'écran. */
     private fun hiddenHeight() = ((title.layout?.height ?: 0) - title.height).coerceAtLeast(0)
@@ -161,6 +163,10 @@ class MainActivity : Activity() {
         val state = PttState.current
         val connected = state.connection == Connection.CONNECTED
         val alarm = state.alarms.lastOrNull()
+        if (state.askAlive && menu != null) {
+            menu = null // la question passe avant
+            root.removeCallbacks(closeMenu)
+        }
         val menu = menu
         val text = state.shownText().takeIf { menu == null }
         val group = state.groups.firstOrNull { it.id == state.group }
@@ -168,6 +174,7 @@ class MainActivity : Activity() {
 
         status.text = when {
             menu != null -> getString(menu.items[menu.index].title)
+            state.askAlive -> getString(R.string.lone_worker)
             state.call != null -> getString(R.string.call)
             text != null && alarm != null -> getString(R.string.sos_from, alarm.label) // reste visible
             text != null -> listOfNotNull(text.label, state.groups.firstOrNull { it.id == text.group }?.name).joinToString(" · ")
@@ -182,6 +189,7 @@ class MainActivity : Activity() {
         }
         title.text = when {
             menu != null -> menu.items[menu.index].label
+            state.askAlive -> getString(R.string.ask_alive)
             text != null -> text.text
             state.sos != SosState.NONE -> getString(R.string.sos)
             alarm != null -> getString(R.string.sos_from, alarm.label)
@@ -191,9 +199,11 @@ class MainActivity : Activity() {
             else -> getString(R.string.app_name)
         }
         activity.text = when {
+            state.askAlive -> getString(R.string.press_key)
             state.talk != Talk.NONE -> getString(state.talk.label)
             menu != null -> getString(R.string.confirm)
             state.sos == SosState.SENDING -> getString(R.string.sos_sending)
+            connected && state.speaker != null && state.announce -> getString(R.string.announce, state.speaker)
             connected && state.speaker != null -> getString(R.string.speaker, state.speaker)
             text != null -> getString(if (title.scrollY < hiddenHeight()) R.string.more else R.string.next)
             !connected -> ""
@@ -204,7 +214,7 @@ class MainActivity : Activity() {
         val color = when {
             state.talk == Talk.TALKING -> R.color.talking
             state.speaker != null -> R.color.receiving
-            state.sos != SosState.NONE || alarm != null -> R.color.alarm
+            state.askAlive || state.sos != SosState.NONE || alarm != null -> R.color.alarm
             text != null -> R.color.message
             else -> R.color.idle
         }

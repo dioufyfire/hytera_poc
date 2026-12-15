@@ -17,7 +17,8 @@ const checkEvery = 10 * time.Second
 
 // Console relie un administrateur à un groupe, pour écouter et parler depuis son navigateur. Pour le hub,
 // c'est une radio de plus, limitée à ce groupe, dont la voix passe toujours par la WebSocket.
-// Avec device au lieu de group, il appelle cette radio en privé.
+// Avec device au lieu de group, il appelle cette radio en privé. Sans l'un ni l'autre, il fait une annonce
+// générale : sa parole est donnée dans tous les groupes à la fois.
 //
 // L'appelant a vérifié l'administrateur. valid dit s'il est toujours connecté à la console.
 func (s *Server) Console(w http.ResponseWriter, r *http.Request, user string, group uint16, device string, valid func() bool) {
@@ -44,12 +45,13 @@ func (s *Server) Console(w http.ResponseWriter, r *http.Request, user string, gr
 	}
 	s.hub.Connect(c.session, c, func() {})
 	defer s.hub.Disconnect(c.session)
-	log := s.log.With("admin", user, "groupe", group, "appel", device)
+	announce := group == 0 && device == ""
+	log := s.log.With("admin", user, "groupe", group, "appel", device, "annonce", announce)
 	log.Info("console à l'écoute")
 	defer log.Info("console partie")
 	if device != "" {
 		s.hub.CallDevice(c.session, device)
-	} else {
+	} else if !announce {
 		s.hub.Join(c.session, group)
 	}
 
@@ -89,7 +91,12 @@ func (s *Server) Console(w http.ResponseWriter, r *http.Request, user string, gr
 		}
 		switch m.Type {
 		case proto.TypeRequest:
-			s.hub.Request(c.session)
+			if announce {
+				log.Info("annonce générale")
+				s.hub.Announce(c.session)
+			} else {
+				s.hub.Request(c.session)
+			}
 		case proto.TypeRelease:
 			s.hub.Release(c.session)
 		case proto.TypeHangUp:

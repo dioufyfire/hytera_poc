@@ -20,6 +20,19 @@ export function hushSiren(on: boolean) {
   if (siren) siren.volume.gain.value = on ? 0 : VOLUME
 }
 
+/** Deux notes courtes, pour une alerte automatique : moins pressant que la sirène. */
+export function chime() {
+  if (!context || context.state !== 'running') return
+  const start = context.currentTime
+  for (const [i, frequency] of [660, 880].entries()) {
+    const tone = new OscillatorNode(context, { type: 'sine', frequency })
+    const volume = new GainNode(context, { gain: VOLUME })
+    tone.connect(volume).connect(context.destination)
+    tone.start(start + i * 0.18)
+    tone.stop(start + i * 0.18 + 0.15)
+  }
+}
+
 export function setSiren(on: boolean) {
   if (!on) {
     siren?.stop()

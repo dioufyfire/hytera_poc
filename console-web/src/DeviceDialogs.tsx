@@ -8,6 +8,8 @@ type WithToken = Common & { onToken: (id: string, token: string) => void }
 type DeviceProps = WithToken & { device?: Device; groups: Group[]; defaultGroup?: number }
 
 /** Ajoute une radio, ou modifie celle qui est donnée. */
+const LONE_WORKER = [0, 15, 30, 60, 120]
+
 export function DeviceDialog({ device, groups, defaultGroup, refresh, onClose, onToken }: DeviceProps) {
   const [form, setForm] = useState<DeviceSettings>(() => ({
     id: device?.id ?? '',
@@ -16,6 +18,7 @@ export function DeviceDialog({ device, groups, defaultGroup, refresh, onClose, o
     groups: device?.groups ?? (defaultGroup ? [defaultGroup] : []),
     disabled: device?.disabled ?? false,
     no_location: device?.no_location ?? false,
+    lone_worker: device?.lone_worker ?? 0,
   }))
   const set = (change: Partial<DeviceSettings>) => setForm(f => ({ ...f, ...change }))
 
@@ -64,6 +67,15 @@ export function DeviceDialog({ device, groups, defaultGroup, refresh, onClose, o
         Suivre sa position
       </label>
       {form.no_location && <p className="note">Sa dernière position est effacée, et la radio ne sera pas localisée même pendant un SOS.</p>}
+      <label>
+        Travailleur isolé
+        <select value={form.lone_worker} onChange={e => set({ lone_worker: Number(e.target.value) })}>
+          {LONE_WORKER.concat(LONE_WORKER.includes(form.lone_worker) ? [] : [form.lone_worker]).map(m => (
+            <option key={m} value={m}>{m === 0 ? 'Non' : `Appui demandé toutes les ${m >= 60 ? `${m / 60} h` : `${m} min`}`}</option>
+          ))}
+        </select>
+      </label>
+      {form.lone_worker > 0 && <p className="note">Sans appui sur une touche pendant ce temps, la radio sonne. Sans réponse dans la minute, elle envoie un SOS.</p>}
       {device?.online && <p className="note">La radio se reconnectera une seconde pour recevoir ses réglages.</p>}
     </Dialog>
   )

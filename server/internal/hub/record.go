@@ -69,11 +69,13 @@ func (all recorders) CallEnded(c Call) {
 
 func (s *Session) party() Party { return Party{s.Device, s.User, s.Label} }
 
-func (h *Hub) startFloor(s *Session) {
+func (h *Hub) startFloor(s *Session) { h.startFloorIn(s, s.group) }
+
+func (h *Hub) startFloorIn(s *Session, group uint16) {
 	now := h.now()
 	h.nextTalk++
-	h.floors[s.group] = &floor{holder: s, since: now, last: now, talk: h.nextTalk}
-	t := Talk{ID: h.nextTalk, From: s.party(), Group: s.group}
+	h.floors[group] = &floor{holder: s, since: now, last: now, talk: h.nextTalk}
+	t := Talk{ID: h.nextTalk, From: s.party(), Group: group}
 	if s.call != nil {
 		to := s.call.other(s).party()
 		t.Group, t.To = 0, &to

@@ -52,6 +52,7 @@ enum class Tone(private vararg val notes: Pair<Int, Int>) { // fréquence (0 = s
     CALL_ENDED(1300 to 100, 900 to 160),
     SOS_RECEIVED(1000 to 120, 0 to 60, 1400 to 120, 0 to 60, 1800 to 200), // le serveur a notre SOS
     SOS_CLEARED(1400 to 150, 0 to 60, 1000 to 250),
+    ASK_ALIVE(1100 to 300, 0 to 150, 1100 to 300, 0 to 150, 1600 to 400), // travailleur isolé : appuyez
     ALARM(*Array(8) { (if (it % 2 == 0) 1800 else 1200) to 250 }); // SOS d'une autre radio
 
     fun play() {

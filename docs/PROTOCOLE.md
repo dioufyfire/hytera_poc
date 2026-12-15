@@ -11,7 +11,7 @@ Messages JSON, en texte. JSON remplace le Protobuf prévu au départ : ces messa
 ### Connexion
 
 1. La radio envoie, dans les 5 secondes : `{"type":"auth","device":"NUMERO","token":"JETON","version":74,"version_name":"0.1.74"}`. `version` est le numéro de version Android de l'app (versionCode) ; une app plus ancienne ne l'envoie pas.
-2. Le serveur répond `welcome` avec `session`, `voice_key` (clé AES-128 en base64), `udp_port`, `groups`, `locate`, `texts` (réponses rapides proposées sur la radio) et `update` si une version plus récente de l'app est publiée pour elle, ou `error` avec le code `auth` puis ferme.
+2. Le serveur répond `welcome` avec `session`, `voice_key` (clé AES-128 en base64), `udp_port`, `groups`, `locate`, `texts` (réponses rapides proposées sur la radio), `lone_worker` (minutes entre deux appuis demandés au travailleur isolé, absent sinon) et `update` si une version plus récente de l'app est publiée pour elle, ou `error` avec le code `auth` puis ferme.
 
 Une seule connexion par radio : la nouvelle remplace l'ancienne, qui reçoit `error` / `replaced`. Le serveur envoie un ping WebSocket toutes les 30 secondes.
 
@@ -27,7 +27,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `contacts` | | demande qui peut être appelé |
 | `call` | `session` | appelle une personne de la liste `contacts` |
 | `call_end` | | raccroche |
-| `sos` | `key` | déclenche une alerte SOS |
+| `sos` | `key`, `reason` éventuel | déclenche une alerte SOS ; `reason` vaut `lone_worker` quand le travailleur isolé n'a pas répondu |
 | `text` | `key`, `text` | envoie un message écrit |
 | `text_received`, `text_read` | `text.id` | signale qu'un message est arrivé, puis lu |
 | `position` | `position` | dernière position, seulement si `welcome` contenait `locate` à vrai |
@@ -43,7 +43,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `floor_granted` | `group` | vous avez la parole |
 | `floor_denied` | `group`, `speaker` | parole refusée, quelqu'un parle |
 | `floor_revoked` | `group`, `reason` | parole retirée : `priority` ou `timeout` |
-| `floor_taken` | `group`, `speaker` | quelqu'un prend la parole |
+| `floor_taken` | `group`, `speaker`, `all` | quelqu'un prend la parole ; `all` à vrai pour une annonce générale de la console |
 | `floor_idle` | `group` | la parole est libre |
 | `contacts` | `contacts` | personnes connectées que vous pouvez appeler : `session` et `label` |
 | `call_started` | `group`, `speaker`, `caller` | appel privé ouvert avec `speaker` ; `caller` vaut vrai si vous appelez |
@@ -96,7 +96,7 @@ L'installation se fait sans confirmation quand l'app est propriétaire de l'appa
 
 ## Position
 
-`position` contient `lat` et `lon` en degrés, `accuracy` en mètres et `age`, le nombre de secondes depuis la mesure. L'heure affichée dans la console est calculée par le serveur, car l'horloge d'une radio peut être fausse.
+`position` contient `lat` et `lon` en degrés, `accuracy` en mètres, `age`, le nombre de secondes depuis la mesure, et `speed` en km/h si la radio la connaît. L'heure affichée dans la console est calculée par le serveur, car l'horloge d'une radio peut être fausse.
 
 La radio envoie sa position chaque minute, toutes les 10 secondes pendant son SOS, et à chaque reconnexion. Le serveur ne garde que la dernière. Quand un administrateur coupe le suivi d'une radio, sa position est effacée et n'est plus demandée, même pendant un SOS.
 

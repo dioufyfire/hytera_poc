@@ -115,7 +115,11 @@ func main() {
 			case proto.TypePresence:
 				log.Printf("en ligne : %v", m.Online)
 			case proto.TypeTaken:
-				log.Printf("%s parle", m.Speaker.Label)
+				if m.All {
+					log.Printf("annonce générale de %s", m.Speaker.Label)
+				} else {
+					log.Printf("%s parle", m.Speaker.Label)
+				}
 				message = nil
 			case proto.TypeIdle:
 				time.Sleep(400 * time.Millisecond) // derniers paquets et retour en écoute

@@ -25,7 +25,8 @@ export type VoiceState = {
 }
 
 /** Ce qu'on rejoint : un groupe, ou une radio à appeler. */
-export type Target = { group: number } | { call: string }
+/** all : annonce générale, la parole est donnée dans tous les groupes à la fois. */
+export type Target = { group: number } | { call: string } | { all: 1 }
 
 type Message = { type: string; group?: number; caller?: boolean; speaker?: { label: string }; reason?: string }
 
@@ -108,6 +109,7 @@ export class GroupVoice {
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const socket = new WebSocket(url)
     socket.binaryType = 'arraybuffer'
+    if ('all' in this.target) socket.onopen = () => this.set({ connected: true }) // aucun groupe à rejoindre
     socket.onmessage = e => {
       if (typeof e.data === 'string') this.control(JSON.parse(e.data))
       else this.hear(e.data)

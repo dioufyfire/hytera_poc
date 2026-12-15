@@ -14,7 +14,8 @@ type Alarm struct {
 	Key      string    `json:"key"` // choisie par la radio : la même alerte renvoyée n'en crée pas deux
 	Device   string    `json:"device"`
 	Label    string    `json:"label"`
-	Group    uint16    `json:"group"` // groupe prévenu, 0 : aucun
+	Group    uint16    `json:"group"`            // groupe prévenu, 0 : aucun
+	Reason   string    `json:"reason,omitempty"` // lone_worker : le travailleur isolé n'a pas répondu
 	RaisedAt time.Time `json:"raised_at"`
 	AckedBy  string    `json:"acked_by,omitempty"`
 	AckedAt  time.Time `json:"acked_at,omitzero"`

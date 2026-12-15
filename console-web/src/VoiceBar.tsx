@@ -64,7 +64,7 @@ export function VoiceBar({ name, target, console: settings, onStop }: Props) {
     <section className={`voice ${state.talk === 'talking' ? 'on-air' : ''}`} aria-label="Voix">
       <div>
         <b>{state.call ? `Appel privé avec ${state.call}` : 'call' in target ? `Appel de ${name}` : name}</b>
-        <span role="status">{status(state, supported, 'call' in target)}</span>
+        <span role="status">{status(state, supported, 'call' in target, 'all' in target)}</span>
       </div>
       <button className="talk" disabled={!state.connected}
         onPointerDown={e => {
@@ -78,16 +78,17 @@ export function VoiceBar({ name, target, console: settings, onStop }: Props) {
         {state.talk === 'none' ? 'Tenir pour parler' : state.talk === 'waiting' ? 'Attendez le bip' : 'Parlez'}
       </button>
       {state.call ? <button onClick={() => voice.current?.hangUp()}>Raccrocher</button>
-        : <button onClick={onStop}>{'call' in target ? 'Fermer' : "Arrêter l'écoute"}</button>}
+        : <button onClick={onStop}>{'call' in target || 'all' in target ? 'Fermer' : "Arrêter l'écoute"}</button>}
     </section>
   )
 }
 
-function status(s: VoiceState, supported: boolean, calling: boolean) {
+function status(s: VoiceState, supported: boolean, calling: boolean, all: boolean) {
   if (!supported) return 'Ce navigateur ne gère pas la voix. Utilisez Chrome ou Edge à jour.'
   if (s.ended) return s.problem
   if (!s.connected) return calling ? 'Appel en cours' : 'Connexion'
-  if (s.talk === 'talking') return s.call ? `${s.call} vous entend` : 'Le groupe vous entend'
+  if (s.talk === 'talking') return s.call ? `${s.call} vous entend` : all ? 'Toutes les radios vous entendent' : 'Le groupe vous entend'
+  if (all) return s.problem || "Tenez le bouton ou la barre d'espace pour parler à toutes les radios, sauf en appel privé ou en SOS."
   if (s.speaker) return `${s.speaker} parle`
   if (s.call) return s.problem || "Tenez le bouton ou la barre d'espace pour parler."
   return s.problem || "À l'écoute. Tenez le bouton ou la barre d'espace pour parler."

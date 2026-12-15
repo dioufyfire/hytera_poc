@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, PRIVATE_CALL, type Brand, type Device, type Group, type Message, type State } from './api'
 import { Alarms } from './Alarms'
 import { AppUpdates } from './AppUpdates'
-import { BatteryLevel, LowBatteries } from './Batteries'
+import { AutoAlerts, RulesDialog } from './AutoAlerts'
+import { BatteryLevel } from './Batteries'
 import { logoUrl } from './brand'
 import { BrandDialog } from './BrandDialog'
 import { ConsoleDialog } from './ConsoleDialog'
@@ -27,7 +28,7 @@ type Open =
   | { kind: 'token'; id: string; token: string }
   | { kind: 'group'; group?: Group }
   | { kind: 'remove-group'; group: Group }
-  | { kind: 'password' | 'console' | 'texts' | 'recording' | 'brand' }
+  | { kind: 'password' | 'console' | 'texts' | 'recording' | 'brand' | 'rules' }
 
 const SEEN = 'messages-vus' // dernier message vu, gardé par le navigateur
 
@@ -39,6 +40,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
   const [open, setOpen] = useState<Open | null>(null)
   const [view, setView] = useState<'list' | 'map' | 'messages' | 'history' | 'users' | 'logs' | 'dashboard' | 'app'>('list')
   const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
+  const [announcing, setAnnouncing] = useState(false) // annonce générale ouverte
   const admin = !state.operator
   const shownView = !admin && ['users', 'logs', 'dashboard', 'app'].includes(view) ? 'list' : view // les droits peuvent changer en cours de route
   const select = (id: number) => {
@@ -47,6 +49,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
   }
   const heard = state.groups.find(g => g.id === listening)
   const [called, setCalled] = useState<Device | null>(null) // radio appelée en privé
+  useEffect(() => { if (listening || called) setAnnouncing(false) }, [listening, called]) // une seule voix à la fois
   const [messages, setMessages] = useState<Message[]>([])
   const [writeTo, setWriteTo] = useState('') // radio à qui écrire
   const [seen, setSeen] = useState(() => Number(localStorage.getItem(SEEN)))
@@ -100,6 +103,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
           <div onClick={e => (e.currentTarget.parentElement as HTMLDetailsElement).open = false}>
             {admin && <button onClick={() => setOpen({ kind: 'brand' })}>Personnalisation</button>}
             {admin && <button onClick={() => setOpen({ kind: 'console' })}>Voix de la console</button>}
+            {admin && <button onClick={() => setOpen({ kind: 'rules' })}>Alertes automatiques</button>}
             <button onClick={() => setOpen({ kind: 'password' })}>Mot de passe</button>
             <button onClick={logout}>Se déconnecter</button>
           </div>
@@ -108,9 +112,11 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
 
       <Alarms alarms={state.alarms} groups={state.groups} devices={state.devices} refresh={refresh} onLocate={locate}
         listening={listening} onListen={setListening} />
-      <LowBatteries devices={state.devices} />
+      <AutoAlerts alerts={state.alerts} devices={state.devices} refresh={refresh} onLocate={locate} />
       {called ? (
         <VoiceBar key={called.id} name={called.label} target={{ call: called.id }} console={state.console} onStop={() => setCalled(null)} />
+      ) : announcing ? (
+        <VoiceBar key="annonce" name="Annonce générale" target={{ all: 1 }} console={state.console} onStop={() => setAnnouncing(false)} />
       ) : heard && (
         <VoiceBar key="groupe" name={heard.name} target={{ group: heard.id }} console={state.console} onStop={() => setListening(0)} />
       )}
@@ -121,6 +127,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             <h2>Groupes</h2>
             {admin && <button onClick={() => setOpen({ kind: 'group' })}>Ajouter</button>}
           </div>
+          {!announcing && !called && <button className="announce" onClick={() => { setListening(0); setAnnouncing(true) }}>Annonce générale</button>}
           <ul className="groups">
             <GroupRow name="Toutes les radios" devices={state.devices} online={state.devices.filter(d => d.online)}
               active={!group} onSelect={() => select(0)} />
@@ -195,7 +202,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
                     <tr key={d.id} className={d.disabled ? 'disabled' : undefined}>
                       <td><b>{d.label}</b><small>{d.id}</small></td>
                       <td><Status device={d} groups={state.groups} /></td>
-                      <td><BatteryLevel device={d} /></td>
+                      <td><BatteryLevel device={d} low={state.rules.battery} /></td>
                       <td>{state.groups.filter(g => d.groups.includes(g.id)).map(g => g.name).join(', ') || 'Aucun'}</td>
                       <td>{d.priority}</td>
                       <td className="actions">
@@ -235,6 +242,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
           count={state.devices.filter(d => d.groups.includes(open.group.id)).length} />
       )}
       {open?.kind === 'console' && <ConsoleDialog console={state.console} refresh={refresh} onClose={close} />}
+      {open?.kind === 'rules' && <RulesDialog rules={state.rules} refresh={refresh} onClose={close} />}
       {open?.kind === 'recording' && <RecordingDialog recording={state.recording} refresh={refresh} onClose={close} />}
       {open?.kind === 'texts' && <TextsDialog console={state.console} refresh={refresh} onClose={close} />}
       {open?.kind === 'password' && <PasswordDialog onClose={close} />}

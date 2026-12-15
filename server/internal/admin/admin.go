@@ -20,6 +20,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 	"github.com/dioufyfire/hytera_poc/server/internal/update"
+	"github.com/dioufyfire/hytera_poc/server/internal/watch"
 )
 
 const maxBody = 64 << 10
@@ -35,6 +36,7 @@ type API struct {
 	journal  *journal.Journal
 	stats    *stats.Counter
 	updates  *update.Center
+	alerts   *watch.Center
 	voice    Voice
 	log      *slog.Logger
 	sessions *sessions
@@ -42,8 +44,8 @@ type API struct {
 	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, counts *stats.Counter, updates *update.Center, voice Voice, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, stats: counts, updates: updates, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, counts *stats.Counter, updates *update.Center, alerts *watch.Center, voice Voice, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, stats: counts, updates: updates, alerts: alerts, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
 }
 
 func (a *API) Handler() http.Handler {
@@ -63,6 +65,7 @@ func (a *API) Handler() http.Handler {
 		"GET /api/events":             a.events,
 		"GET /api/alarms":             a.listAlarms,
 		"POST /api/alarms/{id}/ack":   a.ackAlarm,
+		"POST /api/alerts/{id}/seen":  a.seeAlert,
 	} {
 		mux.HandleFunc(pattern, a.private(false, h))
 	}
@@ -76,6 +79,7 @@ func (a *API) Handler() http.Handler {
 		"DELETE /api/groups/{id}":         a.removeGroup,
 		"PUT /api/console":                a.setConsole,
 		"PUT /api/recording":              a.setRecording,
+		"PUT /api/rules":                  a.setRules,
 		"GET /api/app":                    a.showApp,
 		"PUT /api/app":                    a.publishApp,
 		"DELETE /api/app":                 a.withdrawApp,
@@ -149,6 +153,7 @@ type deviceState struct {
 	Talking  bool     `json:"talking"`
 
 	NoLocation bool               `json:"no_location"`
+	LoneWorker int                `json:"lone_worker"`
 	Position   *position.Position `json:"position,omitempty"` // dernière connue
 	Battery    *battery.State     `json:"battery,omitempty"`  // dernier niveau annoncé
 }
@@ -160,6 +165,8 @@ type state struct {
 	Groups   []store.Group `json:"groups"`
 	Devices  []deviceState `json:"devices"`
 	Alarms   []alarmState  `json:"alarms"` // en cours, la plus récente d'abord
+	Alerts   []watch.Alert `json:"alerts"` // alertes automatiques en cours, la plus récente d'abord
+	Rules    store.Rules   `json:"rules"`
 	// Change avec chaque message : la console relit alors GET /api/messages.
 	Messages  int             `json:"messages"`
 	History   int64           `json:"history"` // de même avec GET /api/history
@@ -169,7 +176,7 @@ type state struct {
 func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 	online := a.hub.Online()
 	me, _ := a.store.User(user)
-	out := state{User: user, Operator: me.Operator, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.alarmStates(true), Messages: a.messages.Revision(),
+	out := state{User: user, Operator: me.Operator, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.alarmStates(true), Alerts: a.alerts.Active(), Rules: a.store.Rules(), Messages: a.messages.Revision(),
 		History: a.history.Revision(), Recording: a.store.Recording()}
 	for _, d := range a.store.Devices() {
 		s, ok := online[d.ID]
@@ -178,7 +185,7 @@ func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 		}
 		v := deviceState{
 			ID: d.ID, Label: d.Label, Priority: d.Priority, Groups: d.Groups, Disabled: d.Disabled,
-			Online: ok, Group: s.Group, Talking: s.Talking, NoLocation: d.NoLocation, Battery: a.power.Get(d.ID),
+			Online: ok, Group: s.Group, Talking: s.Talking, NoLocation: d.NoLocation, LoneWorker: d.LoneWorker, Battery: a.power.Get(d.ID),
 		}
 		if !d.NoLocation {
 			v.Position = a.where.Get(d.ID)
@@ -199,6 +206,7 @@ type deviceInput struct {
 	Disabled bool     `json:"disabled"`
 
 	NoLocation bool `json:"no_location"`
+	LoneWorker int  `json:"lone_worker"`
 }
 
 type tokenReply struct {
@@ -212,7 +220,7 @@ func (a *API) addDevice(w http.ResponseWriter, r *http.Request, user string) err
 	}
 	token, err := a.store.AddDevice(store.Device{
 		ID: in.ID, Label: in.Label, Priority: in.Priority, Groups: in.Groups, Disabled: in.Disabled,
-		NoLocation: in.NoLocation,
+		NoLocation: in.NoLocation, LoneWorker: in.LoneWorker,
 	})
 	if err != nil {
 		return err
@@ -231,7 +239,7 @@ func (a *API) setDevice(w http.ResponseWriter, r *http.Request, user string) err
 	before, active := a.store.Settings(id)
 	err := a.store.SetDevice(store.Device{
 		ID: id, Label: in.Label, Priority: in.Priority, Groups: in.Groups, Disabled: in.Disabled,
-		NoLocation: in.NoLocation,
+		NoLocation: in.NoLocation, LoneWorker: in.LoneWorker,
 	})
 	if err != nil {
 		return err
