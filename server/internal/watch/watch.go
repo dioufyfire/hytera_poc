@@ -1,14 +1,19 @@
 // Package watch lève les alertes automatiques : batterie faible, radio hors ligne, arrêt prolongé,
 // vitesse excessive, entrée dans une zone interdite et sortie d'un site. Une alerte disparaît d'elle-même quand la cause cesse.
 //
-// Rien n'est enregistré sur le disque : après un redémarrage, les radios hors ligne ne sont plus
-// connues tant qu'elles n'ont pas été revues en ligne.
+// Les alertes en cours ne sont pas gardées : après un redémarrage, les radios hors ligne ne sont plus
+// connues tant qu'elles n'ont pas été revues en ligne. Les alertes finies sont ajoutées à un fichier,
+// pour les rapports.
 package watch
 
 import (
+	"bufio"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -44,6 +49,8 @@ type Alert struct {
 	Zone   string    `json:"zone,omitempty"` // nom de la zone, pour zone_in et zone_out
 	Since  time.Time `json:"since"`
 	SeenBy string    `json:"seen_by,omitempty"` // vue dans la console : plus de son
+	SeenAt time.Time `json:"seen_at,omitzero"`
+	Ended  time.Time `json:"ended,omitzero"` // dans les rapports seulement
 }
 
 type anchor struct {
@@ -67,7 +74,11 @@ type Center struct {
 	online   map[string]time.Time // dernière fois vue en ligne
 	anchors  map[string]anchor
 	watchers map[chan struct{}]bool
+	past     string // fichier des alertes finies, vide : aucun
 }
+
+// Record ajoute désormais chaque alerte finie au fichier path, une ligne JSON par alerte.
+func (c *Center) Record(path string) { c.past = path }
 
 func New(st *store.Store, h *hub.Hub, where *position.Tracker, power *battery.Tracker, log *slog.Logger, now func() time.Time) *Center {
 	return &Center{
@@ -163,6 +174,9 @@ func (c *Center) Check() {
 	for key, a := range c.alerts {
 		if !keep[key] {
 			delete(c.alerts, key)
+			ended := *a
+			ended.Ended = now.UTC()
+			c.write(ended)
 			c.log.Info("fin d'alerte automatique", "radio", a.Device, "type", a.Kind)
 			changed = true
 		}
@@ -170,6 +184,57 @@ func (c *Center) Check() {
 	if changed {
 		c.publish()
 	}
+}
+
+func (c *Center) write(a Alert) {
+	if c.past == "" {
+		return
+	}
+	raw, _ := json.Marshal(a)
+	f, err := os.OpenFile(c.past, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, err = f.Write(append(raw, '\n'))
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+	}
+	if err != nil {
+		c.log.Error("alerte non enregistrée", "err", err)
+	}
+}
+
+// Between donne les alertes commencées entre from et to : les finies, lues dans le fichier, puis
+// celles en cours.
+func (c *Center) Between(from, to time.Time) ([]Alert, error) {
+	out := []Alert{}
+	in := func(a Alert) bool { return !a.Since.Before(from) && a.Since.Before(to) }
+	if c.past != "" {
+		f, err := os.Open(c.past)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if err == nil {
+			scan := bufio.NewScanner(f)
+			for scan.Scan() {
+				var a Alert
+				if json.Unmarshal(scan.Bytes(), &a) == nil && in(a) {
+					out = append(out, a)
+				}
+			}
+			err = scan.Err()
+			f.Close()
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, a := range c.Active() {
+		if in(a) {
+			out = append(out, a)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Alert) int { return a.Since.Compare(b.Since) })
+	return out, nil
 }
 
 func minutes(n int) time.Duration { return time.Duration(n) * time.Minute }
@@ -193,7 +258,7 @@ func (c *Center) See(id uint32, by string) error {
 	for _, a := range c.alerts {
 		if a.ID == id {
 			if a.SeenBy == "" {
-				a.SeenBy = by
+				a.SeenBy, a.SeenAt = by, c.now().UTC()
 				c.publish()
 			}
 			return nil
