@@ -18,45 +18,119 @@ export function describe(a: Pick<AutoAlert, 'kind' | 'value' | 'zone'>) {
 }
 
 type Props = { alerts: AutoAlert[]; devices: Device[]; refresh: () => Promise<void>; onLocate: (id: string) => void }
+type Kind = AutoAlert['kind']
 
-/** Alertes automatiques en cours : un son court à chaque nouvelle, jusqu'à ce qu'on la marque vue. */
+/** Familles d'alertes, de la plus grave à la moins grave. */
+const FAMILIES: { name: string; kinds: Kind[] }[] = [
+  { name: 'Zones', kinds: ['zone_in', 'zone_out'] },
+  { name: 'Hors ligne', kinds: ['offline'] },
+  { name: 'Vitesse', kinds: ['speed'] },
+  { name: 'Arrêts', kinds: ['stop'] },
+  { name: 'Batteries', kinds: ['battery'] },
+]
+const ORDER: Kind[] = ['zone_in', 'zone_out', 'offline', 'speed', 'stop', 'battery'] // gravité, dans le panneau
+const rank = (k: Kind) => ORDER.indexOf(k)
+/** Ces alertes se regroupent sur une ligne quand plusieurs radios sont concernées (les sorties d'un même site). */
+const GROUPED: Partial<Record<Kind, (n: number, a: AutoAlert) => string>> = {
+  battery: n => `${n} radios à batterie faible`,
+  offline: n => `${n} radios hors ligne pendant le service`,
+  zone_out: (n, a) => `${n} radios sorties du site ${a.zone}`,
+}
+const ago = (iso: string) => {
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000))
+  return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`
+}
+
+/**
+ * Alertes automatiques en cours : un son court à chaque nouvelle, une ligne de résumé,
+ * et le détail trié par gravité dans un panneau qu'on ouvre à la demande.
+ */
 export function AutoAlerts({ alerts, devices, refresh, onLocate }: Props) {
   const heard = useRef(new Set<number>())
+  const [open, setOpen] = useState(false)
+  const [only, setOnly] = useState<string | null>(null) // famille filtrée dans le panneau
+  const { busy, error, run } = useAction()
   useEffect(() => {
     const fresh = alerts.filter(a => !a.seen_by && !heard.current.has(a.id))
     fresh.forEach(a => heard.current.add(a.id))
     if (fresh.length > 0) chime()
   }, [alerts])
   if (alerts.length === 0) return null
+
+  const unseen = alerts.filter(a => !a.seen_by)
+  const latest = [...alerts].sort((a, b) => Date.parse(b.since) - Date.parse(a.since))[0]!
+  const counts = FAMILIES.map(f => ({ ...f, n: alerts.filter(a => f.kinds.includes(a.kind)).length })).filter(f => f.n > 0)
+  const shown = alerts
+    .filter(a => !only || FAMILIES.find(f => f.name === only)!.kinds.includes(a.kind))
+    .sort((a, b) => Number(!!a.seen_by) - Number(!!b.seen_by) || rank(a.kind) - rank(b.kind) || Date.parse(b.since) - Date.parse(a.since))
+  // Une ligne par alerte, sauf batteries et hors ligne : une ligne pour toutes les radios du même cas
+  const lines: AutoAlert[][] = []
+  for (const a of shown) {
+    const same = GROUPED[a.kind] && lines.find(l => l[0]!.kind === a.kind && l[0]!.zone === a.zone && !!l[0]!.seen_by === !!a.seen_by)
+    if (same) same.push(a)
+    else lines.push([a])
+  }
+  const pick = (name: string | null) => { setOnly(name); setOpen(true) }
+
   return (
-    <section className="auto-alerts" aria-label="Alertes automatiques">
-      <strong>{alerts.length > 1 ? `${alerts.length} alertes` : 'Alerte'}</strong>
-      <ul>{alerts.map(a => <Row key={a.id} alert={a} device={devices.find(d => d.id === a.device)} refresh={refresh} onLocate={onLocate} />)}</ul>
+    <section className={unseen.length > 0 ? 'auto-alerts' : 'auto-alerts calm'} aria-label="Alertes automatiques">
+      <div className="alert-bar">
+        <strong>{alerts.length > 1 ? `${alerts.length} alertes en cours` : '1 alerte en cours'}{unseen.length > 0 && unseen.length < alerts.length && <small>, {unseen.length} non {unseen.length > 1 ? 'vues' : 'vue'}</small>}</strong>
+        <span className="alert-counts">
+          {counts.map(f => <button key={f.name} className="chip" aria-pressed={open && only === f.name} onClick={() => pick(only === f.name && open ? null : f.name)}>{f.name} <b>{f.n}</b></button>)}
+        </span>
+        <span className="alert-latest">Dernière : <b>{latest.label}</b>, {describe(latest)}, il y a {ago(latest.since)}</span>
+        <button className={open ? undefined : 'primary'} aria-expanded={open} onClick={() => { setOpen(!open); setOnly(null) }}>{open ? 'Masquer' : 'Voir les alertes'}</button>
+      </div>
+      {open && (
+        <div className="alert-panel">
+          <div className="alert-tools">
+            <button className="chip" aria-pressed={!only} onClick={() => setOnly(null)}>Toutes <b>{alerts.length}</b></button>
+            {counts.map(f => <button key={f.name} className="chip" aria-pressed={only === f.name} onClick={() => setOnly(f.name)}>{f.name} <b>{f.n}</b></button>)}
+            <span className="grow" />
+            {unseen.length > 0 && <button disabled={busy} onClick={() => run(async () => { for (const a of unseen) await api.seeAlert(a.id); await refresh() })}>Tout marquer vu</button>}
+            {error && <span className="error" role="alert">{error}</span>}
+          </div>
+          <ul>{lines.map(l => <Line key={l[0]!.id} alerts={l} devices={devices} refresh={refresh} onLocate={onLocate} />)}</ul>
+        </div>
+      )}
     </section>
   )
 }
 
-function Row({ alert: a, device, refresh, onLocate }: { alert: AutoAlert; device?: Device; refresh: () => Promise<void>; onLocate: (id: string) => void }) {
+const TAGS: Record<Kind, string> = { zone_in: 'Zone', zone_out: 'Zone', offline: 'Hors ligne', speed: 'Vitesse', stop: 'Arrêt', battery: 'Batterie' }
+
+/** Une alerte, ou plusieurs radios dans le même cas (batterie faible, hors ligne). */
+function Line({ alerts, devices, refresh, onLocate }: { alerts: AutoAlert[]; devices: Device[]; refresh: () => Promise<void>; onLocate: (id: string) => void }) {
   const [sent, setSent] = useState(false)
   const { busy, error, run } = useAction()
+  const a = alerts[0]!
+  const many = alerts.length > 1
+  const seen = alerts.every(x => x.seen_by)
+  const position = !many && a.kind !== 'battery' && a.kind !== 'offline' && devices.find(d => d.id === a.device)?.position
   return (
-    <li className={a.seen_by ? 'seen' : undefined}>
-      <span><b>{a.label}</b> : {describe(a)}</span>
-      {a.kind === 'battery' && (sent ? <span className="note">Demande envoyée</span> : (
-        <button disabled={busy} onClick={() => run(async () => { await api.sendMessage({ to: a.device, text: REQUEST }); setSent(true) })}>
-          Demander de recharger
-        </button>
-      ))}
-      {a.kind !== 'battery' && a.kind !== 'offline' && device?.position && <button onClick={() => onLocate(a.device)}>Voir sur la carte</button>}
-      {a.seen_by ? <span className="note">Vue par {a.seen_by}</span> : (
-        <button disabled={busy} onClick={() => run(async () => { await api.seeAlert(a.id); await refresh() })}>Vu</button>
-      )}
+    <li className={seen ? `seen ${a.kind}` : a.kind}>
+      <span className="tag">{TAGS[a.kind]}</span>
+      <span className="what">
+        {many ? <><b>{GROUPED[a.kind]!(alerts.length, a)}</b> : {alerts.map(x => a.kind === 'battery' ? `${x.label} (${x.value} %)` : x.label).join(', ')}</> : <><b>{a.label}</b> : {describe(a)}</>}
+      </span>
+      <span className="when">il y a {ago(alerts.reduce((m, x) => x.since > m ? x.since : m, a.since))}</span>
+      <span className="do">
+        {a.kind === 'battery' && (sent ? <span className="note">Demande envoyée</span> : (
+          <button disabled={busy} onClick={() => run(async () => { for (const x of alerts) await api.sendMessage({ to: x.device, text: REQUEST }); setSent(true) })}>
+            {many ? 'Demander de recharger à toutes' : 'Demander de recharger'}
+          </button>
+        ))}
+        {position && <button onClick={() => onLocate(a.device)}>Carte</button>}
+        {seen ? <span className="note">Vue par {[...new Set(alerts.map(x => x.seen_by))].join(', ')}</span> : (
+          <button disabled={busy} onClick={() => run(async () => { for (const x of alerts) if (!x.seen_by) await api.seeAlert(x.id); await refresh() })}>Vu</button>
+        )}
+      </span>
       {error && <span className="error" role="alert">{error}</span>}
     </li>
   )
 }
 
-/** Seuils des alertes automatiques. Réservé aux administrateurs. */
 export function RulesDialog({ rules, refresh, onClose }: { rules: Rules; refresh: () => Promise<void>; onClose: () => void }) {
   const [form, setForm] = useState(rules)
   const [always, setAlways] = useState(rules.start === '')

@@ -62,6 +62,11 @@ Dans cet ordre, choisi à partir du comparatif avec Pocstars :
 - [x] Rejeu des trajets : garder les positions et rejouer le parcours d'une radio sur une période.
 - [x] Zones : dessiner un site ou une zone interdite, alerte à l'entrée ou à la sortie.
 - [x] Rapports PDF et CSV aux couleurs du client : activité, alarmes et délais de réponse, trajets.
+- [x] Console plus lisible : icônes avec bulle, horloge, menus de la carte et des zones, points d'intérêt.
+- [ ] Bandeau d'alertes compact : une ligne avec un compteur par type, panneau trié par gravité.
+- [ ] App mobile du superviseur (Android, sur téléphone) : les mêmes fonctions que la console web, pour un client qui ne veut pas toujours de PC. Liste et carte des radios, appel de groupe et privé, annonce générale, messages, alertes et SOS, zones et points d'intérêt, rejeu des trajets.
+
+Règle à partir de décembre 2026 : chaque nouvelle fonction de la console est pensée pour l'app du superviseur aussi. Le serveur porte la logique et l'API reste la même pour les deux ; la console ne garde pour elle que l'affichage.
 
 ## Phase 3 — Console TENEZIS et licences (3 à 4 semaines)
 - [ ] `tenezis-admin` : organisations, abonnements, inventaire radios, fonctionnalités activées.
