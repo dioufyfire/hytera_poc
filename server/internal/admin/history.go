@@ -62,6 +62,7 @@ func (a *API) setRecording(w http.ResponseWriter, r *http.Request, user string) 
 	}
 	a.audit(user, "réglage enregistrement", in)
 	a.history.Purge()
+	a.tracks.Purge()
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

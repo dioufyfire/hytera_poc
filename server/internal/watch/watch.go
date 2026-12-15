@@ -96,7 +96,7 @@ func (c *Center) Check() {
 		recent := false
 		if p != nil {
 			a, ok := c.anchors[d.ID]
-			if !ok || distance(a.lat, a.lon, p.Lat, p.Lon) > moveRadius {
+			if !ok || position.Meters(a.lat, a.lon, p.Lat, p.Lon) > moveRadius {
 				a = anchor{lat: p.Lat, lon: p.Lon, since: now}
 			}
 			if !a.fix.Equal(p.At) {
@@ -197,13 +197,4 @@ func (c *Center) publish() {
 		default:
 		}
 	}
-}
-
-// distance en mètres entre deux points, assez juste pour quelques kilomètres.
-func distance(lat1, lon1, lat2, lon2 float64) float64 {
-	const earth = 6371e3
-	rad := math.Pi / 180
-	dLat, dLon := (lat2-lat1)*rad, (lon2-lon1)*rad
-	h := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
-	return 2 * earth * math.Asin(math.Sqrt(h))
 }

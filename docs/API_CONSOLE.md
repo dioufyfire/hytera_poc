@@ -18,7 +18,8 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `POST /api/messages` | `text` et soit `group`, soit `to` | écrit à un groupe ou à une radio |
 | `GET /api/history` | `?group=`, `device=`, `before=`, tous facultatifs | 50 prises de parole et appels privés, du plus récent au plus ancien |
 | `GET /api/history/{id}/audio` | | enregistrement, en Ogg Opus |
-| `PUT /api/recording` | `days`, `groups`, `private` | durée de conservation en jours, voix des groupes et des appels privés enregistrées ou non (admin) |
+| `GET /api/devices/{id}/track` | `?from=` et `to=`, au format `2026-12-15T08:00:00Z` | trajet de la radio : `lat`, `lon`, `accuracy`, `speed` éventuelle et `at`, dans l'ordre ; 7 jours au plus, allégé au-delà de 50 000 points |
+| `PUT /api/recording` | `days`, `groups`, `private` | durée de conservation en jours, de l'historique comme des trajets, voix des groupes et des appels privés enregistrées ou non (admin) |
 | `GET /api/events` | | reste ouvert (Server-Sent Events) et envoie un message à chaque changement d'alerte SOS (`data: alarm`) ou d'alerte automatique (`data: alert`) |
 | `GET /api/alarms` | | alertes SOS, en cours et traitées, de la plus récente à la plus ancienne ; les 500 dernières sont gardées |
 | `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
@@ -49,7 +50,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 
 Personne ne peut changer ses propres droits ni supprimer son compte, et il reste toujours un administrateur. `operator` dans `state` donne les droits du compte connecté.
 
-Dans `state`, une radio dont la position est connue porte `position` : `lat`, `lon`, `accuracy` en mètres et `at`. `no_location` coupe le suivi de la radio et efface sa position. `battery` donne de même `level` en pourcentage, `charging` et `at` ; ce niveau est oublié au redémarrage du serveur et revient quand la radio se reconnecte.
+Dans `state`, une radio dont la position est connue porte `position` : `lat`, `lon`, `accuracy` en mètres et `at`. `no_location` coupe le suivi de la radio et efface sa dernière position ; son trajet déjà enregistré reste jusqu'à la fin de la durée de conservation. `battery` donne de même `level` en pourcentage, `charging` et `at` ; ce niveau est oublié au redémarrage du serveur et revient quand la radio se reconnecte.
 
 La console redemande `state` toutes les 2 secondes, et tout de suite après un message de `events`. Un changement s'applique tout de suite : les radios concernées sont coupées et se reconnectent avec leurs nouveaux réglages.
 

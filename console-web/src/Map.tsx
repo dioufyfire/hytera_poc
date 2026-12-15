@@ -19,8 +19,19 @@ export function ago(at: string) {
   return `il y a ${Math.floor(minutes / 1440)} jours`
 }
 
+/** Carte vide avec le fond d'OpenStreetMap. */
+export function baseMap(box: HTMLElement) {
+  const m = L.map(box).setView(START, 11)
+  m.attributionControl.setPrefix(false)
+  // OpenStreetMap exige de savoir quel site affiche ses images : seul le domaine est transmis.
+  L.tileLayer(TILES, { maxZoom: 19, attribution: CREDIT, referrerPolicy: 'strict-origin-when-cross-origin' }).addTo(m)
+  return m
+}
+
 type Props = {
   devices: Device[]
+  /** Ouvre le rejeu des trajets. */
+  onReplay: () => void
   /** Radios en détresse. */
   sos: Set<string>
   /** Radio à montrer ; un nouvel objet recentre la carte. */
@@ -28,7 +39,7 @@ type Props = {
 }
 
 /** Carte des dernières positions connues. */
-export function Map({ devices, sos, focus }: Props) {
+export function Map({ devices, sos, focus, onReplay }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const layer = useRef<L.LayerGroup | null>(null)
@@ -41,10 +52,7 @@ export function Map({ devices, sos, focus }: Props) {
   }
 
   useEffect(() => {
-    const m = L.map(box.current!).setView(START, 11)
-    m.attributionControl.setPrefix(false)
-    // OpenStreetMap exige de savoir quel site affiche ses images : seul le domaine est transmis.
-    L.tileLayer(TILES, { maxZoom: 19, attribution: CREDIT, referrerPolicy: 'strict-origin-when-cross-origin' }).addTo(m)
+    const m = baseMap(box.current!)
     map.current = m
     layer.current = L.layerGroup().addTo(m)
     framed.current = false
@@ -82,6 +90,7 @@ export function Map({ devices, sos, focus }: Props) {
       <div className="map" ref={box} aria-label="Carte des radios" />
       <p className="note map-note">
         <button onClick={showAll} disabled={placed.length === 0}>Tout voir</button>
+        <button onClick={onReplay}>Rejouer un trajet</button>
         {missing > 0 && `${missing} ${missing > 1 ? 'radios sans position connue' : 'radio sans position connue'}`}
       </p>
     </>

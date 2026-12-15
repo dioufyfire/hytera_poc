@@ -59,7 +59,7 @@ Dans cet ordre, choisi à partir du comparatif avec Pocstars :
 - [x] Annonce générale : parler à toutes les radios d'un coup.
 - [x] Travailleur isolé : la radio demande un appui régulier, sans réponse l'alarme part comme un SOS.
 - [x] Alertes automatiques : batterie faible, radio hors ligne pendant le service, arrêt prolongé, vitesse excessive.
-- [ ] Rejeu des trajets : garder les positions et rejouer le parcours d'une radio sur une période.
+- [x] Rejeu des trajets : garder les positions et rejouer le parcours d'une radio sur une période.
 - [ ] Zones : dessiner un site ou une zone interdite, alerte à l'entrée ou à la sortie.
 - [ ] Rapports PDF aux couleurs du client : activité, alarmes et délais de réponse, trajets.
 

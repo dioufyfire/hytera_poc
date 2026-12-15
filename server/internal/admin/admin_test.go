@@ -23,6 +23,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
+	"github.com/dioufyfire/hytera_poc/server/internal/trail"
 	"github.com/dioufyfire/hytera_poc/server/internal/update"
 	"github.com/dioufyfire/hytera_poc/server/internal/watch"
 )
@@ -58,6 +59,11 @@ func newBench(t *testing.T) *bench {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	alarms := alarm.New(st, h, log)
 	positions := position.Open(filepath.Join(t.TempDir(), "positions.json"), log)
+	tracks, err := trail.Open(filepath.Join(t.TempDir(), "tracks"), func() int { return st.Recording().Days }, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	positions.Record(tracks)
 	messages := message.Open(filepath.Join(t.TempDir(), "messages.json"), st, h, log)
 	past, err := history.Open(filepath.Join(t.TempDir(), "history"), st, log)
 	if err != nil {
@@ -74,7 +80,7 @@ func newBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, power: batteries, api: New(st, h, alarms, positions, batteries, messages, past, journal.New(), counts, updates, watch.New(st, h, positions, batteries, log, time.Now), func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
+	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, power: batteries, api: New(st, h, alarms, positions, batteries, messages, past, journal.New(), counts, updates, watch.New(st, h, positions, batteries, log, time.Now), tracks, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
 		fmt.Fprint(w, group, valid())
 	}, false, log).Handler()}
 }
@@ -126,7 +132,7 @@ func TestToutExigeUneConnexion(t *testing.T) {
 	for _, c := range []string{
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
-		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "GET /api/alarms", "POST /api/alarms/1/ack", "POST /api/alerts/1/seen",
+		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "GET /api/alarms", "POST /api/alarms/1/ack", "POST /api/alerts/1/seen", "GET /api/devices/A/track",
 		"PUT /api/rules", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
@@ -168,6 +174,7 @@ func TestComptes(t *testing.T) {
 	b.call("DELETE", "/api/users/admin", "", 400, nil) // son propre compte
 	b.call("PUT", "/api/users/admin", `{"operator":true}`, 400, nil)
 	b.call("PUT", "/api/users/inconnu", `{}`, 404, nil)
+	b.call("POST", "/api/devices", `{"id":"A","label":"Radio A"}`, 201, nil)
 
 	login := func(password string, status int) {
 		b.cookie = nil
@@ -184,7 +191,7 @@ func TestComptes(t *testing.T) {
 		t.Errorf("état : %+v", got)
 	}
 	// L'opérateur exploite, sans rien régler.
-	for _, c := range []string{"GET /api/messages", "GET /api/history", "GET /api/alarms", "GET /api/voice?group=1"} {
+	for _, c := range []string{"GET /api/messages", "GET /api/history", "GET /api/alarms", "GET /api/voice?group=1", "GET /api/devices/A/track?from=2026-12-15T00:00:00Z&to=2026-12-15T10:00:00Z"} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "", 200, nil)
 	}
@@ -596,3 +603,23 @@ type nopPeer struct{}
 func (nopPeer) Control(proto.Message) {}
 func (nopPeer) Voice(proto.Frame)     {}
 func (nopPeer) Close(string)          {}
+
+func TestTrajet(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	b.call("POST", "/api/devices", `{"id":"A","label":"Awa"}`, 201, nil)
+	for _, lat := range []float64{14.700, 14.701, 14.702} {
+		b.where.Set("A", proto.Position{Lat: lat, Lon: -17.4, Accuracy: 5})
+		time.Sleep(1100 * time.Millisecond) // une position par seconde au plus : l'heure est à la seconde
+	}
+	now := time.Now().UTC()
+	span := fmt.Sprintf("?from=%s&to=%s", now.Add(-time.Hour).Format(time.RFC3339), now.Add(time.Minute).Format(time.RFC3339))
+	var got []trail.Point
+	b.call("GET", "/api/devices/A/track"+span, "", 200, &got)
+	if len(got) != 3 || got[2].Lat != 14.702 {
+		t.Fatalf("trajet : %+v", got)
+	}
+	b.call("GET", "/api/devices/Z/track"+span, "", 404, nil)
+	b.call("GET", "/api/devices/A/track?from=hier", "", 400, nil)
+	b.call("GET", fmt.Sprintf("/api/devices/A/track?from=%s&to=%s", now.AddDate(0, 0, -8).Format(time.RFC3339), now.Format(time.RFC3339)), "", 400, nil)
+}

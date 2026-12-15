@@ -129,6 +129,31 @@ aside .heading { justify-content: space-between; }
 .point.fresh { fill: #1c7a45; }
 .point.sos, .zone.sos { fill: #b3261e; }
 .zone { fill-opacity: .12; stroke: none; fill: #55666e; }
+.point.start { fill: #1c7a45; }
+.point.end { fill: #55666e; }
+.point.now { fill: #0b6378; }
+.track { stroke: #0b6378; stroke-width: 3; stroke-opacity: .8; fill: none; }
+.area { stroke-width: 2; fill-opacity: .12; }
+.area.forbidden { stroke: #b3261e; fill: #b3261e; }
+.area.site { stroke: #0b6378; fill: #0b6378; }
+.area.draft { stroke: #8a5a00; fill: #8a5a00; stroke-dasharray: 6 4; }
+.vertex { fill: #8a5a00; stroke: #fff; stroke-width: 2; fill-opacity: 1; }
+.leaflet-tooltip.area-name { background: none; border: none; box-shadow: none; font-weight: 600; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+.leaflet-tooltip.area-name::before { display: none; }
+.area-name.forbidden, .zone-kind.forbidden { color: #b3261e; }
+.area-name.site, .zone-kind.site { color: #0b6378; }
+.map.drawing { cursor: crosshair; }
+.zones { display: flex; flex-direction: column; gap: .8rem; }
+.zones > p { margin: 0; }
+.zone-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
+.zone-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
+.zone-list li > span { flex: 1 1 16rem; }
+.replay { display: flex; flex-direction: column; gap: .8rem; }
+.replay-form, .replay-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem 1rem; }
+.replay-form label, .replay-controls label { display: flex; flex-direction: column; gap: .2rem; margin: 0; }
+.replay-controls { align-items: center; }
+.replay-controls input[type=range] { flex: 1 1 12rem; }
+.replay-time { font-variant-numeric: tabular-nums; min-width: 5.5em; }
 .leaflet-tooltip.sos { background: #b3261e; border-color: #b3261e; color: #fff; font-weight: 600; }
 
 .messages ol { list-style: none; margin: 0 0 .8rem; padding: .8rem; display: grid; gap: .6rem; justify-items: start; max-height: max(16rem, calc(100vh - 24rem)); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
