@@ -50,7 +50,10 @@ export type Alarm = {
 }
 
 /** Alerte automatique, levée et finie par le serveur. value : pourcentage, minutes ou km/h selon kind. */
-export type AutoAlert = { id: number; device: string; label: string; kind: 'battery' | 'offline' | 'stop' | 'speed'; value: number; since: string; seen_by?: string }
+export type AutoAlert = { id: number; device: string; label: string; kind: 'battery' | 'offline' | 'stop' | 'speed' | 'zone_in' | 'zone_out'; value: number; zone?: string; since: string; seen_by?: string }
+
+/** Zone dessinée sur la carte : [latitude, longitude] de chaque coin. all, ou les radios de groups. */
+export type Zone = { id: number; name: string; kind: 'forbidden' | 'site'; points: [number, number][]; all: boolean; groups: number[] }
 
 /** Seuils des alertes automatiques, 0 : coupée. Heures de service au format 07:30, vides : toujours. */
 export type Rules = { battery: number; offline: number; stop: number; speed: number; start: string; end: string }
@@ -117,7 +120,7 @@ export type LogLine = { id: number; at: string; level: string; text: string; fie
 /** Compte de la console. Un opérateur a des droits réduits. */
 export type User = { user: string; operator: boolean }
 
-export type State = User & { console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; messages: number; history: number; recording: Recording }
+export type State = User & { console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; zones: Zone[]; messages: number; history: number; recording: Recording }
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -196,6 +199,9 @@ export const api = {
   app: () => call<AppStatus>('GET', '/app'),
   seeAlert: (id: number) => call('POST', `/alerts/${id}/seen`),
   setRules: (r: Rules) => call('PUT', '/rules', r),
+  addZone: (z: Omit<Zone, 'id'>) => call<Zone>('POST', '/zones', z),
+  setZone: (z: Zone) => call('PUT', `/zones/${z.id}`, z),
+  removeZone: (id: number) => call('DELETE', `/zones/${id}`),
   publishApp: (file: File, devices: string[]) => upload<AppStatus>('/app' + (devices.length ? '?devices=' + devices.map(encodeURIComponent).join(',') : ''), file),
   withdrawApp: () => call('DELETE', '/app'),
   stats: (days: number, group?: number) => call<Report>('GET', `/stats?days=${days}${group ? `&group=${group}` : ''}`),

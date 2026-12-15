@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { Device } from './api'
+import type { Device, Zone } from './api'
 
 // Les images de la carte viennent des serveurs d'OpenStreetMap, prévus pour un usage modéré. Avec beaucoup
 // d'utilisateurs, prendre un autre fournisseur ici et dans la politique de sécurité de static.go.
@@ -28,8 +28,19 @@ export function baseMap(box: HTMLElement) {
   return m
 }
 
+/** Dessine les zones sur une carte, avec leur nom. */
+export function drawZones(layer: L.LayerGroup, zones: Zone[]) {
+  for (const z of zones) {
+    const name = document.createElement('span') // un élément, pas du HTML : le nom est saisi à la main
+    name.textContent = z.name
+    L.polygon(z.points, { className: `area ${z.kind}`, interactive: false }).addTo(layer)
+      .bindTooltip(name, { permanent: true, direction: 'center', className: `area-name ${z.kind}` })
+  }
+}
+
 type Props = {
   devices: Device[]
+  zones: Zone[]
   /** Ouvre le rejeu des trajets. */
   onReplay: () => void
   /** Radios en détresse. */
@@ -39,7 +50,7 @@ type Props = {
 }
 
 /** Carte des dernières positions connues. */
-export function Map({ devices, sos, focus, onReplay }: Props) {
+export function Map({ devices, zones, sos, focus, onReplay }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const layer = useRef<L.LayerGroup | null>(null)
@@ -61,6 +72,7 @@ export function Map({ devices, sos, focus, onReplay }: Props) {
 
   useEffect(() => {
     layer.current!.clearLayers()
+    drawZones(layer.current!, zones)
     for (const d of placed) {
       const p = d.position!
       const kind = sos.has(d.id) ? 'sos' : d.online && Date.now() - Date.parse(p.at) < STALE_MS ? 'fresh' : 'stale'
@@ -77,7 +89,7 @@ export function Map({ devices, sos, focus, onReplay }: Props) {
       framed.current = true
       if (!focus) showAll()
     }
-  }, [devices, sos])
+  }, [devices, zones, sos])
 
   useEffect(() => {
     const p = focus && devices.find(d => d.id === focus.id)?.position

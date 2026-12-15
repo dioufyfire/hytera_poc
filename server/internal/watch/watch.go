@@ -1,11 +1,12 @@
-// Package watch lève les alertes automatiques : batterie faible, radio hors ligne, arrêt prolongé
-// et vitesse excessive. Une alerte disparaît d'elle-même quand la cause cesse.
+// Package watch lève les alertes automatiques : batterie faible, radio hors ligne, arrêt prolongé,
+// vitesse excessive, entrée dans une zone interdite et sortie d'un site. Une alerte disparaît d'elle-même quand la cause cesse.
 //
 // Rien n'est enregistré sur le disque : après un redémarrage, les radios hors ligne ne sont plus
 // connues tant qu'elles n'ont pas été revues en ligne.
 package watch
 
 import (
+	"fmt"
 	"log/slog"
 	"math"
 	"slices"
@@ -24,11 +25,14 @@ const (
 	Offline = "offline"
 	Stop    = "stop"
 	Speed   = "speed"
+	ZoneIn  = "zone_in"  // dans une zone interdite
+	ZoneOut = "zone_out" // hors de son site
 )
 
 const (
 	moveRadius = 100             // mètres : en deçà, la radio n'a pas bougé (précision du GPS)
 	fresh      = 5 * time.Minute // une position plus ancienne ne dit rien de la vitesse ni de l'arrêt
+	vague      = 100             // mètres : une position moins précise ne place pas la radio dans une zone
 )
 
 type Alert struct {
@@ -36,7 +40,8 @@ type Alert struct {
 	Device string    `json:"device"`
 	Label  string    `json:"label"`
 	Kind   string    `json:"kind"`
-	Value  int       `json:"value"` // pourcentage, minutes ou km/h selon kind
+	Value  int       `json:"value"`          // pourcentage, minutes ou km/h selon kind
+	Zone   string    `json:"zone,omitempty"` // nom de la zone, pour zone_in et zone_out
 	Since  time.Time `json:"since"`
 	SeenBy string    `json:"seen_by,omitempty"` // vue dans la console : plus de son
 }
@@ -75,6 +80,7 @@ func New(st *store.Store, h *hub.Hub, where *position.Tracker, power *battery.Tr
 func (c *Center) Check() {
 	now := c.now()
 	rules := c.store.Rules()
+	zones := c.store.Zones()
 	duty := rules.OnDuty(now.Local())
 	online := c.hub.Online()
 	c.mu.Lock()
@@ -105,21 +111,21 @@ func (c *Center) Check() {
 			c.anchors[d.ID] = a
 			recent = now.Sub(a.got) < fresh
 		}
-		check := func(kind string, active bool, value int) {
+		raise := func(key, kind, zone string, active bool, value int) {
 			if !duty || !active {
 				return
 			}
-			key := d.ID + "/" + kind
 			keep[key] = true
 			if a := c.alerts[key]; a != nil {
-				a.Value, a.Label = value, d.Label
+				a.Value, a.Label, a.Zone = value, d.Label, zone
 				return
 			}
 			c.next++
-			c.alerts[key] = &Alert{ID: c.next, Device: d.ID, Label: d.Label, Kind: kind, Value: value, Since: now.UTC()}
-			c.log.Warn("alerte automatique", "radio", d.ID, "nom", d.Label, "type", kind, "valeur", value)
+			c.alerts[key] = &Alert{ID: c.next, Device: d.ID, Label: d.Label, Kind: kind, Value: value, Zone: zone, Since: now.UTC()}
+			c.log.Warn("alerte automatique", "radio", d.ID, "nom", d.Label, "type", kind, "valeur", value, "zone", zone)
 			changed = true
 		}
+		check := func(kind string, active bool, value int) { raise(d.ID+"/"+kind, kind, "", active, value) }
 		if b := c.power.Get(d.ID); b != nil && rules.Battery > 0 {
 			check(Battery, on && !b.Charging && b.Level <= rules.Battery, b.Level)
 		}
@@ -133,6 +139,25 @@ func (c *Center) Check() {
 		}
 		if recent && rules.Speed > 0 {
 			check(Speed, on && p.Speed >= float64(rules.Speed), int(math.Round(p.Speed)))
+		}
+		if recent && on && p.Accuracy <= vague {
+			for _, z := range zones {
+				if !z.Concerns(d) {
+					continue
+				}
+				in := z.Contains(p.Lat, p.Lon)
+				kind := ZoneIn
+				if z.Kind == store.Site {
+					kind = ZoneOut
+				}
+				raise(fmt.Sprintf("%s/%s/%d", d.ID, kind, z.ID), kind, z.Name, in == (kind == ZoneIn), 0)
+			}
+		} else if on { // position douteuse un moment : les alertes de zone restent comme elles sont
+			for key, a := range c.alerts {
+				if a.Device == d.ID && (a.Kind == ZoneIn || a.Kind == ZoneOut) {
+					keep[key] = true
+				}
+			}
 		}
 	}
 	for key, a := range c.alerts {

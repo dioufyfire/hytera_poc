@@ -12,6 +12,8 @@ function describe(a: AutoAlert) {
     case 'offline': return `hors ligne depuis ${duration(a.value)}`
     case 'stop': return `arrêtée depuis ${duration(a.value)}`
     case 'speed': return `roule à ${a.value} km/h`
+    case 'zone_in': return `entrée dans la zone interdite ${a.zone}`
+    case 'zone_out': return `sortie du site ${a.zone}`
   }
 }
 
@@ -45,7 +47,7 @@ function Row({ alert: a, device, refresh, onLocate }: { alert: AutoAlert; device
           Demander de recharger
         </button>
       ))}
-      {(a.kind === 'stop' || a.kind === 'speed') && device?.position && <button onClick={() => onLocate(a.device)}>Voir sur la carte</button>}
+      {a.kind !== 'battery' && a.kind !== 'offline' && device?.position && <button onClick={() => onLocate(a.device)}>Voir sur la carte</button>}
       {a.seen_by ? <span className="note">Vue par {a.seen_by}</span> : (
         <button disabled={busy} onClick={() => run(async () => { await api.seeAlert(a.id); await refresh() })}>Vu</button>
       )}
