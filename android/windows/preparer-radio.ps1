@@ -93,6 +93,14 @@ try {
     Invoke-Adb shell settings put secure location_providers_allowed +gps | Out-Null # allume le GPS
     # Sans cette exemption, Android coupe le réseau de l'app pendant les longues veilles.
     Invoke-Adb shell dumpsys deviceidle whitelist "+$package" | Out-Null
+    # Propriétaire de l'appareil : les mises à jour à distance s'installent sans confirmation.
+    # Android le refuse si un compte existe sur la radio ; elle demandera alors de confirmer chaque installation.
+    if (-not ((& $script:adb shell dumpsys device_policy) -match [regex]::Escape($package))) {
+        $owner = & $script:adb shell dpm set-device-owner "$package/.Owner" 2>&1
+        if ($LASTEXITCODE -ne 0 -or "$owner" -match 'Error|Exception') {
+            Write-Host 'Mises à jour à distance : la radio demandera une confirmation à chaque installation.' -ForegroundColor Yellow
+        }
+    }
     if ($config) {
         Invoke-Adb shell mkdir -p $folder | Out-Null
         Invoke-Adb push $config "$folder/config.json" | Out-Null

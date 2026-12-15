@@ -163,9 +163,21 @@ class PttService : Service(), ServerLink.Listener {
         main.postDelayed(connect, delayMs)
     }
 
+    private var updater: Updater? = null
+
+    /** Peut venir du thread de téléchargement. */
+    private fun reportUpdate(state: String, reason: String?) {
+        main.post { link?.sendUpdateStatus(state, reason) }
+    }
+
+    private fun busy() = state.let {
+        it.talk == Talk.TALKING || it.talk == Talk.WAITING || it.speaker != null || it.call != null || it.sos != SosState.NONE
+    }
+
     private val connect = Runnable {
         val config = config ?: return@Runnable
-        link = ServerLink(config, this).also { it.open() }
+        if (updater?.config != config) updater = Updater(this, ServerLink.client(config), config, ::reportUpdate, ::busy)
+        link = ServerLink(config, this, Updater.installedVersion(this), Updater.installedName(this)).also { it.open() }
         if (state.connection == Connection.CONNECTED || state.connection == Connection.NOT_CONFIGURED) {
             state = state.copy(connection = Connection.CONNECTING, speaker = null, online = 0, call = null)
         }
@@ -228,9 +240,11 @@ class PttService : Service(), ServerLink.Listener {
                 // Même déjà reçu, notre SOS est renvoyé : il a pu être pris en charge pendant la coupure.
                 sos.key?.let(link::sendSos)
                 sendOutbox.run()
+                message.optJSONObject("update")?.let { updater?.offer(it) }
                 main.removeCallbacks(resendSos)
                 main.postDelayed(resendSos, Sos.RESEND_MS) // sans effet une fois reçu
             }
+            "update" -> message.optJSONObject("update")?.let { updater?.offer(it) }
             "sos" -> alarm(message)?.let(::alarmRaised)
             "sos_received" -> if (sos.isOurs(message)) {
                 if (state.sos != SosState.RECEIVED) playTone(Tone.SOS_RECEIVED)

@@ -27,6 +27,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/server"
 	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
+	"github.com/dioufyfire/hytera_poc/server/internal/update"
 )
 
 const usage = `Usage : ptt-server <commande> [options]
@@ -166,6 +167,10 @@ func serve(args []string) error {
 		}
 	}()
 	h.Record(past, counts)
+	updates, err := update.Open(filepath.Join(filepath.Dir(*data), "app"), h.Send, log)
+	if err != nil {
+		return err
+	}
 	alarms := alarm.New(st, h, log)
 	positions := position.Open(filepath.Join(filepath.Dir(*data), "positions.json"), log)
 	defer positions.Save()
@@ -182,11 +187,11 @@ func serve(args []string) error {
 			messages.Save()
 		}
 	}()
-	s := server.New(st, h, alarms, positions, batteries, messages, counts, udp, *publicPort, log)
+	s := server.New(st, h, alarms, positions, batteries, messages, counts, updates, udp, *publicPort, log)
 	go s.Run(ctx)
 	mux := http.NewServeMux()
 	mux.Handle("/", s.Handler())
-	mux.Handle("/api/", admin.New(st, h, alarms, positions, batteries, messages, past, lines, counts, s.Console, *proxy, log).Handler())
+	mux.Handle("/api/", admin.New(st, h, alarms, positions, batteries, messages, past, lines, counts, updates, s.Console, *proxy, log).Handler())
 	if *web != "" {
 		if _, err := os.Stat(filepath.Join(*web, "index.html")); err != nil {
 			return fmt.Errorf("console web introuvable, la compiler d'abord : %w", err)

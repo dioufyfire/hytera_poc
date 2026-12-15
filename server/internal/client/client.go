@@ -22,11 +22,12 @@ import (
 const helloEvery = 15 * time.Second
 
 type Options struct {
-	URL    string // wss://hôte/v1/radio
-	TLS    *tls.Config
-	Device string
-	Token  string
-	NoUDP  bool // force la voix sur la WebSocket
+	URL     string // wss://hôte/v1/radio
+	TLS     *tls.Config
+	Device  string
+	Token   string
+	NoUDP   bool // force la voix sur la WebSocket
+	Version int  // versionCode annoncé, 0 : non annoncé
 
 	// Appelés depuis les goroutines de réception.
 	OnControl func(proto.Message)
@@ -76,7 +77,7 @@ func Dial(ctx context.Context, opt Options) (*Client, error) {
 }
 
 func (c *Client) handshake(ctx context.Context, host string) error {
-	if err := c.Send(proto.Message{Type: proto.TypeAuth, Device: c.opt.Device, Token: c.opt.Token}); err != nil {
+	if err := c.Send(proto.Message{Type: proto.TypeAuth, Device: c.opt.Device, Token: c.opt.Token, Version: c.opt.Version}); err != nil {
 		return err
 	}
 	_, data, err := c.ws.Read(ctx)

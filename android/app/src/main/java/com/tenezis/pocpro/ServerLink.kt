@@ -33,7 +33,12 @@ import kotlin.concurrent.thread
  * Une connexion au serveur : WebSocket pour le contrôle, UDP chiffré pour la voix.
  * Ne se reconnecte pas : le service crée un nouveau lien après [Listener.onClosed].
  */
-class ServerLink(private val config: Config, private val listener: Listener) {
+class ServerLink(
+    private val config: Config,
+    private val listener: Listener,
+    private val version: Int,
+    private val versionName: String,
+) {
     interface Listener {
         /** Message de contrôle, sur le thread principal. */
         fun onMessage(link: ServerLink, message: JSONObject)
@@ -96,6 +101,12 @@ class ServerLink(private val config: Config, private val listener: Listener) {
         socket?.send(JSONObject().put("type", "battery").put("battery", json).toString())
     }
 
+    /** [state] : download, install, confirm ou failed. */
+    fun sendUpdateStatus(state: String, reason: String?) {
+        val status = JSONObject().put("state", state).apply { if (reason != null) put("reason", reason.take(280)) }
+        socket?.send(JSONObject().put("type", "update_status").put("update_status", status).toString())
+    }
+
     fun sendVoice(frame: Frame) {
         if (udp?.send(frame) != true) socket?.send(frame.encode().toByteString())
     }
@@ -114,6 +125,7 @@ class ServerLink(private val config: Config, private val listener: Listener) {
     private inner class Events : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             val auth = JSONObject().put("type", "auth").put("device", config.device).put("token", config.token)
+                .put("version", version).put("version_name", versionName)
             webSocket.send(auth.toString())
         }
 
@@ -219,7 +231,7 @@ class ServerLink(private val config: Config, private val listener: Listener) {
         fun close() = socket.close()
     }
 
-    private companion object {
+    companion object {
         const val FRESH_MS = 40_000L
         const val HELLO_MS = 15_000L
         const val RETRY_MS = 500L

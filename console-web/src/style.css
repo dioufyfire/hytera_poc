@@ -77,6 +77,13 @@ button.danger { background: var(--danger); border-color: var(--danger); color: v
 .day:hover .slot, .day:focus-visible .slot { background: var(--bg); }
 .counts :is(th, td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+.release { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.2rem; margin-bottom: 1.2rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.release strong { display: block; font-size: 1.4rem; }
+.publish { max-width: 40rem; margin-bottom: 1.5rem; }
+.publish .file { justify-self: start; }
+.publish .pick { padding-left: 1.6rem; }
+.app-updates > h2 { margin-bottom: .6rem; }
+
 .logs td { font-size: .85em; padding: .3rem .8rem; overflow-wrap: anywhere; }
 .logs td:nth-child(-n+2) { white-space: nowrap; }
 
