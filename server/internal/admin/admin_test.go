@@ -24,6 +24,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 	"github.com/dioufyfire/hytera_poc/server/internal/update"
+	"github.com/dioufyfire/hytera_poc/server/internal/watch"
 )
 
 const password = "un mot de passe de test"
@@ -73,7 +74,7 @@ func newBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, power: batteries, api: New(st, h, alarms, positions, batteries, messages, past, journal.New(), counts, updates, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
+	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, power: batteries, api: New(st, h, alarms, positions, batteries, messages, past, journal.New(), counts, updates, watch.New(st, h, positions, batteries, log, time.Now), func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
 		fmt.Fprint(w, group, valid())
 	}, false, log).Handler()}
 }
@@ -125,8 +126,8 @@ func TestToutExigeUneConnexion(t *testing.T) {
 	for _, c := range []string{
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
-		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "GET /api/alarms", "POST /api/alarms/1/ack",
-		"GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
+		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "GET /api/alarms", "POST /api/alarms/1/ack", "POST /api/alerts/1/seen",
+		"PUT /api/rules", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 401, nil)
@@ -190,7 +191,7 @@ func TestComptes(t *testing.T) {
 	for _, c := range []string{
 		"POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A", "POST /api/devices/A/token",
 		"POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1", "PUT /api/console", "PUT /api/recording",
-		"GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password",
+		"PUT /api/rules", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 403, nil)
@@ -367,7 +368,7 @@ func TestSOS(t *testing.T) {
 	defer stop()
 	s := &hub.Session{Device: "A", Label: "Accueil", Allowed: []uint16{1}}
 	b.hub.Connect(s, &peer{}, func() {})
-	b.alarms.Raise(s, "cle")
+	b.alarms.Raise(s, "cle", "")
 	<-changes
 
 	var got state
@@ -421,7 +422,7 @@ func TestEvenementsEnDirect(t *testing.T) {
 	expect("data: ok")
 	s := &hub.Session{Device: "A", Label: "A"}
 	b.hub.Connect(s, &peer{}, func() {})
-	b.alarms.Raise(s, "cle")
+	b.alarms.Raise(s, "cle", "")
 	expect("data: alarm")
 }
 
@@ -559,3 +560,39 @@ func TestHistorique(t *testing.T) {
 		t.Errorf("état : %+v", got)
 	}
 }
+
+func TestAlertesAutomatiquesEtIsole(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	b.call("GET", "/api/voice?all=1", "", 200, nil)
+	b.call("POST", "/api/devices", `{"id":"A","label":"Awa","lone_worker":3}`, 400, nil)
+	b.call("POST", "/api/devices", `{"id":"A","label":"Awa","lone_worker":30}`, 201, nil)
+	var got state
+	b.call("GET", "/api/state", "", 200, &got)
+	if got.Devices[0].LoneWorker != 30 || got.Rules.Battery != 15 || got.Rules.Offline != 15 || len(got.Alerts) != 0 {
+		t.Errorf("état : %+v %+v", got.Devices[0], got.Rules)
+	}
+	b.call("PUT", "/api/rules", `{"battery":15,"offline":0,"stop":0,"speed":0,"start":"7:00","end":"19:00"}`, 400, nil)
+	b.call("PUT", "/api/rules", `{"battery":15,"offline":0,"stop":0,"speed":0,"start":"07:00","end":""}`, 400, nil)
+	b.call("PUT", "/api/rules", `{"battery":20,"offline":0,"stop":45,"speed":90,"start":"","end":""}`, 204, nil)
+
+	b.hub.Connect(&hub.Session{Device: "A", Label: "Awa"}, nopPeer{}, func() {})
+	b.power.Set("A", proto.Battery{Level: 18})
+	b.call("PUT", "/api/rules", `{"battery":20,"offline":0,"stop":45,"speed":90,"start":"","end":""}`, 204, nil) // relance la vérification
+	b.call("GET", "/api/state", "", 200, &got)
+	if len(got.Alerts) != 1 || got.Alerts[0].Kind != watch.Battery || got.Alerts[0].Value != 18 || got.Rules.Stop != 45 {
+		t.Fatalf("alertes : %+v %+v", got.Alerts, got.Rules)
+	}
+	b.call("POST", "/api/alerts/99/seen", "", 404, nil)
+	b.call("POST", fmt.Sprintf("/api/alerts/%d/seen", got.Alerts[0].ID), "", 204, nil)
+	b.call("GET", "/api/state", "", 200, &got)
+	if got.Alerts[0].SeenBy != "admin" {
+		t.Errorf("vue : %+v", got.Alerts[0])
+	}
+}
+
+type nopPeer struct{}
+
+func (nopPeer) Control(proto.Message) {}
+func (nopPeer) Voice(proto.Frame)     {}
+func (nopPeer) Close(string)          {}

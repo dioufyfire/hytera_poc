@@ -21,9 +21,15 @@ class Sos(private val preferences: SharedPreferences) {
             preferences.edit().putString(KEY, value).commit() // sur le disque avant de continuer
         }
 
+    /** Raison envoyée avec le SOS : lone_worker, ou vide pour un appui sur la touche. */
+    var reason: String = preferences.getString(REASON, "") ?: ""
+        private set
+
     /** Déclenche un SOS. Renvoie faux s'il y en a déjà un. */
-    fun raise(): Boolean {
+    fun raise(reason: String = ""): Boolean {
         if (key != null) return false
+        this.reason = reason
+        preferences.edit().putString(REASON, reason).commit()
         key = UUID.randomUUID().toString()
         return true
     }
@@ -37,6 +43,8 @@ class Sos(private val preferences: SharedPreferences) {
 
     companion object {
         private const val KEY = "sos"
+        private const val REASON = "sos-raison"
+        const val LONE_WORKER = "lone_worker"
         const val HOLD_MS = 1500L // appui long, contre les déclenchements accidentels
         const val RESEND_MS = 3000L
     }

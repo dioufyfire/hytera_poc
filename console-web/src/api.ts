@@ -11,6 +11,8 @@ export type DeviceSettings = {
   disabled: boolean
   /** Suivi de position coupé. */
   no_location: boolean
+  /** Travailleur isolé : minutes entre deux appuis demandés, 0 : non. */
+  lone_worker: number
 }
 
 export const PRIVATE_CALL = 0x8000
@@ -37,10 +39,18 @@ export type Alarm = {
   label: string
   /** Groupe prévenu, 0 si aucun. */
   group: number
+  /** lone_worker : le travailleur isolé n'a pas répondu. */
+  reason?: string
   raised_at: string
   acked_by?: string
   acked_at?: string
 }
+
+/** Alerte automatique, levée et finie par le serveur. value : pourcentage, minutes ou km/h selon kind. */
+export type AutoAlert = { id: number; device: string; label: string; kind: 'battery' | 'offline' | 'stop' | 'speed'; value: number; since: string; seen_by?: string }
+
+/** Seuils des alertes automatiques, 0 : coupée. Heures de service au format 07:30, vides : toujours. */
+export type Rules = { battery: number; offline: number; stop: number; speed: number; start: string; end: string }
 
 /** La console dans les groupes, et les réponses rapides des radios. */
 export type Console = { label: string; priority: number; texts: string[] }
@@ -104,7 +114,7 @@ export type LogLine = { id: number; at: string; level: string; text: string; fie
 /** Compte de la console. Un opérateur a des droits réduits. */
 export type User = { user: string; operator: boolean }
 
-export type State = User & { console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; messages: number; history: number; recording: Recording }
+export type State = User & { console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; messages: number; history: number; recording: Recording }
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -179,6 +189,8 @@ export const api = {
   setLogo: (file: File) => upload<Brand>('/brand/logo', file),
   removeLogo: () => call('DELETE', '/brand/logo'),
   app: () => call<AppStatus>('GET', '/app'),
+  seeAlert: (id: number) => call('POST', `/alerts/${id}/seen`),
+  setRules: (r: Rules) => call('PUT', '/rules', r),
   publishApp: (file: File, devices: string[]) => upload<AppStatus>('/app' + (devices.length ? '?devices=' + devices.map(encodeURIComponent).join(',') : ''), file),
   withdrawApp: () => call('DELETE', '/app'),
   stats: (days: number, group?: number) => call<Report>('GET', `/stats?days=${days}${group ? `&group=${group}` : ''}`),

@@ -79,8 +79,10 @@ class ServerLink(
         socket?.send(JSONObject().put("type", "call").put("session", contact).toString())
     }
 
-    fun sendSos(key: String) {
-        socket?.send(JSONObject().put("type", "sos").put("key", key).toString())
+    fun sendSos(key: String, reason: String) {
+        val sos = JSONObject().put("type", "sos").put("key", key)
+        if (reason.isNotEmpty()) sos.put("reason", reason)
+        socket?.send(sos.toString())
     }
 
     fun sendText(text: JSONObject, key: String) {

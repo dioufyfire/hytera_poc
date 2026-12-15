@@ -40,6 +40,8 @@ const (
 	maxGroupName   = 30
 	MaxPriority    = 10
 	MaxGroup       = 0x7fff // au-delà : appels privés
+	MinLoneWorker  = 5
+	MaxLoneWorker  = 480
 )
 
 var deviceID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -58,6 +60,7 @@ type Device struct {
 	Disabled  bool     `json:"disabled,omitempty"`
 
 	NoLocation bool `json:"no_location,omitempty"` // position jamais demandée, même pendant un SOS
+	LoneWorker int  `json:"lone_worker,omitempty"` // travailleur isolé : minutes entre deux appuis demandés, 0 : non
 }
 
 type Admin struct {
@@ -76,6 +79,7 @@ type data struct {
 	Recording *Recording `json:"recording,omitempty"` // de même
 	Brand     *Brand     `json:"brand,omitempty"`     // de même
 	Logo      *logo      `json:"logo,omitempty"`
+	Rules     *Rules     `json:"rules,omitempty"` // alertes automatiques ; nil : par défaut
 }
 
 // Store peut être utilisé par plusieurs goroutines.
@@ -161,7 +165,7 @@ func (s *Store) update(change func(*data) error) error {
 	defer s.mu.Unlock()
 	next := data{
 		slices.Clone(s.data.Groups), slices.Clone(s.data.Devices), slices.Clone(s.data.Admins), slices.Clone(s.data.Alarms),
-		s.data.Console, s.data.Recording, s.data.Brand, s.data.Logo,
+		s.data.Console, s.data.Recording, s.data.Brand, s.data.Logo, s.data.Rules,
 	}
 	if err := change(&next); err != nil {
 		return err
@@ -198,6 +202,9 @@ func (d *Device) clean() error {
 	}
 	if d.Priority < 0 || d.Priority > MaxPriority {
 		return InvalidError(fmt.Sprintf("la priorité va de 0 à %d", MaxPriority))
+	}
+	if d.LoneWorker != 0 && (d.LoneWorker < MinLoneWorker || d.LoneWorker > MaxLoneWorker) {
+		return InvalidError(fmt.Sprintf("travailleur isolé : de %d à %d minutes", MinLoneWorker, MaxLoneWorker))
 	}
 	d.Groups = slices.Compact(slices.Sorted(slices.Values(d.Groups)))
 	if d.Groups == nil {

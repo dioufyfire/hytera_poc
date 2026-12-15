@@ -61,6 +61,22 @@ class PttService : Service(), ServerLink.Listener {
     private val readTexts = mutableSetOf<Long>() // lus ici, même si le serveur ne le sait pas encore
     private val outbox = linkedMapOf<String, JSONObject>() // messages sans réponse du serveur, par clé
     private val heardAlarms = mutableSetOf<Int>() // une reconnexion ne refait pas sonner une alerte
+    private val loneWorker: LoneWorker by lazy {
+        LoneWorker(main, ask = {
+            if (state.sos != SosState.NONE) {
+                loneWorker.alive() // le SOS est déjà parti
+            } else {
+                Log.i(TAG, "travailleur isole : appui demande")
+                state = state.copy(askAlive = true)
+                showScreen()
+                playTone(Tone.ASK_ALIVE)
+            }
+        }, remind = { playTone(Tone.ASK_ALIVE) }, alarm = {
+            Log.i(TAG, "travailleur isole : pas de reponse")
+            state = state.copy(askAlive = false)
+            startSos(Sos.LONE_WORKER)
+        })
+    }
 
     private val keys = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -93,6 +109,7 @@ class PttService : Service(), ServerLink.Listener {
         super.onCreate()
         startForeground(1, notification())
         if (sos.key != null) state = state.copy(sos = SosState.SENDING) // resté sans réponse avant l'arrêt
+        loneWorker.intervalMs = preferences.getInt(LONE_WORKER, 0) * 60_000L // suivi même sans réseau
         wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pocpro:ptt")
         wakeLock.acquire()
         @Suppress("DEPRECATION") // le remplaçant demande Android 10
@@ -120,6 +137,7 @@ class PttService : Service(), ServerLink.Listener {
             ACTION_CONTACTS -> link?.send("contacts")
             ACTION_CALL -> link?.sendCall(intent.getLongExtra(EXTRA_CONTACT, 0))
             ACTION_HANG_UP -> link?.send("call_end")
+            ACTION_ALIVE -> alive()
             ACTION_READ -> textRead(intent.getLongExtra(EXTRA_TEXT_ID, 0))
             ACTION_TEXT -> {
                 val text = JSONObject().put("text", intent.getStringExtra(EXTRA_TEXT))
@@ -234,11 +252,14 @@ class PttService : Service(), ServerLink.Listener {
                 val wanted = preferences.getInt(EXTRA_GROUP, 0)
                 (groups.firstOrNull { it.id == wanted } ?: groups.firstOrNull())?.let { link.send("join", it.id) }
                 locate = message.optBoolean("locate")
+                val minutes = message.optInt("lone_worker")
+                preferences.edit().putInt(LONE_WORKER, minutes).apply()
+                loneWorker.intervalMs = minutes * 60_000L
                 updateLocator()
                 sendPosition()
                 sendBattery()
                 // Même déjà reçu, notre SOS est renvoyé : il a pu être pris en charge pendant la coupure.
-                sos.key?.let(link::sendSos)
+                sos.key?.let { link.sendSos(it, sos.reason) }
                 sendOutbox.run()
                 message.optJSONObject("update")?.let { updater?.offer(it) }
                 main.removeCallbacks(resendSos)
@@ -318,11 +339,11 @@ class PttService : Service(), ServerLink.Listener {
             "floor_revoked" -> refuse(Talk.CUT)
             "floor_taken" -> {
                 player.speakerChanged()
-                state = state.copy(speaker = speaker)
+                state = state.copy(speaker = speaker, announce = message.optBoolean("all"))
             }
             "floor_idle" -> {
                 player.speakerDone()
-                state = state.copy(speaker = null)
+                state = state.copy(speaker = null, announce = false)
             }
             "error" -> Log.w(TAG, "erreur du serveur : ${message.optString("code")}")
         }
@@ -363,9 +384,20 @@ class PttService : Service(), ServerLink.Listener {
         main.removeCallbacks(raiseSos)
     }
 
-    private val raiseSos = Runnable {
-        if (config == null || !sos.raise()) return@Runnable
-        Log.i(TAG, "SOS declenche")
+    private val raiseSos = Runnable { startSos("") }
+
+    /** Une activité de la personne : répond au suivi du travailleur isolé. */
+    private fun alive() {
+        if (loneWorker.alive()) {
+            Log.i(TAG, "travailleur isole : reponse")
+            state = state.copy(askAlive = false)
+            playTone(Tone.GRANTED)
+        }
+    }
+
+    private fun startSos(reason: String) {
+        if (config == null || !sos.raise(reason)) return
+        Log.i(TAG, "SOS declenche $reason")
         state = state.copy(sos = SosState.SENDING)
         updateLocator()
         showScreen()
@@ -379,7 +411,7 @@ class PttService : Service(), ServerLink.Listener {
     private val resendSos = object : Runnable {
         override fun run() {
             if (state.sos != SosState.SENDING) return
-            if (state.connection == Connection.CONNECTED) sos.key?.let { link?.sendSos(it) }
+            if (state.connection == Connection.CONNECTED) sos.key?.let { link?.sendSos(it, sos.reason) }
             main.removeCallbacks(this)
             main.postDelayed(this, Sos.RESEND_MS)
         }
@@ -469,6 +501,8 @@ class PttService : Service(), ServerLink.Listener {
 
     private fun pttDown() {
         if (talker != null) return // répétition de la touche
+        if (state.askAlive) return alive() // c'est la réponse, pas une prise de parole
+        loneWorker.alive()
         val link = link
         if (link == null || state.connection != Connection.CONNECTED || state.group == 0) {
             playTone(Tone.DENIED)
@@ -541,6 +575,8 @@ class PttService : Service(), ServerLink.Listener {
         private const val ACTION_CONTACTS = "com.tenezis.pocpro.CONTACTS"
         private const val ACTION_CALL = "com.tenezis.pocpro.CALL"
         private const val ACTION_HANG_UP = "com.tenezis.pocpro.HANG_UP"
+        private const val ACTION_ALIVE = "com.tenezis.pocpro.ALIVE"
+        private const val LONE_WORKER = "isole" // minutes, gardées pour suivre même sans réseau
         private const val ACTION_READ = "com.tenezis.pocpro.READ"
         private const val ACTION_TEXT = "com.tenezis.pocpro.TEXT"
         private const val EXTRA_GROUP = "group"
@@ -592,6 +628,11 @@ class PttService : Service(), ServerLink.Listener {
                 Intent(context, PttService::class.java).setAction(ACTION_TEXT)
                     .putExtra(EXTRA_TEXT, text).putExtra(EXTRA_GROUP, group).putExtra(EXTRA_TEXT_ID, reply),
             )
+        }
+
+        /** Une touche de l'écran : compte comme une activité pour le travailleur isolé. */
+        fun alive(context: Context) {
+            context.startService(Intent(context, PttService::class.java).setAction(ACTION_ALIVE))
         }
 
         fun hangUp(context: Context) {

@@ -28,6 +28,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 	"github.com/dioufyfire/hytera_poc/server/internal/update"
+	"github.com/dioufyfire/hytera_poc/server/internal/watch"
 )
 
 const usage = `Usage : ptt-server <commande> [options]
@@ -180,6 +181,12 @@ func serve(args []string) error {
 		}
 	}()
 	batteries := battery.New()
+	alerts := watch.New(st, h, positions, batteries, log, time.Now)
+	go func() {
+		for range time.Tick(15 * time.Second) {
+			alerts.Check()
+		}
+	}()
 	messages := message.Open(filepath.Join(filepath.Dir(*data), "messages.json"), st, h, log)
 	defer messages.Save()
 	go func() {
@@ -191,7 +198,7 @@ func serve(args []string) error {
 	go s.Run(ctx)
 	mux := http.NewServeMux()
 	mux.Handle("/", s.Handler())
-	mux.Handle("/api/", admin.New(st, h, alarms, positions, batteries, messages, past, lines, counts, updates, s.Console, *proxy, log).Handler())
+	mux.Handle("/api/", admin.New(st, h, alarms, positions, batteries, messages, past, lines, counts, updates, alerts, s.Console, *proxy, log).Handler())
 	if *web != "" {
 		if _, err := os.Stat(filepath.Join(*web, "index.html")); err != nil {
 			return fmt.Errorf("console web introuvable, la compiler d'abord : %w", err)

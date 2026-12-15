@@ -12,16 +12,19 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `GET /api/state` | | groupes, radios et leur activité en direct, alertes SOS en cours |
 | `GET /api/voice?group={id}` | | WebSocket : écoute un groupe et y parle, voir plus bas |
 | `GET /api/voice?call={id}` | | WebSocket : appelle une radio en privé |
+| `GET /api/voice?all=1` | | WebSocket : annonce générale, parle à toutes les radios à la fois |
 | `PUT /api/console` | `label`, `priority`, `texts` | nom et priorité de parole de la console dans les groupes, réponses rapides des radios (admin) |
 | `GET /api/messages` | | messages écrits, du plus ancien au plus récent |
 | `POST /api/messages` | `text` et soit `group`, soit `to` | écrit à un groupe ou à une radio |
 | `GET /api/history` | `?group=`, `device=`, `before=`, tous facultatifs | 50 prises de parole et appels privés, du plus récent au plus ancien |
 | `GET /api/history/{id}/audio` | | enregistrement, en Ogg Opus |
 | `PUT /api/recording` | `days`, `groups`, `private` | durée de conservation en jours, voix des groupes et des appels privés enregistrées ou non (admin) |
-| `GET /api/events` | | reste ouvert (Server-Sent Events) et envoie un message à chaque changement d'alerte SOS |
+| `GET /api/events` | | reste ouvert (Server-Sent Events) et envoie un message à chaque changement d'alerte SOS (`data: alarm`) ou d'alerte automatique (`data: alert`) |
 | `GET /api/alarms` | | alertes SOS, en cours et traitées, de la plus récente à la plus ancienne ; les 500 dernières sont gardées |
 | `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
-| `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location` | ajoute une radio et renvoie son `token` (admin) |
+| `POST /api/alerts/{id}/seen` | | marque une alerte automatique comme vue ; elle reste affichée jusqu'à ce que sa cause cesse |
+| `PUT /api/rules` | `battery`, `offline`, `stop`, `speed`, `start`, `end` | seuils des alertes automatiques et heures de service (admin), voir plus bas |
+| `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location`, `lone_worker` | ajoute une radio et renvoie son `token` (admin) |
 | `PUT /api/devices/{id}` | les mêmes champs, `id` ignoré | remplace les réglages d'une radio (admin) |
 | `POST /api/devices/{id}/token` | | renvoie un nouveau `token`, l'ancien est refusé (admin) |
 | `DELETE /api/devices/{id}` | | supprime la radio (admin) |
@@ -50,9 +53,24 @@ Dans `state`, une radio dont la position est connue porte `position` : `lat`, `l
 
 La console redemande `state` toutes les 2 secondes, et tout de suite après un message de `events`. Un changement s'applique tout de suite : les radios concernées sont coupées et se reconnectent avec leurs nouveaux réglages.
 
+## Alertes automatiques
+
+Le serveur les vérifie toutes les 15 secondes et les met dans `state.alerts` : `id`, `device`, `label`, `kind`, `value`, `since` et `seen_by` une fois vue. Une alerte disparaît d'elle-même quand sa cause cesse, et aucune n'est gardée au redémarrage.
+
+| `kind` | Cause | `value` |
+|---|---|---|
+| `battery` | radio en ligne, hors charge, au seuil `battery` ou en dessous | pourcentage |
+| `offline` | radio vue en ligne depuis le démarrage du serveur, absente depuis `offline` minutes | minutes |
+| `stop` | radio restée dans un rayon de 100 m pendant `stop` minutes, avec une position de moins de 5 minutes | minutes |
+| `speed` | vitesse annoncée par la radio au seuil `speed` ou au-dessus | km/h |
+
+`state.rules` donne les réglages. Un seuil à 0 coupe l'alerte. `start` et `end` (format `07:30`) limitent les alertes aux heures de service, et passent minuit si `end` est avant `start` ; vides, les alertes sont actives à toute heure. Par défaut, batterie à 15 % et hors ligne après 15 minutes.
+
+`lone_worker` d'une radio est un nombre de minutes, de 5 à 480, ou 0 pour ne pas suivre son porteur. La radio demande un appui à ce rythme, et part en SOS avec `reason` à `lone_worker` sans réponse dans la minute. `reason` apparaît alors dans l'alerte SOS.
+
 ## Voix
 
-`/api/voice` place la console dans un groupe comme une radio de plus. Les messages sont ceux de [PROTOCOLE.md](PROTOCOLE.md), sans `auth` ni `welcome` : le serveur envoie `joined` dès l'ouverture, la console envoie `floor_request` et `floor_release`. La voix passe dans des messages binaires, en trames de 60 ms d'Opus. Avec `call`, le serveur répond `call_started` ou `call_failed` ; la console ferme la connexion à la fin de l'appel. Chaque onglet à l'écoute compte comme une présence dans le groupe.
+`/api/voice` place la console dans un groupe comme une radio de plus. Les messages sont ceux de [PROTOCOLE.md](PROTOCOLE.md), sans `auth` ni `welcome` : le serveur envoie `joined` dès l'ouverture, la console envoie `floor_request` et `floor_release`. La voix passe dans des messages binaires, en trames de 60 ms d'Opus. Avec `call`, le serveur répond `call_started` ou `call_failed` ; la console ferme la connexion à la fin de l'appel. Avec `all`, la console ne rejoint aucun groupe : `floor_request` prend la parole dans chaque groupe à la fois, sauf ceux où parle une radio plus prioritaire, en SOS ou en appel privé, et `floor_granted` porte `all` à vrai. Chaque onglet à l'écoute compte comme une présence dans le groupe.
 
 ## Messages
 

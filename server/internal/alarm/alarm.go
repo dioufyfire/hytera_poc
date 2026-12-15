@@ -27,7 +27,8 @@ func New(st *store.Store, h *hub.Hub, log *slog.Logger) *Center {
 }
 
 // Raise traite un SOS. La radio le renvoie, avec la même clé, jusqu'à recevoir une réponse.
-func (c *Center) Raise(s *hub.Session, key string) {
+// reason vaut lone_worker quand le travailleur isolé n'a pas répondu, vide pour un appui sur SOS.
+func (c *Center) Raise(s *hub.Session, key, reason string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.hub.HangUp(s) // son groupe doit l'entendre
@@ -36,7 +37,7 @@ func (c *Center) Raise(s *hub.Session, key string) {
 		group = s.Allowed[0]
 	}
 	a, created, err := c.store.RaiseAlarm(store.Alarm{
-		Key: key, Device: s.Device, Label: s.Label, Group: group, RaisedAt: time.Now().UTC(),
+		Key: key, Device: s.Device, Label: s.Label, Group: group, Reason: reason, RaisedAt: time.Now().UTC(),
 	})
 	if err != nil { // sans réponse, la radio réessaiera
 		c.log.Error("SOS NON ENREGISTRÉ", "radio", s.Device, "err", err)
@@ -49,7 +50,7 @@ func (c *Center) Raise(s *hub.Session, key string) {
 	c.hub.SetEmergency(s.Device, true)
 	c.hub.Send(s.Device, own(a, proto.Message{Type: proto.TypeSOSReceived, Alarm: public(a)}))
 	if created {
-		c.log.Warn("SOS", "radio", a.Device, "nom", a.Label, "groupe", a.Group, "alerte", a.ID)
+		c.log.Warn("SOS", "radio", a.Device, "nom", a.Label, "groupe", a.Group, "alerte", a.ID, "raison", a.Reason)
 		c.hub.Notify(a.Group, a.Device, proto.Message{Type: proto.TypeSOS, Alarm: public(a)})
 		c.publish()
 	}
@@ -108,7 +109,7 @@ func (c *Center) publish() {
 }
 
 func public(a store.Alarm) *proto.Alarm {
-	return &proto.Alarm{ID: a.ID, Label: a.Label, Group: a.Group}
+	return &proto.Alarm{ID: a.ID, Label: a.Label, Group: a.Group, Reason: a.Reason}
 }
 
 // own ajoute la clé de l'alerte, pour que la radio en détresse reconnaisse la sienne.

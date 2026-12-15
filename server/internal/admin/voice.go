@@ -24,6 +24,10 @@ func (a *API) openVoice(w http.ResponseWriter, r *http.Request, user string) err
 		a.voice(w, r, user, 0, device, valid)
 		return nil
 	}
+	if r.URL.Query().Get("all") == "1" { // annonce générale
+		a.voice(w, r, user, 0, "", valid)
+		return nil
+	}
 	id, err := strconv.ParseUint(r.URL.Query().Get("group"), 10, 16)
 	if err != nil || !slices.ContainsFunc(a.store.Groups(), func(g store.Group) bool { return g.ID == uint16(id) }) {
 		return store.ErrNotFound

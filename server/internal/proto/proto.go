@@ -58,6 +58,8 @@ const (
 const (
 	RevokedPriority = "priority" // un utilisateur plus prioritaire a pris la parole
 	RevokedTimeout  = "timeout"  // durée maximale atteinte, ou plus de voix reçue
+
+	SOSLoneWorker = "lone_worker" // sos : le travailleur isolé n'a pas répondu
 )
 
 // Raisons de call_ended et call_failed.
@@ -79,16 +81,18 @@ type Speaker struct {
 }
 
 type Alarm struct {
-	ID    uint32 `json:"id"`
-	Label string `json:"label"`           // radio en détresse
-	Group uint16 `json:"group,omitempty"` // groupe prévenu
+	ID     uint32 `json:"id"`
+	Reason string `json:"reason,omitempty"` // lone_worker : pas de réponse du travailleur isolé
+	Label  string `json:"label"`            // radio en détresse
+	Group  uint16 `json:"group,omitempty"`  // groupe prévenu
 }
 
 type Position struct {
 	Lat      float64 `json:"lat"`
 	Lon      float64 `json:"lon"`
-	Accuracy float64 `json:"accuracy"` // rayon en mètres
-	Age      int     `json:"age"`      // secondes écoulées depuis la mesure
+	Accuracy float64 `json:"accuracy"`        // rayon en mètres
+	Age      int     `json:"age"`             // secondes écoulées depuis la mesure
+	Speed    float64 `json:"speed,omitempty"` // km/h, si le GPS la donne
 }
 
 type Battery struct {
@@ -134,11 +138,13 @@ type Message struct {
 
 	Group uint16 `json:"group,omitempty"` // join, joined, presence, floor_*, call_started
 
-	Session  uint32  `json:"session,omitempty"`   // welcome ; call : la session appelée
-	VoiceKey []byte  `json:"voice_key,omitempty"` // welcome, en base64
-	UDPPort  int     `json:"udp_port,omitempty"`  // welcome
-	Groups   []Group `json:"groups,omitempty"`    // welcome
-	Locate   bool    `json:"locate,omitempty"`    // welcome : la radio doit envoyer sa position
+	Session    uint32  `json:"session,omitempty"`     // welcome ; call : la session appelée
+	VoiceKey   []byte  `json:"voice_key,omitempty"`   // welcome, en base64
+	UDPPort    int     `json:"udp_port,omitempty"`    // welcome
+	Groups     []Group `json:"groups,omitempty"`      // welcome
+	Locate     bool    `json:"locate,omitempty"`      // welcome : la radio doit envoyer sa position
+	LoneWorker int     `json:"lone_worker,omitempty"` // welcome : minutes entre deux appuis demandés, 0 : non
+	All        bool    `json:"all,omitempty"`         // floor_taken, floor_granted : annonce générale
 
 	Position *Position `json:"position,omitempty"` // position
 	Battery  *Battery  `json:"battery,omitempty"`  // battery
@@ -156,6 +162,6 @@ type Message struct {
 	Alarm *Alarm `json:"alarm,omitempty"` // sos, sos_received, sos_cleared
 	By    string `json:"by,omitempty"`    // sos_cleared : le responsable
 
-	Reason string `json:"reason,omitempty"` // floor_revoked, call_ended, call_failed
+	Reason string `json:"reason,omitempty"` // floor_revoked, call_ended, call_failed ; sos : lone_worker
 	Code   string `json:"code,omitempty"`   // error
 }

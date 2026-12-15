@@ -54,6 +54,7 @@ class Locator(context: Context, private val onPosition: () -> Unit) {
         val age = (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1_000_000_000
         JSONObject().put("lat", it.latitude).put("lon", it.longitude)
             .put("accuracy", it.accuracy.toDouble()).put("age", age.coerceAtLeast(0))
+            .apply { if (it.hasSpeed()) put("speed", it.speed * 3.6) } // km/h
     }
 
     companion object {

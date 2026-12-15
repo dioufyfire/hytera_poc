@@ -70,6 +70,7 @@ type Hub struct {
 	nextCall uint16
 	nextTalk uint64
 	recorder Recorder
+	announce map[*Session][]uint16 // annonces générales en cours : groupes pris par chacune
 }
 
 func New(limits Limits, now func() time.Time) *Hub {
@@ -80,6 +81,7 @@ func New(limits Limits, now func() time.Time) *Hub {
 		members:  map[uint16]map[*Session]bool{},
 		floors:   map[uint16]*floor{},
 		calls:    map[uint16]*call{},
+		announce: map[*Session][]uint16{},
 		recorder: recorders{},
 	}
 }
@@ -235,6 +237,10 @@ func (h *Hub) Request(s *Session) {
 func (h *Hub) Release(s *Session) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.announce[s] != nil {
+		h.endAnnounce(s)
+		return
+	}
 	if f := h.floors[s.group]; f != nil && f.holder == s {
 		h.free(s.group)
 	}
@@ -244,6 +250,10 @@ func (h *Hub) Release(s *Session) {
 func (h *Hub) Voice(s *Session, frame proto.Frame) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if groups := h.announce[s]; groups != nil {
+		h.announceVoice(s, groups, frame)
+		return
+	}
 	f := h.floors[s.group]
 	if f == nil || f.holder != s || frame.Group != s.group {
 		return
@@ -274,6 +284,7 @@ func (h *Hub) Tick() {
 
 // leave retire une radio qui part : son correspondant retrouve son groupe.
 func (h *Hub) leave(s *Session) {
+	h.endAnnounce(s)
 	h.hangUp(s.call, proto.CallEnded)
 	h.exit(s)
 }

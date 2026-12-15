@@ -64,7 +64,7 @@ function ActiveAlarm({ alarm, group, device, refresh, onLocate, listening, onLis
   return (
     <div className="alarm" role="alert">
       <div>
-        <strong>SOS de {alarm.label}</strong>
+        <strong>{alarm.reason === 'lone_worker' ? `Travailleur isolé sans réponse : ${alarm.label}` : `SOS de ${alarm.label}`}</strong>
         <span>{group ? `Groupe ${group}, d` : 'D'}éclenché le {when(alarm.raised_at)}</span>
         <span>{device?.position ? `Position relevée ${ago(device.position.at)}, à ${Math.round(device.position.accuracy)} m près` : 'Position inconnue'}</span>
         {error && <span>{error}</span>}

@@ -171,7 +171,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		c.Control(proto.Message{
 			Type: proto.TypeWelcome, Session: c.session.ID, VoiceKey: key, UDPPort: s.port, Groups: groups,
-			Locate: !device.NoLocation, Texts: s.store.Console().Texts,
+			Locate: !device.NoLocation, Texts: s.store.Console().Texts, LoneWorker: device.LoneWorker,
 			Update: s.updates.Connected(device.ID, auth.Version, auth.VersionName),
 		})
 	})
@@ -272,7 +272,11 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
 				continue
 			}
-			s.alarm.Raise(c.session, m.Key)
+			reason := ""
+			if m.Reason == proto.SOSLoneWorker {
+				reason = m.Reason
+			}
+			s.alarm.Raise(c.session, m.Key, reason)
 		case proto.TypeText:
 			if m.Key == "" || len(m.Key) > 64 || m.Text == nil {
 				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})

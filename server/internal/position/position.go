@@ -17,8 +17,9 @@ const maxAge = 24 * time.Hour // au-delà, l'âge annoncé par la radio n'est pa
 type Position struct {
 	Lat      float64   `json:"lat"`
 	Lon      float64   `json:"lon"`
-	Accuracy float64   `json:"accuracy"` // rayon en mètres
-	At       time.Time `json:"at"`       // heure du serveur : celle de la radio peut être fausse
+	Accuracy float64   `json:"accuracy"`        // rayon en mètres
+	Speed    float64   `json:"speed,omitempty"` // km/h, si le GPS la donne
+	At       time.Time `json:"at"`              // heure du serveur : celle de la radio peut être fausse
 }
 
 // Tracker tient les positions en mémoire et les enregistre de temps en temps, dans un fichier à part :
@@ -51,10 +52,10 @@ func Open(path string, log *slog.Logger) *Tracker {
 // Set enregistre la position envoyée par une radio. Renvoie faux si elle est invalide.
 func (t *Tracker) Set(device string, p proto.Position) bool {
 	age := time.Duration(p.Age) * time.Second
-	if p.Lat < -90 || p.Lat > 90 || p.Lon < -180 || p.Lon > 180 || p.Accuracy < 0 || p.Age < 0 || p.Age > int(maxAge/time.Second) {
+	if p.Lat < -90 || p.Lat > 90 || p.Lon < -180 || p.Lon > 180 || p.Accuracy < 0 || p.Speed < 0 || p.Speed > 500 || p.Age < 0 || p.Age > int(maxAge/time.Second) {
 		return false
 	}
-	next := Position{p.Lat, p.Lon, p.Accuracy, time.Now().UTC().Add(-age).Truncate(time.Second)}
+	next := Position{p.Lat, p.Lon, p.Accuracy, p.Speed, time.Now().UTC().Add(-age).Truncate(time.Second)}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if old, ok := t.last[device]; !ok || !next.At.Before(old.At) {
