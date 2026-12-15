@@ -24,6 +24,10 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `GET /api/alarms` | | alertes SOS, en cours et traitées, de la plus récente à la plus ancienne ; les 500 dernières sont gardées |
 | `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
 | `POST /api/alerts/{id}/seen` | | marque une alerte automatique comme vue ; elle reste affichée jusqu'à ce que sa cause cesse |
+| `GET /api/report` | `?from=` et `to=`, jours au format `2026-12-15`, `group=` facultatif | rapport d'activité des radios du groupe, ou de toutes, du premier au dernier jour compris (92 jours au plus) : par radio `talks`, `talk_ms`, `calls`, `sos`, `alerts` et `meters` (chemin parcouru), puis la liste des SOS (`alarms`) et des alertes automatiques (`alerts`, avec `ended` et `seen_at`) ; les jours sont en temps universel |
+| `POST /api/zones` | `name`, `kind`, `points`, `all`, `groups` | ajoute une zone et la renvoie avec son `id` (admin), voir plus bas |
+| `PUT /api/zones/{id}` | les mêmes champs | remplace une zone (admin) |
+| `DELETE /api/zones/{id}` | | supprime une zone et ses alertes (admin) |
 | `PUT /api/rules` | `battery`, `offline`, `stop`, `speed`, `start`, `end` | seuils des alertes automatiques et heures de service (admin), voir plus bas |
 | `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location`, `lone_worker` | ajoute une radio et renvoie son `token` (admin) |
 | `PUT /api/devices/{id}` | les mêmes champs, `id` ignoré | remplace les réglages d'une radio (admin) |
@@ -56,7 +60,7 @@ La console redemande `state` toutes les 2 secondes, et tout de suite après un m
 
 ## Alertes automatiques
 
-Le serveur les vérifie toutes les 15 secondes et les met dans `state.alerts` : `id`, `device`, `label`, `kind`, `value`, `since` et `seen_by` une fois vue. Une alerte disparaît d'elle-même quand sa cause cesse, et aucune n'est gardée au redémarrage.
+Le serveur les vérifie toutes les 15 secondes et les met dans `state.alerts`. Une alerte finie est ajoutée à `alerts.jsonl`, à côté des réglages, pour les rapports. Dans `state.alerts`, chaque alerte porte : `id`, `device`, `label`, `kind`, `value`, `since`, puis `seen_by` et `seen_at` une fois vue. Une alerte disparaît d'elle-même quand sa cause cesse ; celles en cours ne sont pas gardées au redémarrage.
 
 | `kind` | Cause | `value` |
 |---|---|---|
@@ -64,6 +68,10 @@ Le serveur les vérifie toutes les 15 secondes et les met dans `state.alerts` : 
 | `offline` | radio vue en ligne depuis le démarrage du serveur, absente depuis `offline` minutes | minutes |
 | `stop` | radio restée dans un rayon de 100 m pendant `stop` minutes, avec une position de moins de 5 minutes | minutes |
 | `speed` | vitesse annoncée par la radio au seuil `speed` ou au-dessus | km/h |
+| `zone_in` | radio en ligne dans une zone interdite ; `zone` donne son nom | 0 |
+| `zone_out` | radio en ligne hors d'un site ; `zone` donne son nom | 0 |
+
+Les zones sont dans `state.zones` : `id`, `name`, `kind` (`forbidden` pour une zone interdite, `site` pour un site), `points`, la liste des coins `[latitude, longitude]` (de 3 à 50), et les radios surveillées, toutes si `all` est vrai, sinon celles autorisées dans un des `groups`. Une zone n'est vérifiée qu'avec une position de moins de 5 minutes, précise à 100 m ; sinon ses alertes restent comme elles sont. Supprimer un groupe le retire des zones, qui peuvent alors ne plus surveiller personne.
 
 `state.rules` donne les réglages. Un seuil à 0 coupe l'alerte. `start` et `end` (format `07:30`) limitent les alertes aux heures de service, et passent minuit si `end` est avant `start` ; vides, les alertes sont actives à toute heure. Par défaut, batterie à 15 % et hors ligne après 15 minutes.
 

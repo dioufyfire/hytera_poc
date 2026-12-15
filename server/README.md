@@ -43,6 +43,7 @@ Avec `-sos`, la radio simulée déclenche une alerte.
 - `internal/journal` : dernières lignes du journal, pour la console
 - `internal/position` : dernière position de chaque radio, dans `positions.json`
 - `internal/trail` : trajets des radios, une ligne par position dans `tracks/AAAA-MM-JJ.jsonl`, effacés avec l'historique
+- `internal/watch` : alertes automatiques et de zone ; les alertes finies sont ajoutées à `alerts.jsonl`, pour les rapports
 - `internal/proto` : messages, trames voix et chiffrement
 - `internal/server` : WebSocket et UDP
 - `internal/stats` : données et communications par jour, radio et groupe, dans le dossier `stats`

@@ -80,6 +80,7 @@ type data struct {
 	Brand     *Brand     `json:"brand,omitempty"`     // de même
 	Logo      *logo      `json:"logo,omitempty"`
 	Rules     *Rules     `json:"rules,omitempty"` // alertes automatiques ; nil : par défaut
+	Zones     []Zone     `json:"zones,omitempty"`
 }
 
 // Store peut être utilisé par plusieurs goroutines.
@@ -165,7 +166,7 @@ func (s *Store) update(change func(*data) error) error {
 	defer s.mu.Unlock()
 	next := data{
 		slices.Clone(s.data.Groups), slices.Clone(s.data.Devices), slices.Clone(s.data.Admins), slices.Clone(s.data.Alarms),
-		s.data.Console, s.data.Recording, s.data.Brand, s.data.Logo, s.data.Rules,
+		s.data.Console, s.data.Recording, s.data.Brand, s.data.Logo, s.data.Rules, slices.Clone(s.data.Zones),
 	}
 	if err := change(&next); err != nil {
 		return err
@@ -367,6 +368,10 @@ func (s *Store) RemoveGroup(id uint16) error {
 		for j := range next.Devices {
 			d := &next.Devices[j]
 			d.Groups = slices.DeleteFunc(slices.Clone(d.Groups), func(g uint16) bool { return g == id })
+		}
+		for j := range next.Zones { // une zone sans groupe ne surveille plus personne, sans être effacée
+			z := &next.Zones[j]
+			z.Groups = slices.DeleteFunc(slices.Clone(z.Groups), func(g uint16) bool { return g == id })
 		}
 		return nil
 	})

@@ -140,3 +140,52 @@ func TestHeuresDeService(t *testing.T) {
 	b.after(13 * time.Hour) // 23 h
 	b.expect(Battery)
 }
+
+func TestZones(t *testing.T) {
+	b := newBench(t, store.Rules{})
+	square := func(lat, lon float64) [][2]float64 { // 0,01 degré de côté, environ 1 km
+		return [][2]float64{{lat, lon}, {lat + 0.01, lon}, {lat + 0.01, lon + 0.01}, {lat, lon + 0.01}}
+	}
+	if _, err := b.st.AddZone(store.Zone{Name: "Chantier", Kind: store.Site, Points: square(14.70, -17.45), All: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.st.AddZone(store.Zone{Name: "Dépôt", Kind: store.Forbidden, Points: square(14.705, -17.445), Groups: []uint16{1}}); err != nil {
+		t.Fatal(err)
+	}
+	b.connect()
+	at := func(lat, lon, accuracy float64) {
+		b.where.Set("A", proto.Position{Lat: lat, Lon: lon, Accuracy: accuracy})
+		b.after(time.Second)
+	}
+	at(14.702, -17.448, 10) // sur le chantier, hors du dépôt
+	b.expect()
+	at(14.707, -17.443, 10) // dans le dépôt, qui est sur le chantier
+	b.expect(ZoneIn)
+	if a := b.Active()[0]; a.Zone != "Dépôt" {
+		t.Fatalf("alerte : %+v", a)
+	}
+	at(14.75, -17.40, 500) // position trop vague : rien ne change
+	b.expect(ZoneIn)
+	at(14.75, -17.40, 10) // loin de tout
+	b.expect(ZoneOut)
+	b.after(10 * time.Minute) // plus de position récente : l'alerte reste
+	b.expect(ZoneOut)
+	at(14.702, -17.448, 10)
+	b.expect()
+
+	zones := b.st.Zones()
+	zones[1].Groups = []uint16{} // le dépôt ne concerne plus personne
+	if err := b.st.SetZone(zones[1]); err == nil {
+		t.Fatal("zone sans radio acceptée")
+	}
+	for _, bad := range []store.Zone{
+		{Name: "Trop petit", Kind: store.Site, Points: square(1, 1)[:2], All: true},
+		{Name: "Chantier", Kind: store.Site, Points: square(1, 1), All: true},
+		{Name: "Autre", Kind: "cercle", Points: square(1, 1), All: true},
+		{Name: "Groupe", Kind: store.Site, Points: square(1, 1), Groups: []uint16{9}},
+	} {
+		if _, err := b.st.AddZone(bad); err == nil {
+			t.Errorf("zone acceptée : %+v", bad)
+		}
+	}
+}

@@ -69,6 +69,7 @@ func (a *API) Handler() http.Handler {
 		"POST /api/alarms/{id}/ack":   a.ackAlarm,
 		"POST /api/alerts/{id}/seen":  a.seeAlert,
 		"GET /api/devices/{id}/track": a.showTrack,
+		"GET /api/report":             a.showReport,
 	} {
 		mux.HandleFunc(pattern, a.private(false, h))
 	}
@@ -83,6 +84,9 @@ func (a *API) Handler() http.Handler {
 		"PUT /api/console":                a.setConsole,
 		"PUT /api/recording":              a.setRecording,
 		"PUT /api/rules":                  a.setRules,
+		"POST /api/zones":                 a.addZone,
+		"PUT /api/zones/{id}":             a.setZone,
+		"DELETE /api/zones/{id}":          a.removeZone,
 		"GET /api/app":                    a.showApp,
 		"PUT /api/app":                    a.publishApp,
 		"DELETE /api/app":                 a.withdrawApp,
@@ -170,6 +174,7 @@ type state struct {
 	Alarms   []alarmState  `json:"alarms"` // en cours, la plus récente d'abord
 	Alerts   []watch.Alert `json:"alerts"` // alertes automatiques en cours, la plus récente d'abord
 	Rules    store.Rules   `json:"rules"`
+	Zones    []store.Zone  `json:"zones"`
 	// Change avec chaque message : la console relit alors GET /api/messages.
 	Messages  int             `json:"messages"`
 	History   int64           `json:"history"` // de même avec GET /api/history
@@ -179,8 +184,11 @@ type state struct {
 func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 	online := a.hub.Online()
 	me, _ := a.store.User(user)
-	out := state{User: user, Operator: me.Operator, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.alarmStates(true), Alerts: a.alerts.Active(), Rules: a.store.Rules(), Messages: a.messages.Revision(),
+	out := state{User: user, Operator: me.Operator, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.alarmStates(true), Alerts: a.alerts.Active(), Rules: a.store.Rules(), Zones: a.store.Zones(), Messages: a.messages.Revision(),
 		History: a.history.Revision(), Recording: a.store.Recording()}
+	if out.Zones == nil {
+		out.Zones = []store.Zone{}
+	}
 	for _, d := range a.store.Devices() {
 		s, ok := online[d.ID]
 		if d.Groups == nil {

@@ -50,10 +50,19 @@ export type Alarm = {
 }
 
 /** Alerte automatique, levée et finie par le serveur. value : pourcentage, minutes ou km/h selon kind. */
-export type AutoAlert = { id: number; device: string; label: string; kind: 'battery' | 'offline' | 'stop' | 'speed'; value: number; since: string; seen_by?: string }
+export type AutoAlert = { id: number; device: string; label: string; kind: 'battery' | 'offline' | 'stop' | 'speed' | 'zone_in' | 'zone_out'; value: number; zone?: string; since: string; seen_by?: string }
+
+/** Zone dessinée sur la carte : [latitude, longitude] de chaque coin. all, ou les radios de groups. */
+export type Zone = { id: number; name: string; kind: 'forbidden' | 'site'; points: [number, number][]; all: boolean; groups: number[] }
 
 /** Seuils des alertes automatiques, 0 : coupée. Heures de service au format 07:30, vides : toujours. */
 export type Rules = { battery: number; offline: number; stop: number; speed: number; start: string; end: string }
+
+/** Activité d'une radio sur la période d'un rapport. */
+export type DeviceReport = { id: string; label: string; talks: number; talk_ms: number; calls: number; sos: number; alerts: number; meters: number }
+
+/** Rapport d'activité, du jour from au jour to compris. Les alertes portent ended et seen_at une fois finies ou vues. */
+export type ActivityReport = { from: string; to: string; devices: DeviceReport[]; alarms: Alarm[]; alerts: (AutoAlert & { ended?: string; seen_at?: string })[] }
 
 /** La console dans les groupes, et les réponses rapides des radios. */
 export type Console = { label: string; priority: number; texts: string[] }
@@ -117,7 +126,7 @@ export type LogLine = { id: number; at: string; level: string; text: string; fie
 /** Compte de la console. Un opérateur a des droits réduits. */
 export type User = { user: string; operator: boolean }
 
-export type State = User & { console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; messages: number; history: number; recording: Recording }
+export type State = User & { console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; zones: Zone[]; messages: number; history: number; recording: Recording }
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -196,6 +205,10 @@ export const api = {
   app: () => call<AppStatus>('GET', '/app'),
   seeAlert: (id: number) => call('POST', `/alerts/${id}/seen`),
   setRules: (r: Rules) => call('PUT', '/rules', r),
+  report: (from: string, to: string, group: number) => call<ActivityReport>('GET', `/report?from=${from}&to=${to}${group ? `&group=${group}` : ''}`),
+  addZone: (z: Omit<Zone, 'id'>) => call<Zone>('POST', '/zones', z),
+  setZone: (z: Zone) => call('PUT', `/zones/${z.id}`, z),
+  removeZone: (id: number) => call('DELETE', `/zones/${id}`),
   publishApp: (file: File, devices: string[]) => upload<AppStatus>('/app' + (devices.length ? '?devices=' + devices.map(encodeURIComponent).join(',') : ''), file),
   withdrawApp: () => call('DELETE', '/app'),
   stats: (days: number, group?: number) => call<Report>('GET', `/stats?days=${days}${group ? `&group=${group}` : ''}`),

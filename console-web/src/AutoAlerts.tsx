@@ -6,12 +6,14 @@ import { Dialog, useAction } from './ui'
 const REQUEST = 'Batterie faible. Merci de mettre la radio en charge.'
 const duration = (minutes: number) => minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
 
-function describe(a: AutoAlert) {
+export function describe(a: Pick<AutoAlert, 'kind' | 'value' | 'zone'>) {
   switch (a.kind) {
     case 'battery': return `batterie à ${a.value} %`
     case 'offline': return `hors ligne depuis ${duration(a.value)}`
     case 'stop': return `arrêtée depuis ${duration(a.value)}`
     case 'speed': return `roule à ${a.value} km/h`
+    case 'zone_in': return `entrée dans la zone interdite ${a.zone}`
+    case 'zone_out': return `sortie du site ${a.zone}`
   }
 }
 
@@ -45,7 +47,7 @@ function Row({ alert: a, device, refresh, onLocate }: { alert: AutoAlert; device
           Demander de recharger
         </button>
       ))}
-      {(a.kind === 'stop' || a.kind === 'speed') && device?.position && <button onClick={() => onLocate(a.device)}>Voir sur la carte</button>}
+      {a.kind !== 'battery' && a.kind !== 'offline' && device?.position && <button onClick={() => onLocate(a.device)}>Voir sur la carte</button>}
       {a.seen_by ? <span className="note">Vue par {a.seen_by}</span> : (
         <button disabled={busy} onClick={() => run(async () => { await api.seeAlert(a.id); await refresh() })}>Vu</button>
       )}
