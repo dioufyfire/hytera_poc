@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, PRIVATE_CALL, type Device, type Group, type Message, type State } from './api'
+import { api, PRIVATE_CALL, type Brand, type Device, type Group, type Message, type State } from './api'
 import { Alarms } from './Alarms'
 import { BatteryLevel, LowBatteries } from './Batteries'
+import { logoUrl } from './brand'
+import { BrandDialog } from './BrandDialog'
 import { ConsoleDialog } from './ConsoleDialog'
 import { Dashboard } from './Dashboard'
 import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
@@ -24,13 +26,13 @@ type Open =
   | { kind: 'token'; id: string; token: string }
   | { kind: 'group'; group?: Group }
   | { kind: 'remove-group'; group: Group }
-  | { kind: 'password' | 'console' | 'texts' | 'recording' }
+  | { kind: 'password' | 'console' | 'texts' | 'recording' | 'brand' }
 
 const SEEN = 'messages-vus' // dernier message vu, gardé par le navigateur
 
-type Props = { state: State; offline: boolean; pulse: Pulse; refresh: () => Promise<void>; logout: () => Promise<void> }
+type Props = { brand: Brand; onBrand: (b: Brand) => void; state: State; offline: boolean; pulse: Pulse; refresh: () => Promise<void>; logout: () => Promise<void> }
 
-export function Console({ state, offline, pulse, refresh, logout }: Props) {
+export function Console({ brand, onBrand, state, offline, pulse, refresh, logout }: Props) {
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
@@ -62,6 +64,14 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
   const [focus, setFocus] = useState<{ id: string } | null>(null)
   const sos = useMemo(() => new Set(state.alarms.map(a => a.device)), [state.alarms])
   const close = () => setOpen(null)
+  useEffect(() => { // le menu du compte se ferme d'un clic ailleurs
+    const shut = (e: MouseEvent) => {
+      const menu = document.querySelector<HTMLDetailsElement>('.menu')
+      if (menu?.open && !menu.contains(e.target as Node)) menu.open = false
+    }
+    document.addEventListener('click', shut)
+    return () => document.removeEventListener('click', shut)
+  }, [])
   const locate = (id: string) => {
     setSelected(0) // sinon un filtre pourrait cacher la radio
     setSearch('')
@@ -79,14 +89,20 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
   return (
     <>
       <header className="top">
-        <strong>PoC Pro</strong>
+        <div className="org">
+          {logoUrl(brand) && <img src={logoUrl(brand)} alt="" />}
+          <span><strong>{brand.name || 'PoC Pro'}</strong><small>Console radio</small></span>
+        </div>
         <ServerStatus pulse={pulse} offline={offline} />
-        <nav>
-          <span className="me">{state.user}<small>{admin ? 'Administrateur' : 'Opérateur'}</small></span>
-          {admin && <button onClick={() => setOpen({ kind: 'console' })}>Voix</button>}
-          <button onClick={() => setOpen({ kind: 'password' })}>Mot de passe</button>
-          <button onClick={logout}>Se déconnecter</button>
-        </nav>
+        <details className="menu" onToggle={e => { if (e.currentTarget.open) e.currentTarget.querySelector('button')?.focus() }}>
+          <summary>{state.user}<small>{admin ? 'Administrateur' : 'Opérateur'}</small></summary>
+          <div onClick={e => (e.currentTarget.parentElement as HTMLDetailsElement).open = false}>
+            {admin && <button onClick={() => setOpen({ kind: 'brand' })}>Personnalisation</button>}
+            {admin && <button onClick={() => setOpen({ kind: 'console' })}>Voix de la console</button>}
+            <button onClick={() => setOpen({ kind: 'password' })}>Mot de passe</button>
+            <button onClick={logout}>Se déconnecter</button>
+          </div>
+        </details>
       </header>
 
       <Alarms alarms={state.alarms} groups={state.groups} devices={state.devices} refresh={refresh} onLocate={locate}
@@ -117,8 +133,22 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
         </aside>
 
         <main>
+          <nav className="tabs" aria-label="Affichage">
+            <button aria-pressed={view === 'list'} onClick={() => setView('list')}>Liste</button>
+            <button aria-pressed={view === 'map'} onClick={() => { setFocus(null); setView('map') }}>Carte</button>
+            <button aria-pressed={view === 'messages'} onClick={() => {
+              if (unseen > 0) setSelected(0)
+              setView('messages')
+            }}>
+              Messages{unseen > 0 && <b className="badge">{unseen}<span className="hidden"> non vus</span></b>}
+            </button>
+            <button aria-pressed={view === 'history'} onClick={() => setView('history')}>Historique</button>
+            {admin && <button aria-pressed={view === 'dashboard'} onClick={() => setView('dashboard')}>Tableau de bord</button>}
+            {admin && <button aria-pressed={view === 'users'} onClick={() => { setSelected(0); setView('users') }}>Comptes</button>}
+            {admin && <button aria-pressed={view === 'logs'} onClick={() => { setSelected(0); setView('logs') }}>Journal</button>}
+          </nav>
           <div className="heading">
-            <h1>{group?.name ?? 'Toutes les radios'}</h1>
+            <h1>{shownView === 'users' ? 'Comptes de la console' : shownView === 'logs' ? 'Journal du serveur' : group?.name ?? 'Toutes les radios'}</h1>
             {group && (
               <>
                 {listening !== group.id && <button className="primary" onClick={() => setListening(group.id)}>Écouter</button>}
@@ -126,20 +156,6 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
                 {admin && <button onClick={() => setOpen({ kind: 'remove-group', group })}>Supprimer</button>}
               </>
             )}
-            <span className="views" role="group" aria-label="Affichage">
-              <button aria-pressed={view === 'list'} onClick={() => setView('list')}>Liste</button>
-              <button aria-pressed={view === 'map'} onClick={() => { setFocus(null); setView('map') }}>Carte</button>
-              <button aria-pressed={view === 'messages'} onClick={() => {
-                if (unseen > 0) setSelected(0)
-                setView('messages')
-              }}>
-                Messages{unseen > 0 && <b className="badge">{unseen}<span className="hidden"> non vus</span></b>}
-              </button>
-              <button aria-pressed={view === 'history'} onClick={() => setView('history')}>Historique</button>
-              {admin && <button aria-pressed={view === 'dashboard'} onClick={() => setView('dashboard')}>Tableau de bord</button>}
-              {admin && <button aria-pressed={view === 'users'} onClick={() => { setSelected(0); setView('users') }}>Comptes</button>}
-              {admin && <button aria-pressed={view === 'logs'} onClick={() => { setSelected(0); setView('logs') }}>Journal</button>}
-            </span>
             {(shownView === 'list' || shownView === 'map') && (
               <>
                 <input type="search" placeholder="Nom ou numéro de série" aria-label="Chercher une radio"
@@ -218,6 +234,7 @@ export function Console({ state, offline, pulse, refresh, logout }: Props) {
       {open?.kind === 'recording' && <RecordingDialog recording={state.recording} refresh={refresh} onClose={close} />}
       {open?.kind === 'texts' && <TextsDialog console={state.console} refresh={refresh} onClose={close} />}
       {open?.kind === 'password' && <PasswordDialog onClose={close} />}
+      {open?.kind === 'brand' && <BrandDialog brand={brand} onSaved={onBrand} onClose={close} />}
     </>
   )
 }

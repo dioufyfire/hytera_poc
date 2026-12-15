@@ -87,6 +87,9 @@ export type Count = { talks: number; ms: number; calls: number; up: number; down
 /** rows : total de la période par radio et par groupe. Le groupe 0 est la liaison, PRIVATE_CALL les appels privés. */
 export type Report = { rows: (Count & { device: string; group: number })[]; days: (Count & { day: string })[] }
 
+/** Apparence choisie par le client. logo : version de l'image, vide s'il n'y en a pas. */
+export type Brand = { name: string; color: string; logo: string }
+
 /** Ligne du journal du serveur. */
 export type LogLine = { id: number; at: string; level: string; text: string; fields: { name: string; value: string }[] }
 
@@ -152,6 +155,18 @@ export const api = {
   recording: (id: number) => `/api/history/${id}/audio`,
   setRecording: (recording: Recording) => call('PUT', '/recording', recording),
 
+  brand: () => call<Brand>('GET', '/brand'),
+  setBrand: (b: Pick<Brand, 'name' | 'color'>) => call('PUT', '/brand', b),
+  setLogo: async (file: File): Promise<Brand> => {
+    const response = await fetch('/api/brand/logo', { method: 'PUT', body: file, signal: AbortSignal.timeout(30_000) })
+      .catch(() => { throw new ApiError(0, 'Le serveur ne répond pas.') })
+    if (!response.ok) {
+      const reply = await response.json().catch(() => null)
+      throw new ApiError(response.status, sentence(reply?.error ?? `erreur ${response.status}`))
+    }
+    return response.json()
+  },
+  removeLogo: () => call('DELETE', '/brand/logo'),
   stats: (days: number, group?: number) => call<Report>('GET', `/stats?days=${days}${group ? `&group=${group}` : ''}`),
   logs: (after: number) => call<LogLine[]>('GET', `/logs?after=${after}`),
   users: () => call<User[]>('GET', '/users'),

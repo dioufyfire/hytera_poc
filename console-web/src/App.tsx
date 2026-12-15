@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, ApiError, watchAlarms, type State } from './api'
+import { api, ApiError, watchAlarms, type Brand, type State } from './api'
+import { loadBrand } from './brand'
 import { Console } from './Console'
 import { Login } from './Login'
 import type { Pulse } from './ServerStatus'
@@ -16,6 +17,8 @@ export function App() {
   const [expired, setExpired] = useState(() => sessionStorage.getItem(EXPIRED) !== null)
   const opened = useRef(false)
   const leaving = useRef(false) // déconnexion demandée, et non subie
+  const [brand, setBrand] = useState<Brand | null>(null)
+  useEffect(() => { loadBrand().then(setBrand) }, [])
 
   const refresh = useCallback(async () => {
     const asked = Date.now()
@@ -67,7 +70,8 @@ export function App() {
     await refresh()
   }
 
-  if (signedOut) return <Login expired={expired} onDone={refresh} />
+  if (!brand) return null // évite d'afficher un instant les couleurs par défaut
+  if (signedOut) return <Login brand={brand} expired={expired} onDone={refresh} />
   if (!state) return <p className="loading">{offline ? 'Le serveur ne répond pas. Nouvel essai en cours.' : 'Chargement'}</p>
-  return <Console state={state} offline={offline} pulse={pulse} refresh={refresh} logout={logout} />
+  return <Console brand={brand} onBrand={setBrand} state={state} offline={offline} pulse={pulse} refresh={refresh} logout={logout} />
 }
