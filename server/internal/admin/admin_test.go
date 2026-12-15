@@ -135,7 +135,7 @@ func TestToutExigeUneConnexion(t *testing.T) {
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
 		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "GET /api/alarms", "POST /api/alarms/1/ack", "POST /api/alerts/1/seen", "GET /api/devices/A/track", "GET /api/report",
-		"PUT /api/rules", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
+		"PUT /api/rules", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "POST /api/pois", "PUT /api/pois/1", "DELETE /api/pois/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 401, nil)
@@ -200,7 +200,7 @@ func TestComptes(t *testing.T) {
 	for _, c := range []string{
 		"POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A", "POST /api/devices/A/token",
 		"POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1", "PUT /api/console", "PUT /api/recording",
-		"PUT /api/rules", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password",
+		"PUT /api/rules", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "POST /api/pois", "PUT /api/pois/1", "DELETE /api/pois/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 403, nil)
@@ -681,4 +681,31 @@ func TestRapport(t *testing.T) {
 	}
 	b.call("GET", "/api/report?from=2026-01-01&to=2026-12-31", "", 400, nil)
 	b.call("GET", "/api/report?from="+today+"&to=2020-01-01", "", 400, nil)
+}
+
+func TestPointsDInteret(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	var added store.POI
+	b.call("POST", "/api/pois", `{"name":"Hôpital Principal","lat":14.66,"lon":-17.43}`, 201, &added)
+	b.call("POST", "/api/pois", `{"name":"","lat":14.66,"lon":-17.43}`, 400, nil)
+	b.call("POST", "/api/pois", `{"name":"Nulle part","lat":95,"lon":0}`, 400, nil)
+	b.call("PUT", fmt.Sprintf("/api/pois/%d", added.ID), `{"name":"Hôpital","lat":14.66,"lon":-17.43}`, 204, nil)
+	b.call("PUT", "/api/pois/99", `{"name":"Hôpital","lat":14.66,"lon":-17.43}`, 404, nil)
+	var got state
+	b.call("GET", "/api/state", "", 200, &got)
+	if len(got.POIs) != 1 || got.POIs[0].Name != "Hôpital" {
+		t.Fatalf("points : %+v", got.POIs)
+	}
+	b.call("DELETE", fmt.Sprintf("/api/pois/%d", added.ID), "", 204, nil)
+	b.call("GET", "/api/state", "", 200, &got)
+	if len(got.POIs) != 0 {
+		t.Fatalf("point non supprimé : %+v", got.POIs)
+	}
+	var stats struct{ Days []struct{ Day string } }
+	b.call("GET", "/api/stats?from=2026-12-01&to=2026-12-07", "", 200, &stats)
+	if len(stats.Days) != 7 || stats.Days[0].Day != "2026-12-01" {
+		t.Errorf("statistiques : %+v", stats)
+	}
+	b.call("GET", "/api/stats?from=2026-12-07&to=2026-12-01", "", 400, nil)
 }

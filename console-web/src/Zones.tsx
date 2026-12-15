@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import L from 'leaflet'
-import { api, type Device, type Group, type Zone } from './api'
-import { baseMap, drawZones } from './Map'
+import { api, type Device, type Group, type POI, type Zone } from './api'
+import { baseMap, drawPOIs, drawZones } from './Map'
+import { IconButton } from './Icons'
 import { Dialog } from './ui'
 
 export const ZONE_KINDS = { forbidden: 'Zone interdite', site: 'Site' } as const
@@ -9,10 +11,17 @@ const MAX_POINTS = 50
 
 type Draft = { zone?: Zone; points: [number, number][] }
 
-type Props = { zones: Zone[]; groups: Group[]; devices: Device[]; admin: boolean; refresh: () => Promise<void> }
+type Props = {
+  zones: Zone[]; pois: POI[]; groups: Group[]; devices: Device[]; admin: boolean; refresh: () => Promise<void>
+  /** Menu de gauche, où va la liste des zones. */
+  side: HTMLElement | null
+  /** Zones cachées sur les cartes. */
+  hidden: Set<number>
+  onHidden: (h: Set<number>) => void
+}
 
 /** Liste et carte des zones. Un administrateur les dessine point par point. */
-export function Zones({ zones, groups, devices, admin, refresh }: Props) {
+export function Zones({ zones, pois, groups, devices, admin, refresh, side, hidden, onHidden }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null) // zone en cours de dessin
   const [saving, setSaving] = useState<Draft | null>(null) // dessin fini : nom et type à choisir
   const [removing, setRemoving] = useState<Zone | null>(null)
@@ -41,7 +50,8 @@ export function Zones({ zones, groups, devices, admin, refresh }: Props) {
   useEffect(() => {
     const group = layer.current!
     group.clearLayers()
-    drawZones(group, zones.filter(z => z.id !== draft?.zone?.id))
+    drawZones(group, zones.filter(z => z.id !== draft?.zone?.id && !hidden.has(z.id)))
+    drawPOIs(group, pois)
     for (const d of devices) {
       if (d.position) L.circleMarker([d.position.lat, d.position.lon], { radius: 6, className: `point ${d.online ? 'fresh' : 'stale'}`, interactive: false }).addTo(group)
     }
@@ -50,7 +60,7 @@ export function Zones({ zones, groups, devices, admin, refresh }: Props) {
       for (const p of draft.points) L.circleMarker(p, { radius: 4, className: 'vertex', interactive: false }).addTo(group)
     }
     box.current!.classList.toggle('drawing', draft !== null)
-  }, [zones, devices, draft])
+  }, [zones, pois, devices, draft, hidden])
 
   const show = (z: Zone) => map.current!.fitBounds(L.latLngBounds(z.points).pad(0.3), { maxZoom: 18 })
   const scope = (z: Zone) => z.all ? 'toutes les radios' : z.groups.length === 0 ? 'aucune radio, son groupe a été supprimé' : `le groupe ${z.groups.map(id => groups.find(g => g.id === id)?.name).join(', ')}`
@@ -64,25 +74,39 @@ export function Zones({ zones, groups, devices, admin, refresh }: Props) {
           <button className="primary" disabled={draft.points.length < 3} onClick={() => setSaving(draft)}>Terminer</button>
           <button onClick={() => setDraft(null)}>Annuler</button>
         </div>
-      ) : (
+      ) : zones.length === 0 && <p className="note">Aucune zone. Une zone interdite prévient quand une radio y entre ; un site prévient quand une radio en sort.</p>}
+      {side && createPortal(
         <>
-          {zones.length === 0 && <p className="note">Aucune zone. Une zone interdite prévient quand une radio y entre ; un site prévient quand une radio en sort.</p>}
-          {zones.length > 0 && (
-            <ul className="zone-list">
-              {zones.map(z => (
-                <li key={z.id}>
-                  <span><b className={`zone-kind ${z.kind}`}>{ZONE_KINDS[z.kind]}</b> {z.name} <small className="note">pour {scope(z)}</small></span>
-                  <button onClick={() => show(z)}>Voir</button>
-                  {admin && <button onClick={() => setSaving({ zone: z, points: z.points })}>Modifier</button>}
-                  {admin && <button onClick={() => setDraft({ zone: z, points: [] })}>Redessiner</button>}
-                  {admin && <button onClick={() => setRemoving(z)}>Supprimer</button>}
-                </li>
-              ))}
-            </ul>
+          <div className="heading">
+            <h2>Zones</h2>
+            {admin && <button className="primary" onClick={() => setDraft({ points: [] })} disabled={draft !== null}>Ajouter</button>}
+          </div>
+          {zones.length > 1 && (
+            <p className="side-tools">
+              <button onClick={() => onHidden(new Set())} disabled={hidden.size === 0}>Toutes</button>
+              <button onClick={() => onHidden(new Set(zones.map(z => z.id)))} disabled={hidden.size === zones.length}>Aucune</button>
+            </p>
           )}
-          {admin && <p><button className="primary" onClick={() => setDraft({ points: [] })}>Dessiner une zone</button></p>}
-        </>
-      )}
+          <ul className="picks wide">
+            {zones.map(z => (
+              <li key={z.id}>
+                <label className="check">
+                  <input type="checkbox" checked={!hidden.has(z.id)} onChange={() => {
+                    const next = new Set(hidden)
+                    if (!next.delete(z.id)) next.add(z.id)
+                    onHidden(next)
+                  }} />
+                  <i className={`zone-mark ${z.kind}`} aria-hidden="true" />
+                  <span>{z.name}<small>{ZONE_KINDS[z.kind]}, {scope(z)}</small></span>
+                </label>
+                <IconButton icon="locate" label={`Voir ${z.name}`} onClick={() => show(z)} />
+                {admin && <IconButton icon="edit" label={`Modifier ${z.name}`} onClick={() => setSaving({ zone: z, points: z.points })} />}
+                {admin && <IconButton icon="draw" label={`Redessiner ${z.name}`} onClick={() => setDraft({ zone: z, points: [] })} />}
+                {admin && <IconButton icon="remove" label={`Supprimer ${z.name}`} danger onClick={() => setRemoving(z)} />}
+              </li>
+            ))}
+          </ul>
+        </>, side)}
       <div className="map" ref={box} aria-label="Carte des zones" />
       {saving && <ZoneDialog draft={saving} groups={groups} refresh={refresh} onClose={() => setSaving(null)} onSaved={() => setDraft(null)} />}
       {removing && (

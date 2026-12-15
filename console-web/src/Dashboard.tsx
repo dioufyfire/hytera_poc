@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api, PRIVATE_CALL, type Count, type Device, type Group, type Report } from './api'
+import { lastDays, PeriodPicker } from './Period'
 import { useAction } from './ui'
 
 const REFRESH_MS = 60_000
-const PERIODS = [1, 7, 30, 90]
 const CONSOLE = 'console' // voir stats.go
 
 const number = (n: number, digits = 0) => n.toLocaleString('fr', { maximumFractionDigits: digits })
@@ -33,7 +33,7 @@ type Props = { groups: Group[]; devices: Device[]; /** Groupe affiché, sinon to
 
 /** Données et communications, par jour, par radio et par groupe. Réservé aux administrateurs. */
 export function Dashboard({ groups, devices, group }: Props) {
-  const [days, setDays] = useState(7)
+  const [period, setPeriod] = useState(() => lastDays(7))
   const [metric, setMetric] = useState<Metric>('data')
   const [report, setReport] = useState<Report | null>(null)
   const { error, run } = useAction()
@@ -42,17 +42,18 @@ export function Dashboard({ groups, devices, group }: Props) {
     let current = true
     setReport(null)
     const load = () => run(async () => {
-      const fresh = await api.stats(days, group?.id)
+      const fresh = await api.stats(period.from, period.to, group?.id)
       if (current) setReport(fresh)
     })
     load()
     const timer = setInterval(load, REFRESH_MS)
     return () => { current = false; clearInterval(timer) }
-  }, [days, group?.id])
+  }, [period.from, period.to, group?.id])
 
   const total = sum(report?.days ?? [])
   // Moyenne depuis le premier jour compté : diviser par toute la période la sous-estimerait au début.
   const first = report?.days.findIndex(d => data(d) > 0 || d.talks > 0) ?? 0
+  const days = report?.days.length ?? 1
   const counted = days - Math.max(0, first)
   const by = (field: 'device' | 'group', name: (id: string) => string) =>
     [...new Set(report?.rows.map(r => String(r[field])))].map(id => ({
@@ -65,12 +66,7 @@ export function Dashboard({ groups, devices, group }: Props) {
   return (
     <section className="dashboard">
       <div className="filters">
-        <label>
-          Période
-          <select value={days} onChange={e => setDays(Number(e.target.value))}>
-            {PERIODS.map(n => <option key={n} value={n}>{n === 1 ? "Aujourd'hui" : `${n} derniers jours`}</option>)}
-          </select>
-        </label>
+        <PeriodPicker value={period} onChange={setPeriod} />
         <label>
           Graphique
           <select value={metric} onChange={e => setMetric(e.target.value as Metric)}>

@@ -7,6 +7,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
 )
 
+// zoneID lit l'identifiant d'une zone ou d'un point d'intérêt dans l'adresse.
 func zoneID(r *http.Request) (int, error) {
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
