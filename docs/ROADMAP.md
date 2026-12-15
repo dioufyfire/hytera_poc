@@ -32,7 +32,7 @@ Objectif : lever les risques avant d'écrire le produit.
 - [x] Historique des appels avec enregistrement et réécoute.
 - [x] Poste dispatcher web : parole et écoute depuis le navigateur, carte et alarmes.
 - [x] Poste dispatcher web : appels privés.
-- [ ] Personnalisation logo + nom de l'organisation.
+- [ ] Personnalisation logo + nom de l'organisation (console faite, rapports à venir).
 - [ ] Interface tactile de l'app pour la PNC550.
 
 **Livrable** : périmètre fonctionnel demandé couvert pour une organisation.
@@ -52,6 +52,16 @@ Objectif : lever les risques avant d'écrire le produit.
 - [ ] Batterie, deuxième étape : laisser le processeur dormir entre deux signaux, sans retarder les appels ni les SOS.
 - [ ] 3G, première étape : type de réseau visible dans la console et le journal, réserve de son plus grande et débit réduit en 3G.
 - [ ] 3G, deuxième étape : réglages d'après les mesures faites sur le terrain.
+
+## Avant les premiers clients (décembre 2026)
+Dans cet ordre, choisi à partir du comparatif avec Pocstars :
+- [ ] Design revu de la console, nom, couleur et logo du client.
+- [ ] Annonce générale : parler à toutes les radios d'un coup.
+- [ ] Travailleur isolé : la radio demande un appui régulier, sans réponse l'alarme part comme un SOS.
+- [ ] Alertes automatiques : batterie faible, radio hors ligne pendant le service, arrêt prolongé, vitesse excessive.
+- [ ] Rejeu des trajets : garder les positions et rejouer le parcours d'une radio sur une période.
+- [ ] Zones : dessiner un site ou une zone interdite, alerte à l'entrée ou à la sortie.
+- [ ] Rapports PDF aux couleurs du client : activité, alarmes et délais de réponse, trajets.
 
 ## Phase 3 — Console TENEZIS et licences (3 à 4 semaines)
 - [ ] `tenezis-admin` : organisations, abonnements, inventaire radios, fonctionnalités activées.
