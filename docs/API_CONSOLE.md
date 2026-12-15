@@ -25,6 +25,9 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `POST /api/alarms/{id}/ack` | | prend une alerte SOS en charge, au nom de l'administrateur connecté |
 | `POST /api/alerts/{id}/seen` | | marque une alerte automatique comme vue ; elle reste affichée jusqu'à ce que sa cause cesse |
 | `GET /api/report` | `?from=` et `to=`, jours au format `2026-12-15`, `group=` facultatif | rapport d'activité des radios du groupe, ou de toutes, du premier au dernier jour compris (92 jours au plus) : par radio `talks`, `talk_ms`, `calls`, `sos`, `alerts` et `meters` (chemin parcouru), puis la liste des SOS (`alarms`) et des alertes automatiques (`alerts`, avec `ended` et `seen_at`) ; les jours sont en temps universel |
+| `POST /api/pois` | `name`, `lat`, `lon` | ajoute un point d'intérêt et le renvoie avec son `id` (admin) ; tous sont dans `state.pois` |
+| `PUT /api/pois/{id}` | les mêmes champs | renomme ou déplace un point d'intérêt (admin) |
+| `DELETE /api/pois/{id}` | | supprime un point d'intérêt (admin) |
 | `POST /api/zones` | `name`, `kind`, `points`, `all`, `groups` | ajoute une zone et la renvoie avec son `id` (admin), voir plus bas |
 | `PUT /api/zones/{id}` | les mêmes champs | remplace une zone (admin) |
 | `DELETE /api/zones/{id}` | | supprime une zone et ses alertes (admin) |
@@ -45,7 +48,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `PUT /api/brand/logo` | image PNG, JPEG ou WebP de 512 Ko au plus | remplace le logo (admin) |
 | `DELETE /api/brand/logo` | | retire le logo (admin) |
 | `GET /api/logs` | `?after=`, facultatif | 2000 dernières lignes du journal au plus, après la ligne `after` ; les 5000 dernières sont gardées en mémoire (admin) |
-| `GET /api/stats` | `?days=`, et `group=` facultatif | données et communications des derniers jours, par jour et par radio et groupe, voir plus bas (admin) |
+| `GET /api/stats` | `?days=`, ou `from=` et `to=` (jours compris, `2026-12-15`), et `group=` facultatif | données et communications des derniers jours ou de la période, par jour et par radio et groupe, voir plus bas (admin) |
 | `GET /api/users` | | comptes de la console : `user` et `operator` (admin) |
 | `POST /api/users` | `user`, `operator` | ajoute un compte et renvoie son `password` (admin) |
 | `PUT /api/users/{user}` | `operator` | change les droits, tout de suite (admin) |

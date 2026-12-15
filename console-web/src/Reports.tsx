@@ -2,10 +2,9 @@ import { useState } from 'react'
 import { api, type Brand, type Group, type ActivityReport } from './api'
 import { describe } from './AutoAlerts'
 import { logoUrl } from './brand'
+import { lastDays, PeriodPicker } from './Period'
 import { useAction } from './ui'
 
-const day = (d: Date) => d.toISOString().slice(0, 10)
-const daysAgo = (n: number) => day(new Date(Date.now() - n * 86_400_000))
 const when = (at: string) => new Date(at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
 const longDay = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 const number = (n: number, digits = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: digits })
@@ -37,18 +36,12 @@ type Props = { brand: Brand; group?: Group }
 
 /** Rapport d'activité d'une période, aux couleurs du client, à imprimer en PDF ou à exporter en CSV. */
 export function Reports({ brand, group }: Props) {
-  const [from, setFrom] = useState(() => daysAgo(6))
-  const [to, setTo] = useState(() => day(new Date()))
+  const [period, setPeriod] = useState(() => lastDays(7))
+  const { from, to } = period
   const [report, setReport] = useState<(ActivityReport & { group?: Group }) | null>(null)
   const { busy, error, run } = useAction()
 
   const load = () => run(async () => setReport({ ...(await api.report(from, to, group?.id ?? 0)), group }))
-  const preset = (days: number) => { setFrom(daysAgo(days - 1)); setTo(day(new Date())) }
-  const lastMonth = () => {
-    const now = new Date()
-    setFrom(day(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))))
-    setTo(day(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0))))
-  }
 
   const total = report?.devices.reduce((t, d) => ({
     talks: t.talks + d.talks, talk_ms: t.talk_ms + d.talk_ms, calls: t.calls + d.calls, meters: t.meters + d.meters,
@@ -59,12 +52,8 @@ export function Reports({ brand, group }: Props) {
 
   return (
     <section className="reports">
-      <form className="replay-form no-print" onSubmit={e => { e.preventDefault(); load() }}>
-        <label>Du<input type="date" value={from} max={to} required onChange={e => setFrom(e.target.value)} /></label>
-        <label>Au<input type="date" value={to} min={from} required onChange={e => setTo(e.target.value)} /></label>
-        <button type="button" onClick={() => preset(7)}>7 jours</button>
-        <button type="button" onClick={() => preset(30)}>30 jours</button>
-        <button type="button" onClick={lastMonth}>Mois dernier</button>
+      <form className="filters no-print" onSubmit={e => { e.preventDefault(); load() }}>
+        <PeriodPicker value={period} onChange={setPeriod} />
         <button className="primary" disabled={busy}>Afficher le rapport</button>
       </form>
       <p className="note no-print">Pour {group ? `le groupe ${group.name}` : 'toutes les radios'} ; choisissez un groupe à gauche pour le limiter. 92 jours au plus. Les jours vont de minuit à minuit, en temps universel.</p>

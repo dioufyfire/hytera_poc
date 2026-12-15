@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { Device, Zone } from './api'
+import type { Device, POI, Zone } from './api'
 
 // Les images de la carte viennent des serveurs d'OpenStreetMap, prévus pour un usage modéré. Avec beaucoup
 // d'utilisateurs, prendre un autre fournisseur ici et dans la politique de sécurité de static.go.
@@ -41,6 +41,9 @@ export function drawZones(layer: L.LayerGroup, zones: Zone[]) {
 type Props = {
   devices: Device[]
   zones: Zone[]
+  pois: POI[]
+  /** Ajout d'un point d'intérêt : le prochain clic sur la carte le place. */
+  onPick?: (lat: number, lon: number) => void
   /** Ouvre le rejeu des trajets. */
   onReplay: () => void
   /** Radios en détresse. */
@@ -49,8 +52,18 @@ type Props = {
   focus: { id: string } | null
 }
 
+/** Points d'intérêt : un losange et leur nom. */
+export function drawPOIs(layer: L.LayerGroup, pois: POI[]) {
+  for (const p of pois) {
+    const name = document.createElement('span')
+    name.textContent = p.name
+    L.marker([p.lat, p.lon], { icon: L.divIcon({ className: 'poi-marker', html: '<i class="poi-pin"></i>', iconSize: [14, 14] }), interactive: false, keyboard: false })
+      .bindTooltip(name, { permanent: true, direction: 'right', offset: [8, 0], className: 'poi-name' }).addTo(layer)
+  }
+}
+
 /** Carte des dernières positions connues. */
-export function Map({ devices, zones, sos, focus, onReplay }: Props) {
+export function Map({ devices, zones, pois, onPick, sos, focus, onReplay }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const layer = useRef<L.LayerGroup | null>(null)
@@ -67,12 +80,17 @@ export function Map({ devices, zones, sos, focus, onReplay }: Props) {
     map.current = m
     layer.current = L.layerGroup().addTo(m)
     framed.current = false
+    m.on('click', e => pick.current?.(e.latlng.lat, e.latlng.lng))
     return () => { m.remove() }
   }, [])
+  const pick = useRef(onPick)
+  pick.current = onPick
+  useEffect(() => { box.current!.classList.toggle('drawing', !!onPick) }, [onPick])
 
   useEffect(() => {
     layer.current!.clearLayers()
     drawZones(layer.current!, zones)
+    drawPOIs(layer.current!, pois)
     for (const d of placed) {
       const p = d.position!
       const kind = sos.has(d.id) ? 'sos' : d.online && Date.now() - Date.parse(p.at) < STALE_MS ? 'fresh' : 'stale'
@@ -89,7 +107,7 @@ export function Map({ devices, zones, sos, focus, onReplay }: Props) {
       framed.current = true
       if (!focus) showAll()
     }
-  }, [devices, zones, sos])
+  }, [devices, zones, pois, sos])
 
   useEffect(() => {
     const p = focus && devices.find(d => d.id === focus.id)?.position

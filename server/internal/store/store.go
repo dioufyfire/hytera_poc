@@ -81,6 +81,7 @@ type data struct {
 	Logo      *logo      `json:"logo,omitempty"`
 	Rules     *Rules     `json:"rules,omitempty"` // alertes automatiques ; nil : par défaut
 	Zones     []Zone     `json:"zones,omitempty"`
+	POIs      []POI      `json:"pois,omitempty"` // points d'intérêt
 }
 
 // Store peut être utilisé par plusieurs goroutines.
@@ -166,7 +167,7 @@ func (s *Store) update(change func(*data) error) error {
 	defer s.mu.Unlock()
 	next := data{
 		slices.Clone(s.data.Groups), slices.Clone(s.data.Devices), slices.Clone(s.data.Admins), slices.Clone(s.data.Alarms),
-		s.data.Console, s.data.Recording, s.data.Brand, s.data.Logo, s.data.Rules, slices.Clone(s.data.Zones),
+		s.data.Console, s.data.Recording, s.data.Brand, s.data.Logo, s.data.Rules, slices.Clone(s.data.Zones), slices.Clone(s.data.POIs),
 	}
 	if err := change(&next); err != nil {
 		return err
