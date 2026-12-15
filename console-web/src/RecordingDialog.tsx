@@ -20,11 +20,11 @@ export function RecordingDialog({ recording, refresh, onClose }: { recording: Re
         Enregistrer la voix des appels privés
       </label>
       <label>
-        Durée de conservation, en jours
+        Durée de conservation de l'historique et des trajets, en jours
         <input type="number" min={1} max={365} required value={Number.isNaN(form.days) ? '' : form.days}
           onChange={e => setForm({ ...form, days: e.target.valueAsNumber })} />
       </label>
-      {form.days < recording.days && <p className="warning">L'historique de plus de {form.days} jours sera effacé tout de suite, sans retour possible.</p>}
+      {form.days < recording.days && <p className="warning">L'historique et les trajets de plus de {form.days} jours seront effacés tout de suite, sans retour possible.</p>}
       <p className="note">Prévenez les utilisateurs qu'ils sont enregistrés.</p>
     </Dialog>
   )

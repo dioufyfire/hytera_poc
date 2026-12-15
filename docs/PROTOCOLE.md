@@ -98,7 +98,7 @@ L'installation se fait sans confirmation quand l'app est propriétaire de l'appa
 
 `position` contient `lat` et `lon` en degrés, `accuracy` en mètres, `age`, le nombre de secondes depuis la mesure, et `speed` en km/h si la radio la connaît. L'heure affichée dans la console est calculée par le serveur, car l'horloge d'une radio peut être fausse.
 
-La radio envoie sa position chaque minute, toutes les 10 secondes pendant son SOS, et à chaque reconnexion. Le serveur ne garde que la dernière. Quand un administrateur coupe le suivi d'une radio, sa position est effacée et n'est plus demandée, même pendant un SOS.
+La radio envoie sa position chaque minute, toutes les 10 secondes pendant son SOS, et à chaque reconnexion. Le serveur garde la dernière, et toutes dans le trajet de la radio pour la durée de conservation de l'historique. Quand un administrateur coupe le suivi d'une radio, sa dernière position est effacée et n'est plus demandée, même pendant un SOS.
 
 ## Voix
 

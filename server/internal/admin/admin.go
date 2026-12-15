@@ -19,6 +19,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/stats"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
+	"github.com/dioufyfire/hytera_poc/server/internal/trail"
 	"github.com/dioufyfire/hytera_poc/server/internal/update"
 	"github.com/dioufyfire/hytera_poc/server/internal/watch"
 )
@@ -37,6 +38,7 @@ type API struct {
 	stats    *stats.Counter
 	updates  *update.Center
 	alerts   *watch.Center
+	tracks   *trail.Log
 	voice    Voice
 	log      *slog.Logger
 	sessions *sessions
@@ -44,8 +46,8 @@ type API struct {
 	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, counts *stats.Counter, updates *update.Center, alerts *watch.Center, voice Voice, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, stats: counts, updates: updates, alerts: alerts, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, counts *stats.Counter, updates *update.Center, alerts *watch.Center, tracks *trail.Log, voice Voice, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, stats: counts, updates: updates, alerts: alerts, tracks: tracks, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
 }
 
 func (a *API) Handler() http.Handler {
@@ -66,6 +68,7 @@ func (a *API) Handler() http.Handler {
 		"GET /api/alarms":             a.listAlarms,
 		"POST /api/alarms/{id}/ack":   a.ackAlarm,
 		"POST /api/alerts/{id}/seen":  a.seeAlert,
+		"GET /api/devices/{id}/track": a.showTrack,
 	} {
 		mux.HandleFunc(pattern, a.private(false, h))
 	}

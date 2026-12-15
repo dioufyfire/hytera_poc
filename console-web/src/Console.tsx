@@ -15,6 +15,7 @@ import { Logs } from './Logs'
 import { Map } from './Map'
 import { Messages } from './Messages'
 import { PasswordDialog } from './PasswordDialog'
+import { Replay } from './Replay'
 import { RecordingDialog } from './RecordingDialog'
 import { ServerStatus, type Pulse } from './ServerStatus'
 import { TextsDialog } from './TextsDialog'
@@ -66,6 +67,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
     setSeen(last)
   }, [view, selected, messages, seen])
   const [focus, setFocus] = useState<{ id: string } | null>(null)
+  const [replay, setReplay] = useState(false) // rejeu des trajets à la place des positions
   const sos = useMemo(() => new Set(state.alarms.map(a => a.device)), [state.alarms])
   const close = () => setOpen(null)
   useEffect(() => { // le menu du compte se ferme d'un clic ailleurs
@@ -80,6 +82,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
     setSelected(0) // sinon un filtre pourrait cacher la radio
     setSearch('')
     setFocus({ id })
+    setReplay(false)
     setView('map')
   }
 
@@ -174,7 +177,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             )}
           </div>
           {shownView === 'map' ? (
-            <Map devices={devices} sos={sos} focus={focus} />
+            replay ? <Replay devices={state.devices} onClose={() => setReplay(false)} /> : <Map devices={devices} sos={sos} focus={focus} onReplay={() => setReplay(true)} />
           ) : shownView === 'messages' ? (
             <Messages messages={messages} groups={state.groups} devices={state.devices} group={group}
               to={writeTo} onTo={setWriteTo} onTexts={admin ? () => setOpen({ kind: 'texts' }) : undefined} />

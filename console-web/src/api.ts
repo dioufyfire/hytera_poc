@@ -20,6 +20,9 @@ export const PRIVATE_CALL = 0x8000
 /** Dernière position connue d'une radio ; accuracy est un rayon en mètres. */
 export type Position = { lat: number; lon: number; accuracy: number; at: string }
 
+/** Point d'un trajet ; speed en km/h quand la radio la connaît. */
+export type TrackPoint = Position & { speed?: number }
+
 /** Dernier niveau annoncé par une radio, en pourcentage. */
 export type Battery = { level: number; charging: boolean; at: string }
 
@@ -176,6 +179,8 @@ export const api = {
   messages: () => call<Message[]>('GET', '/messages'),
   sendMessage: (message: { text: string } & ({ group: number } | { to: string })) => call('POST', '/messages', message),
 
+  track: (device: string, from: Date, to: Date) =>
+    call<TrackPoint[]>('GET', `/devices/${encodeURIComponent(device)}/track?from=${from.toISOString().slice(0, 19)}Z&to=${to.toISOString().slice(0, 19)}Z`),
   history: (filter: HistoryFilter) => {
     const query = new URLSearchParams()
     for (const [key, value] of Object.entries(filter)) if (value) query.set(key, String(value))

@@ -1,10 +1,11 @@
-// Package position garde la dernière position de chaque radio, sans historique des trajets.
+// Package position garde la dernière position de chaque radio. Les trajets sont gardés à part, par un Recorder.
 package position
 
 import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"os"
 	"sync"
 	"time"
@@ -31,7 +32,16 @@ type Tracker struct {
 	mu      sync.Mutex
 	last    map[string]Position // par numéro de série
 	changed bool
+	keep    Recorder
 }
+
+// Recorder garde toutes les positions reçues, pour rejouer les trajets.
+type Recorder interface {
+	Add(device string, p Position)
+}
+
+// Record envoie désormais chaque position valide à r. À appeler avant le premier Set.
+func (t *Tracker) Record(r Recorder) { t.keep = r }
 
 // Open relit les positions enregistrées. Un fichier absent ou abîmé n'empêche pas de démarrer.
 func Open(path string, log *slog.Logger) *Tracker {
@@ -56,6 +66,9 @@ func (t *Tracker) Set(device string, p proto.Position) bool {
 		return false
 	}
 	next := Position{p.Lat, p.Lon, p.Accuracy, p.Speed, time.Now().UTC().Add(-age).Truncate(time.Second)}
+	if t.keep != nil {
+		t.keep.Add(device, next) // même une position en retard fait partie du trajet
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if old, ok := t.last[device]; !ok || !next.At.Before(old.At) {
@@ -106,4 +119,13 @@ func (t *Tracker) Save() {
 		return
 	}
 	t.changed = false
+}
+
+// Meters est la distance entre deux points en mètres, assez juste pour quelques centaines de kilomètres.
+func Meters(lat1, lon1, lat2, lon2 float64) float64 {
+	const earth = 6371e3
+	rad := math.Pi / 180
+	dLat, dLon := (lat2-lat1)*rad, (lon2-lon1)*rad
+	h := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLon/2)*math.Sin(dLon/2)
+	return 2 * earth * math.Asin(math.Sqrt(h))
 }
