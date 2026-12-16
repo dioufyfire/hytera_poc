@@ -144,9 +144,14 @@ aside .heading { justify-content: space-between; }
 .voice { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; max-width: 87.6rem; margin: 1.2rem auto 0; width: calc(100% - 2.4rem); padding: .8rem 1.2rem; border: 1px solid var(--accent); border-radius: 8px; background: var(--panel); }
 .voice div { display: grid; margin-right: auto; }
 .voice.on-air { border-color: var(--talking); box-shadow: inset 0 0 0 1px var(--talking); }
-.talk { min-width: 13rem; padding: .8rem 1.2rem; font-weight: 600; background: var(--accent); border-color: var(--accent); color: var(--on-accent); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.voice div span { min-height: 2.6em; }
+.talk { position: relative; width: 4.2rem; height: 4.2rem; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--accent); border: 4px solid var(--panel); box-shadow: 0 0 0 2px var(--accent); color: var(--on-accent); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .talk * { user-select: none; -webkit-user-select: none; }
-.on-air .talk { background: var(--talking); border-color: var(--talking); }
+.talk .icon { width: 2rem; height: 2rem; pointer-events: none; }
+.talk.waiting { box-shadow: 0 0 0 4px #d98e04; }
+.talk.talking, .on-air .talk { box-shadow: 0 0 0 5px #d32f2f; }
+.voice [data-tip].talk::after { bottom: auto; top: calc(100% + .45rem); }
+@media (hover: none) { .voice [data-tip].talk::after { display: none; } }
 
 /* isolation : les boutons de la carte restent sous les fenêtres. */
 .map { height: max(22rem, calc(100vh - 15rem)); border: 1px solid var(--line); border-radius: 8px; isolation: isolate; font: inherit; }
@@ -267,6 +272,15 @@ code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
 .side-toggle { display: none; }
 @media (max-width: 50rem) {
   .layout { grid-template-columns: minmax(0, 1fr); padding: .8rem; gap: 1rem; }
+  /* Barre de voix : le nom et l'état au-dessus, puis le bouton parler et Arrêter centrés */
+  .voice { flex-direction: column; align-items: stretch; text-align: center; top: var(--top-height, 0px); width: calc(100% - 1.6rem); }
+  .voice div { margin-right: 0; }
+  .voice div span { min-height: 3.9em; }
+  .voice .talk { align-self: center; width: 5.2rem; height: 5.2rem; }
+  .voice .talk .icon { width: 2.6rem; height: 2.6rem; }
+  .voice > button:last-child { align-self: center; }
+  /* La bannière reste en haut pendant le défilement */
+  .top { position: sticky; top: 0; z-index: 5; }
   .side-toggle { display: flex; justify-content: space-between; width: 100%; font-weight: 600; background: var(--tint); }
   .side-body:not(.open) { display: none; }
   .side-body.open { margin-top: 1rem; }
