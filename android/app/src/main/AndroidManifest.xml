@@ -16,7 +16,7 @@
     <!-- allowBackup : le jeton de la radio ne doit pas sortir de l'appareil. -->
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
         <activity

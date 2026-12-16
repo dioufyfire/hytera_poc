@@ -57,9 +57,13 @@ L'horloge de la radio doit être juste, sinon le certificat du serveur est refus
 
 ## Logo
 
-Le logo est `app/src/main/res/drawable/ic_launcher.xml`. Il sert d'icône, et d'arrière-plan à l'écran de l'app quand rien ne se passe. Son intensité est `alpha` dans `layout/main.xml`.
+Les icônes viennent de la maquette PoC Pro de décembre 2026, pour les deux apps :
 
-Pour mettre un autre logo, supprimer ce fichier et déposer une image carrée `ic_launcher.png`, de 512 pixels environ, dans `app/src/main/res/drawable-nodpi/`.
+- icône principale : `res/mipmap-*/ic_launcher.png` (Android 7 et avant, dont la PNC360S) ;
+- icône adaptative : `res/mipmap-anydpi-v26/ic_launcher.xml`, avec ses trois calques dans `res/drawable-nodpi/` (premier plan, arrière-plan, monochrome) ;
+- icône de notification : `res/drawable-*/ic_notification.png`, blanche sur fond transparent.
+
+Le fond d'écran de la radio au repos est `app/src/main/res/drawable-nodpi/fond_radio.png` (320 x 256, le double de l'écran de la PNC360S). Pour en changer, remplacer ces images en gardant leurs noms et leurs tailles.
 
 ## Position
 
