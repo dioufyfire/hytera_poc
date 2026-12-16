@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, PRIVATE_CALL, type Brand, type Device, type Group, type Message, type State } from './api'
 import { Alarms } from './Alarms'
 import { AppUpdates } from './AppUpdates'
@@ -80,6 +80,15 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
   const [hiddenZones, setHiddenZones] = useState<Set<number>>(() => new Set())
   const [addingPoi, setAddingPoi] = useState(false)
   const [newPoi, setNewPoi] = useState<{ lat: number; lon: number } | null>(null)
+  // Hauteur de la bannière, pour que la barre de voix se colle dessous quand on fait défiler (téléphone)
+  const banner = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const top = banner.current
+    if (!top) return
+    const watch = new ResizeObserver(() => document.documentElement.style.setProperty('--top-height', `${top.offsetHeight}px`))
+    watch.observe(top)
+    return () => watch.disconnect()
+  }, [])
   const [menu, setMenu] = useState(false) // menu de gauche déplié, sur un téléphone
   const [side, setSide] = useState<HTMLElement | null>(null) // menu de gauche, rempli par l'onglet Zones
   const sos = useMemo(() => new Set(state.alarms.map(a => a.device)), [state.alarms])
@@ -111,7 +120,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
 
   return (
     <>
-      <header className="top">
+      <header className="top" ref={banner}>
         <div className="org">
           {logoUrl(brand) && <img src={logoUrl(brand)} alt="" />}
           <span><strong>{brand.name || 'PoC Pro'}</strong><small>Console radio</small></span>

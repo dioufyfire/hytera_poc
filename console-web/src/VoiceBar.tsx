@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from './Icons'
 import type { Console } from './api'
 import { hushSiren } from './siren'
 import { GroupVoice, IDLE, voiceSupported, type Target, type VoiceState } from './voice'
@@ -66,7 +67,8 @@ export function VoiceBar({ name, target, console: settings, onStop }: Props) {
         <b>{state.call ? `Appel privé avec ${state.call}` : 'call' in target ? `Appel de ${name}` : name}</b>
         <span role="status">{status(state, supported, 'call' in target, 'all' in target)}</span>
       </div>
-      <button className="talk" disabled={!state.connected}
+      {/* Bouton rond : son texte ne change pas, il ne bouge donc pas sous le doigt. L'état se lit à sa bordure et au-dessus. */}
+      <button className={`talk ${state.talk}`} disabled={!state.connected} aria-label="Tenir pour parler" data-tip="Tenir pour parler"
         onPointerDown={e => {
           if (e.button !== 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
@@ -77,7 +79,7 @@ export function VoiceBar({ name, target, console: settings, onStop }: Props) {
         onContextMenu={e => e.preventDefault()}
         onSelect={e => e.preventDefault()}
         onTouchStart={() => getSelection()?.removeAllRanges()}>
-        {state.talk === 'none' ? 'Tenir pour parler' : state.talk === 'waiting' ? 'Attendez le bip' : 'Parlez'}
+        <Icon name="mic" />
       </button>
       {state.call ? <button onClick={() => voice.current?.hangUp()}>Raccrocher</button>
         : <button onClick={onStop}>{'call' in target || 'all' in target ? 'Fermer' : "Arrêter l'écoute"}</button>}
