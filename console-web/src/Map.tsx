@@ -50,6 +50,10 @@ type Props = {
   sos: Set<string>
   /** Radio à montrer ; un nouvel objet recentre la carte. */
   focus: { id: string } | null
+  /** Coins de la zone en cours de dessin. */
+  draft?: [number, number][]
+  /** Zone à cadrer ; un nouvel objet recadre la carte. */
+  frame?: { points: [number, number][] } | null
 }
 
 /** Points d'intérêt : un losange et leur nom. */
@@ -63,7 +67,7 @@ export function drawPOIs(layer: L.LayerGroup, pois: POI[]) {
 }
 
 /** Carte des dernières positions connues. */
-export function Map({ devices, zones, pois, onPick, sos, focus, onReplay }: Props) {
+export function Map({ devices, zones, pois, onPick, sos, focus, onReplay, draft, frame }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const layer = useRef<L.LayerGroup | null>(null)
@@ -103,11 +107,19 @@ export function Map({ devices, zones, pois, onPick, sos, focus, onReplay }: Prop
         .bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -8], className: kind })
         .addTo(layer.current!)
     }
+    if (draft && draft.length > 0) {
+      L.polygon(draft, { className: 'area draft', interactive: false }).addTo(layer.current!)
+      for (const p of draft) L.circleMarker(p, { radius: 4, className: 'vertex', interactive: false }).addTo(layer.current!)
+    }
     if (!framed.current && placed.length > 0) {
       framed.current = true
       if (!focus) showAll()
     }
-  }, [devices, zones, pois, sos])
+  }, [devices, zones, pois, sos, draft])
+
+  useEffect(() => {
+    if (frame && frame.points.length > 0) map.current!.fitBounds(L.latLngBounds(frame.points).pad(0.3), { maxZoom: 18 })
+  }, [frame])
 
   useEffect(() => {
     const p = focus && devices.find(d => d.id === focus.id)?.position

@@ -9,6 +9,7 @@ const PATHS = {
   remove: <><path d="M4 7h16M10 11v6M14 11v6" /><path d="M6 7l1 13h10l1-13M9 7V4h6v3" /></>,
   draw: <><path d="M4 18l5-12 6 8 5-6" /><circle cx="4" cy="18" r="1.5" /><circle cx="9" cy="6" r="1.5" /><circle cx="15" cy="14" r="1.5" /><circle cx="20" cy="8" r="1.5" /></>,
   mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" /></>,
+  route: <><circle cx="6" cy="19" r="2" /><circle cx="18" cy="5" r="2" /><path d="M8 19h7.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H16" /></>,
   locate: <><path d="M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z" /><circle cx="12" cy="9" r="2.5" /></>,
 } satisfies Record<string, ReactNode>
 

@@ -15,6 +15,8 @@ type Props = {
   /** Le point à placer attend un clic sur la carte. */
   adding: boolean
   onAdding: (on: boolean) => void
+  /** Ouvre le rejeu du trajet d'une radio. */
+  onReplay: (id: string) => void
   refresh: () => Promise<void>
 }
 
@@ -25,7 +27,7 @@ const toggle = <T,>(set: Set<T>, item: T) => {
 }
 
 /** Menu de gauche de l'onglet Carte : les radios à montrer, puis les points d'intérêt. */
-export function MapSide({ devices, hidden, onHidden, onLocate, pois, hiddenPois, onHiddenPois, admin, adding, onAdding, refresh }: Props) {
+export function MapSide({ devices, hidden, onHidden, onLocate, pois, hiddenPois, onHiddenPois, admin, adding, onAdding, onReplay, refresh }: Props) {
   const [editing, setEditing] = useState<POI | null>(null)
   const [removing, setRemoving] = useState<POI | null>(null)
   const sorted = [...devices].sort((a, b) => Number(b.online) - Number(a.online) || a.label.localeCompare(b.label, 'fr', { numeric: true }))
@@ -47,6 +49,7 @@ export function MapSide({ devices, hidden, onHidden, onLocate, pois, hiddenPois,
               <span>{d.label}<small>{d.online ? 'En ligne' : 'Hors ligne'}{!d.position && ', position inconnue'}</small></span>
             </label>
             {d.position && <IconButton icon="locate" label={`Centrer sur ${d.label}`} onClick={() => onLocate(d.id)} />}
+            <IconButton icon="route" label={`Rejouer le trajet de ${d.label}`} onClick={() => onReplay(d.id)} />
           </li>
         ))}
       </ul>
