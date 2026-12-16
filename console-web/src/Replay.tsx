@@ -26,12 +26,12 @@ function summary(points: TrackPoint[]) {
   return { distance, minutes, fastest }
 }
 
-type Props = { devices: Device[]; onClose: () => void }
+type Props = { devices: Device[]; /** Radio choisie à l'ouverture. */ device?: string; onClose: () => void }
 
 /** Rejeu du trajet d'une radio sur une journée, avec la carte et une lecture accélérée. */
-export function Replay({ devices, onClose }: Props) {
+export function Replay({ devices, device: chosen, onClose }: Props) {
   const sorted = useMemo(() => [...devices].sort((a, b) => a.label.localeCompare(b.label, 'fr', { numeric: true })), [devices])
-  const [device, setDevice] = useState(sorted[0]?.id ?? '')
+  const [device, setDevice] = useState(chosen ?? sorted[0]?.id ?? '')
   const [day, setDay] = useState(today)
   const [from, setFrom] = useState('00:00')
   const [to, setTo] = useState('23:59')

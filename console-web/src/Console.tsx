@@ -16,7 +16,7 @@ import { Map } from './Map'
 import { Messages } from './Messages'
 import { PasswordDialog } from './PasswordDialog'
 import { Replay } from './Replay'
-import { Zones } from './Zones'
+import { addPoint, ZoneDrawBar, ZoneSide, type ZoneDraft } from './Zones'
 import { Clock } from './Clock'
 import { MapSide, POIDialog } from './MapSide'
 import { IconButton } from './Icons'
@@ -44,7 +44,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
-  const [view, setView] = useState<'list' | 'map' | 'zones' | 'reports' | 'messages' | 'history' | 'users' | 'logs' | 'dashboard' | 'app'>('list')
+  const [view, setView] = useState<'list' | 'map' | 'reports' | 'messages' | 'history' | 'users' | 'logs' | 'dashboard' | 'app'>('list')
   const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
   const [announcing, setAnnouncing] = useState(false) // annonce générale ouverte
   const admin = !state.operator
@@ -53,7 +53,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
   const select = (id: number) => {
     setSelected(id)
     setMenu(false)
-    if (view === 'users' || view === 'logs' || view === 'app' || view === 'zones' || view === 'map') setView('list') // ces vues ne dépendent pas d'un groupe
+    if (view === 'users' || view === 'logs' || view === 'app' || view === 'map') setView('list') // ces vues ne dépendent pas d'un groupe
   }
   const heard = state.groups.find(g => g.id === listening)
   const [called, setCalled] = useState<Device | null>(null) // radio appelée en privé
@@ -74,11 +74,14 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
     setSeen(last)
   }, [view, selected, messages, seen])
   const [focus, setFocus] = useState<{ id: string } | null>(null)
-  const [replay, setReplay] = useState(false) // rejeu des trajets à la place des positions
+  const [replay, setReplay] = useState<string | false>(false) // rejeu des trajets à la place des positions : la radio choisie, '' pour aucune
   const [hidden, setHidden] = useState<Set<string>>(() => new Set()) // radios cachées sur la carte
   const [hiddenPois, setHiddenPois] = useState<Set<number>>(() => new Set())
   const [hiddenZones, setHiddenZones] = useState<Set<number>>(() => new Set())
   const [addingPoi, setAddingPoi] = useState(false)
+  const [zoneDraft, setZoneDraft] = useState<ZoneDraft | null>(null) // zone en cours de dessin sur la carte
+  const [zoneFrame, setZoneFrame] = useState<{ points: [number, number][] } | null>(null)
+  const drawZone = (d: ZoneDraft) => { setReplay(false); setAddingPoi(false); setZoneDraft(d) }
   const [newPoi, setNewPoi] = useState<{ lat: number; lon: number } | null>(null)
   // Hauteur de la bannière, pour que la barre de voix se colle dessous quand on fait défiler (téléphone)
   const banner = useRef<HTMLElement>(null)
@@ -90,7 +93,6 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
     return () => watch.disconnect()
   }, [])
   const [menu, setMenu] = useState(false) // menu de gauche déplié, sur un téléphone
-  const [side, setSide] = useState<HTMLElement | null>(null) // menu de gauche, rempli par l'onglet Zones
   const sos = useMemo(() => new Set(state.alarms.map(a => a.device)), [state.alarms])
   const close = () => setOpen(null)
   useEffect(() => { // le menu du compte se ferme d'un clic ailleurs
@@ -106,6 +108,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
     setSearch('')
     setFocus({ id })
     setReplay(false)
+    setZoneFrame(null)
     setHidden(h => { const next = new Set(h); next.delete(id); return next })
     setView('map')
   }
@@ -155,16 +158,19 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
           {!announcing && !called && <button className="announce" onClick={() => { setListening(0); setAnnouncing(true); setMenu(false) }}>Annonce générale</button>}
           {/* Sur un téléphone, le menu se replie sous un bouton qui dit ce qui est choisi */}
           <button className="side-toggle" aria-expanded={menu} onClick={() => setMenu(!menu)}>
-            {shownView === 'map' ? 'Radios et points d\'intérêt' : shownView === 'zones' ? 'Liste des zones' : `Groupe : ${group?.name ?? 'Toutes les radios'}`}
+            {shownView === 'map' ? 'Radios, zones et points d\'intérêt' : `Groupe : ${group?.name ?? 'Toutes les radios'}`}
             <span aria-hidden="true">{menu ? '▴' : '▾'}</span>
           </button>
           <div className={menu ? 'side-body open' : 'side-body'}>
           {shownView === 'map' ? (
+            <>
             <MapSide devices={state.devices} hidden={hidden} onHidden={setHidden} onLocate={locate}
               pois={state.pois} hiddenPois={hiddenPois} onHiddenPois={setHiddenPois} admin={admin} refresh={refresh}
-              adding={addingPoi} onAdding={on => { setAddingPoi(on); if (on) setReplay(false) }} />
-          ) : shownView === 'zones' ? (
-            <div ref={setSide} />
+              adding={addingPoi} onAdding={on => { setAddingPoi(on); if (on) { setReplay(false); setZoneDraft(null) } }}
+              onReplay={id => { setAddingPoi(false); setZoneDraft(null); setZoneFrame(null); setReplay(id) }} />
+            <ZoneSide zones={state.zones} groups={state.groups} admin={admin} refresh={refresh} hidden={hiddenZones} onHidden={setHiddenZones}
+              drawing={zoneDraft !== null} onDraw={drawZone} onShow={z => { setReplay(false); setZoneFrame({ points: z.points }) }} />
+            </>
           ) : (
           <>
           <div className="heading">
@@ -189,8 +195,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
         <main>
           <nav className="tabs" aria-label="Affichage">
             <button aria-pressed={view === 'list'} onClick={() => setView('list')}>Liste</button>
-            <button aria-pressed={view === 'map'} onClick={() => { setFocus(null); setSelected(0); setView('map') }}>Carte</button>
-            <button aria-pressed={view === 'zones'} onClick={() => { setSelected(0); setView('zones') }}>Zones</button>
+            <button aria-pressed={view === 'map'} onClick={() => { setFocus(null); setSelected(0); setView('map') }}>Carte et zones</button>
             <button aria-pressed={view === 'messages'} onClick={() => {
               if (unseen > 0) setSelected(0)
               setView('messages')
@@ -205,7 +210,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             {admin && <button aria-pressed={view === 'logs'} onClick={() => { setSelected(0); setView('logs') }}>Journal</button>}
           </nav>
           <div className="heading">
-            <h1>{shownView === 'users' ? 'Comptes de la console' : shownView === 'logs' ? 'Journal du serveur' : shownView === 'app' ? 'Application des radios' : shownView === 'zones' ? 'Zones' : shownView === 'map' ? 'Carte des radios' : shownView === 'reports' ? 'Rapports' : group?.name ?? 'Toutes les radios'}</h1>
+            <h1>{shownView === 'users' ? 'Comptes de la console' : shownView === 'logs' ? 'Journal du serveur' : shownView === 'app' ? 'Application des radios' : shownView === 'map' ? 'Carte des radios et des zones' : shownView === 'reports' ? 'Rapports' : group?.name ?? 'Toutes les radios'}</h1>
             {group && shownView === 'list' && (
               <>
                 {listening !== group.id && <button className="primary" onClick={() => setListening(group.id)}>Écouter</button>}
@@ -222,12 +227,18 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             )}
           </div>
           {shownView === 'map' ? (
-            replay ? <Replay devices={state.devices} onClose={() => setReplay(false)} /> : <Map devices={mapDevices} zones={state.zones.filter(z => !hiddenZones.has(z.id))} pois={state.pois.filter(p => !hiddenPois.has(p.id))} sos={sos} focus={focus} onReplay={() => setReplay(true)}
-              onPick={addingPoi ? (lat, lon) => { setAddingPoi(false); setNewPoi({ lat, lon }) } : undefined} />
+            replay !== false ? <Replay devices={state.devices} device={replay || undefined} onClose={() => setReplay(false)} /> : (
+              <>
+                {zoneDraft && <ZoneDrawBar draft={zoneDraft} groups={state.groups} refresh={refresh} onDraft={setZoneDraft} />}
+                <Map devices={mapDevices} zones={state.zones.filter(z => !hiddenZones.has(z.id) && z.id !== zoneDraft?.zone?.id)}
+                  pois={state.pois.filter(p => !hiddenPois.has(p.id))} sos={sos} focus={focus} onReplay={() => { setZoneFrame(null); setReplay('') }}
+                  draft={zoneDraft?.points} frame={zoneFrame}
+                  onPick={zoneDraft ? (lat, lon) => setZoneDraft(d => d && addPoint(d, lat, lon))
+                    : addingPoi ? (lat, lon) => { setAddingPoi(false); setNewPoi({ lat, lon }) } : undefined} />
+              </>
+            )
           ) : shownView === 'reports' ? (
             <Reports brand={brand} group={group} />
-          ) : shownView === 'zones' ? (
-            <Zones zones={state.zones} pois={state.pois.filter(p => !hiddenPois.has(p.id))} groups={state.groups} devices={state.devices} admin={admin} refresh={refresh} side={side} hidden={hiddenZones} onHidden={setHiddenZones} />
           ) : shownView === 'messages' ? (
             <Messages messages={messages} groups={state.groups} devices={state.devices} group={group}
               to={writeTo} onTo={setWriteTo} onTexts={admin ? () => setOpen({ kind: 'texts' }) : undefined} />
