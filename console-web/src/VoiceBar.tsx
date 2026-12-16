@@ -74,7 +74,9 @@ export function VoiceBar({ name, target, console: settings, onStop }: Props) {
         }}
         onPointerUp={() => voice.current?.release()}
         onPointerCancel={() => voice.current?.release()}
-        onContextMenu={e => e.preventDefault()}>
+        onContextMenu={e => e.preventDefault()}
+        onSelect={e => e.preventDefault()}
+        onTouchStart={() => getSelection()?.removeAllRanges()}>
         {state.talk === 'none' ? 'Tenir pour parler' : state.talk === 'waiting' ? 'Attendez le bip' : 'Parlez'}
       </button>
       {state.call ? <button onClick={() => voice.current?.hangUp()}>Raccrocher</button>

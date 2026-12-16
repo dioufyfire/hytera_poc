@@ -19,6 +19,9 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.widget.FrameLayout
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
@@ -46,6 +49,46 @@ class MainActivity : Activity() {
     private var pendingMic: PermissionRequest? = null
     private var pendingFiles: ValueCallback<Array<Uri>>? = null
     private var pttDown = false
+
+    /**
+     * Cadre de l'écran : depuis Android 15, l'app dessine sous la barre d'état et la barre de navigation.
+     * Ce cadre garde le contenu entre les deux, et sa couleur remplit la place de la barre d'état.
+     */
+    private val root by lazy {
+        FrameLayout(this).apply {
+            setOnApplyWindowInsetsListener { v, insets ->
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                }
+                insets
+            }
+        }
+    }
+
+    private fun show(content: View, color: Int) {
+        if (content.parent !== root) { root.removeAllViews(); root.addView(content) }
+        root.setBackgroundColor(color)
+        if (root.parent == null) {
+            if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false) // même affichage sur toutes les versions
+            @Suppress("DEPRECATION") window.statusBarColor = Color.TRANSPARENT // la couleur du cadre se voit dessous
+            @Suppress("DEPRECATION") window.navigationBarColor = Color.TRANSPARENT
+            setContentView(root)
+        }
+        // Icônes de la barre d'état sombres sur fond clair, claires sur fond foncé
+        val light = Color.luminance(color) > 0.5f
+        if (Build.VERSION.SDK_INT >= 30) window.insetsController?.setSystemBarsAppearance(
+            if (light) WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
+        root.requestApplyInsets()
+    }
+
+    /** La barre d'état prend la couleur de la bannière de la console (couleur du client). */
+    private fun matchBanner(view: WebView) {
+        view.evaluateJavascript("(() => { const e = document.querySelector('.top, .login-brand'); return e ? getComputedStyle(e).backgroundColor : '' })()") { value ->
+            val rgb = Regex("[0-9]+").findAll(value ?: "").map { it.value.toInt() }.toList()
+            if (rgb.size >= 3 && web === view) show(view, Color.rgb(rgb[0], rgb[1], rgb[2]))
+        }
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -79,13 +122,12 @@ class MainActivity : Activity() {
         }
         go.setOnClickListener { submit() }
         field.setOnEditorActionListener { _, _, _ -> submit(); true }
-        setContentView(LinearLayout(this).apply {
+        show(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(pad, pad, pad, pad)
-            setBackgroundColor(Color.WHITE)
             addView(title); addView(hint); addView(field); addView(problem); addView(go)
-        })
+        }, Color.WHITE)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -105,6 +147,12 @@ class MainActivity : Activity() {
                 if (request.url.host == Uri.parse(server).host) return false
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) } // lien externe : le navigateur
                 return true
+            }
+
+            override fun onPageFinished(v: WebView, url: String) {
+                // La couleur du client arrive juste après la page : on la relit un peu plus tard aussi
+                matchBanner(v)
+                v.postDelayed({ matchBanner(v) }, 1500)
             }
 
             override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -145,7 +193,7 @@ class MainActivity : Activity() {
             getSystemService(DownloadManager::class.java).enqueue(request)
             Toast.makeText(this, "Téléchargement de $name", Toast.LENGTH_SHORT).show()
         }
-        setContentView(view)
+        show(view, Color.rgb(14, 116, 144))
         view.loadUrl(server)
     }
 
