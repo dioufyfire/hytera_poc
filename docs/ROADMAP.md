@@ -55,7 +55,7 @@ Objectif : lever les risques avant d'écrire le produit.
 
 ## Avant les premiers clients (décembre 2026)
 Dans cet ordre, choisi à partir du comparatif avec Pocstars :
-- [ ] Design revu de la console, nom, couleur et logo du client.
+- [x] Design revu de la console, nom, couleur et logo du client.
 - [x] Annonce générale : parler à toutes les radios d'un coup.
 - [x] Travailleur isolé : la radio demande un appui régulier, sans réponse l'alarme part comme un SOS.
 - [x] Alertes automatiques : batterie faible, radio hors ligne pendant le service, arrêt prolongé, vitesse excessive.
@@ -63,10 +63,11 @@ Dans cet ordre, choisi à partir du comparatif avec Pocstars :
 - [x] Zones : dessiner un site ou une zone interdite, alerte à l'entrée ou à la sortie.
 - [x] Rapports PDF et CSV aux couleurs du client : activité, alarmes et délais de réponse, trajets.
 - [x] Console plus lisible : icônes avec bulle, horloge, menus de la carte et des zones, points d'intérêt.
-- [ ] Bandeau d'alertes compact : une ligne avec un compteur par type, panneau trié par gravité.
-- [ ] App mobile du superviseur (Android, sur téléphone) : les mêmes fonctions que la console web, pour un client qui ne veut pas toujours de PC. Liste et carte des radios, appel de groupe et privé, annonce générale, messages, alertes et SOS, zones et points d'intérêt, rejeu des trajets.
+- [x] Bandeau d'alertes compact : une ligne avec un compteur par type, panneau trié par gravité.
+- [x] App mobile du superviseur (Android, sur téléphone), hybride : la console web dans l'app, avec veille des SOS écran éteint, micro et bouton PTT physique. Voir [android/superviseur](../android/superviseur/README.md).
+- [ ] App du superviseur, suite : écoute d'un groupe app en arrière-plan, essais sur le terrain.
 
-Règle à partir de décembre 2026 : chaque nouvelle fonction de la console est pensée pour l'app du superviseur aussi. Le serveur porte la logique et l'API reste la même pour les deux ; la console ne garde pour elle que l'affichage.
+Règle à partir de décembre 2026 : chaque nouvelle fonction de la console est pensée pour l'app du superviseur aussi. L'app affiche la console web : une fonction de la console y est donc tout de suite, à condition qu'elle reste utilisable sur un écran de téléphone (essai à 390 pixels de large).
 
 ## Phase 3 — Console TENEZIS et licences (3 à 4 semaines)
 - [ ] `tenezis-admin` : organisations, abonnements, inventaire radios, fonctionnalités activées.

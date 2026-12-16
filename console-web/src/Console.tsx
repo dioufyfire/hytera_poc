@@ -49,8 +49,10 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
   const [announcing, setAnnouncing] = useState(false) // annonce générale ouverte
   const admin = !state.operator
   const shownView = !admin && ['users', 'logs', 'dashboard', 'app'].includes(view) ? 'list' : view // les droits peuvent changer en cours de route
+  useEffect(() => setMenu(false), [view])
   const select = (id: number) => {
     setSelected(id)
+    setMenu(false)
     if (view === 'users' || view === 'logs' || view === 'app' || view === 'zones' || view === 'map') setView('list') // ces vues ne dépendent pas d'un groupe
   }
   const heard = state.groups.find(g => g.id === listening)
@@ -78,6 +80,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
   const [hiddenZones, setHiddenZones] = useState<Set<number>>(() => new Set())
   const [addingPoi, setAddingPoi] = useState(false)
   const [newPoi, setNewPoi] = useState<{ lat: number; lon: number } | null>(null)
+  const [menu, setMenu] = useState(false) // menu de gauche déplié, sur un téléphone
   const [side, setSide] = useState<HTMLElement | null>(null) // menu de gauche, rempli par l'onglet Zones
   const sos = useMemo(() => new Set(state.alarms.map(a => a.device)), [state.alarms])
   const close = () => setOpen(null)
@@ -140,7 +143,13 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
 
       <div className="layout">
         <aside>
-          {!announcing && !called && <button className="announce" onClick={() => { setListening(0); setAnnouncing(true) }}>Annonce générale</button>}
+          {!announcing && !called && <button className="announce" onClick={() => { setListening(0); setAnnouncing(true); setMenu(false) }}>Annonce générale</button>}
+          {/* Sur un téléphone, le menu se replie sous un bouton qui dit ce qui est choisi */}
+          <button className="side-toggle" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+            {shownView === 'map' ? 'Radios et points d\'intérêt' : shownView === 'zones' ? 'Liste des zones' : `Groupe : ${group?.name ?? 'Toutes les radios'}`}
+            <span aria-hidden="true">{menu ? '▴' : '▾'}</span>
+          </button>
+          <div className={menu ? 'side-body open' : 'side-body'}>
           {shownView === 'map' ? (
             <MapSide devices={state.devices} hidden={hidden} onHidden={setHidden} onLocate={locate}
               pois={state.pois} hiddenPois={hiddenPois} onHiddenPois={setHiddenPois} admin={admin} refresh={refresh}
@@ -165,6 +174,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
           </ul>
           </>
           )}
+          </div>
         </aside>
 
         <main>
@@ -227,7 +237,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             <p className="empty">{text ? 'Aucune radio ne correspond à cette recherche.' : 'Aucune radio ici pour le moment.'}</p>
           ) : (
             <div className="scroll">
-              <table>
+              <table className="devices">
                 <thead>
                   <tr><th>Radio</th><th>État</th><th>Batterie</th><th>Groupes autorisés</th><th>Priorité</th><th /></tr>
                 </thead>

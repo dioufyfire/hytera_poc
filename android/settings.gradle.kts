@@ -5,4 +5,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "poc-pro"
-include(":app")
+include(":app", ":superviseur")
