@@ -32,7 +32,8 @@ const (
 
 // Entry est une prise de parole (Call faux) ou un appel privé terminé (Call vrai).
 type Entry struct {
-	ID       int64      `json:"id"` // heure de début en millisecondes depuis 1970, unique
+	ID       int64      `json:"id"`             // heure de début en millisecondes depuis 1970, unique
+	Talk     uint64     `json:"talk,omitempty"` // numéro de la prise de parole donné par le hub, croissant
 	From     hub.Party  `json:"from"`
 	Group    uint16     `json:"group,omitempty"`
 	To       *hub.Party `json:"to,omitempty"` // appel privé
@@ -125,7 +126,7 @@ func (r *Recorder) TalkStarted(t hub.Talk) {
 	r.push(func() {
 		rules := r.store.Recording()
 		r.active[t.ID] = &recording{
-			entry: Entry{ID: r.id(at), From: t.From, Group: t.Group, To: t.To},
+			entry: Entry{ID: r.id(at), Talk: t.ID, From: t.From, Group: t.Group, To: t.To},
 			keep:  rules.Groups && t.To == nil || rules.Private && t.To != nil,
 		}
 	})
@@ -313,4 +314,43 @@ func (r *Recorder) List(f Filter) ([]Entry, error) {
 		}
 	}
 	return out, nil
+}
+
+// Missed renvoie les dernières prises de parole du groupe après le numéro after, de moins de maxAge,
+// sauf celles de la radio except : ce qu'une radio a pu manquer pendant une coupure. Du plus ancien au plus récent.
+func (r *Recorder) Missed(group uint16, after uint64, except string, maxAge time.Duration, limit int) ([]Entry, error) {
+	since := time.Now().Add(-maxAge).UnixMilli()
+	found, err := r.List(Filter{Group: group, Limit: 100})
+	if err != nil {
+		return nil, err
+	}
+	out := []Entry{}
+	for _, e := range found { // du plus récent au plus ancien
+		if e.ID < since || e.Talk <= after || len(out) == limit {
+			break
+		}
+		if !e.Call && e.To == nil && e.From.Device != except {
+			out = append(out, e)
+		}
+	}
+	slices.Reverse(out)
+	return out, nil
+}
+
+// Packets renvoie le groupe et les paquets Opus enregistrés d'une prise de parole récente, retrouvée par son numéro.
+func (r *Recorder) Packets(talk uint64) (uint16, [][]byte, bool) {
+	found, err := r.List(Filter{Limit: 500})
+	if err != nil {
+		return 0, nil, false
+	}
+	for _, e := range found {
+		if e.Talk == talk && e.Audio && e.To == nil {
+			data, err := os.ReadFile(r.file(e.ID))
+			if err != nil {
+				return 0, nil, false
+			}
+			return e.Group, decodeOgg(data), true
+		}
+	}
+	return 0, nil, false
 }

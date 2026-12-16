@@ -130,3 +130,30 @@ func lost(p []byte) []byte {
 	count, _ := frames(p)
 	return []byte{p[0] | 3, byte(count)}
 }
+
+// decodeOgg relit les paquets Opus d'un fichier écrit par encodeOgg, sans les deux en-têtes.
+func decodeOgg(data []byte) [][]byte {
+	var packets [][]byte
+	var current []byte
+	for len(data) >= 27 && string(data[:4]) == "OggS" {
+		segments := int(data[26])
+		if len(data) < 27+segments {
+			break
+		}
+		lacing := data[27 : 27+segments]
+		body := data[27+segments:]
+		for _, n := range lacing {
+			if int(n) > len(body) {
+				return packets[min(2, len(packets)):]
+			}
+			current = append(current, body[:n]...)
+			body = body[n:]
+			if n < 255 {
+				packets = append(packets, current)
+				current = nil
+			}
+		}
+		data = body
+	}
+	return packets[min(2, len(packets)):]
+}
