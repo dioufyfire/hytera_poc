@@ -1,5 +1,7 @@
 # PoC Pro
 
+Ce dossier contient deux apps : celle des radios (`app`, décrite ici) et celle du superviseur (`superviseur`, voir [son README](superviseur/README.md)).
+
 App Android des radios. Elle se connecte à [ptt-server](../server/README.md) selon [docs/PROTOCOLE.md](../docs/PROTOCOLE.md). Pensée d'abord pour la Hytera PNC360S : Android 7, écran 160x128 sans tactile.
 
 ## Utilisation

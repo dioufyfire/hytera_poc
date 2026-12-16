@@ -1,5 +1,5 @@
 // AGP 9 compile Kotlin sans plugin supplémentaire.
-plugins { id("com.android.application") version "9.1.0" }
+plugins { id("com.android.application") }
 
 // Nombre de commits : augmente à chaque modification, sans rien à retenir.
 val build = providers.exec { commandLine("git", "rev-list", "--count", "HEAD"); isIgnoreExitValue = true }
