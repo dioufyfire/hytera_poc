@@ -12,8 +12,9 @@ import android.widget.TextView
 /**
  * Écran unique : état, groupe et activité. Haut et bas parcourent les groupes, OK choisit.
  *
- * OK sans menu ouvert : pendant un appel, raccroche ; devant un message, propose d'y répondre ; sinon
- * propose d'appeler quelqu'un ou d'écrire au groupe. Retour ferme le menu ou le message.
+ * OK sans menu ouvert : pendant un appel, raccroche ; devant un message, propose d'y répondre ; avec des
+ * messages manqués, les rejoue ; sinon propose d'appeler quelqu'un ou d'écrire au groupe. Retour ferme le menu
+ * ou le message, arrête le rejeu ou oublie les messages manqués.
  */
 class MainActivity : Activity() {
     private class Item(val title: Int, val label: String, val action: () -> Unit)
@@ -75,6 +76,8 @@ class MainActivity : Activity() {
                 when {
                     menu != null -> open(null)
                     text != null -> PttService.read(this, text.id)
+                    PttState.current.replaying != null -> PttService.stopReplay(this)
+                    PttState.current.missed > 0 -> PttService.dismissMissed(this)
                     else -> return super.onKeyDown(code, event)
                 }
             }
@@ -90,8 +93,10 @@ class MainActivity : Activity() {
         open(null)
         when {
             chosen != null -> chosen.action()
+            state.replaying != null -> PttService.stopReplay(this)
             state.call != null -> PttService.hangUp(this)
             text != null -> openReplies(text)
+            state.missed > 0 && state.connection == Connection.CONNECTED -> PttService.replay(this)
             state.connection == Connection.CONNECTED -> PttService.contacts(this)
         }
     }
@@ -176,6 +181,7 @@ class MainActivity : Activity() {
             menu != null -> getString(menu.items[menu.index].title)
             state.askAlive -> getString(R.string.lone_worker)
             state.call != null -> getString(R.string.call)
+            state.replaying != null -> getString(R.string.missed_title)
             text != null && alarm != null -> getString(R.string.sos_from, alarm.label) // reste visible
             text != null -> listOfNotNull(text.label, state.groups.firstOrNull { it.id == text.group }?.name).joinToString(" · ")
             else -> when (state.connection) {
@@ -194,6 +200,7 @@ class MainActivity : Activity() {
             state.sos != SosState.NONE -> getString(R.string.sos)
             alarm != null -> getString(R.string.sos_from, alarm.label)
             state.call != null -> state.call
+            state.replaying != null -> state.replaying
             group != null -> group.name
             connected && state.groups.isEmpty() -> getString(R.string.no_group)
             else -> getString(R.string.app_name)
@@ -206,16 +213,18 @@ class MainActivity : Activity() {
             connected && state.speaker != null && state.announce -> getString(R.string.announce, state.speaker)
             connected && state.speaker != null -> getString(R.string.speaker, state.speaker)
             text != null -> getString(if (title.scrollY < hiddenHeight()) R.string.more else R.string.next)
+            state.replaying != null -> getString(R.string.replay_stop)
             !connected -> ""
+            state.missed > 0 && state.call == null && state.sos == SosState.NONE -> resources.getQuantityString(R.plurals.missed, state.missed, state.missed)
             state.sos == SosState.RECEIVED -> getString(R.string.sos_received)
             state.call != null -> getString(R.string.hang_up)
             else -> getString(R.string.idle)
         }
         val color = when {
             state.talk == Talk.TALKING -> R.color.talking
-            state.speaker != null -> R.color.receiving
+            state.speaker != null || state.replaying != null -> R.color.receiving
             state.askAlive || state.sos != SosState.NONE || alarm != null -> R.color.alarm
-            text != null -> R.color.message
+            text != null || state.missed > 0 && state.call == null -> R.color.message
             else -> R.color.idle
         }
         root.setBackgroundColor(getColor(color))

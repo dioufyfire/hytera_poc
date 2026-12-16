@@ -75,6 +75,11 @@ class ServerLink(
         socket?.send(JSONObject().put("type", type).apply { if (group != null) put("group", group) }.toString())
     }
 
+    /** Demande ce qui a été dit dans le groupe après le message [talk], entendu en entier. */
+    fun sendMissed(group: Int, talk: Long) {
+        socket?.send(JSONObject().put("type", "missed").put("group", group).put("talk", talk).toString())
+    }
+
     fun sendCall(contact: Long) {
         socket?.send(JSONObject().put("type", "call").put("session", contact).toString())
     }

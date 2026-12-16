@@ -24,6 +24,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `join` | `group` | rejoint un groupe et quitte le précédent |
 | `floor_request` | | demande la parole dans le groupe courant |
 | `floor_release` | | rend la parole |
+| `missed` | `group`, `talk` | après une reconnexion : demande ce qui a été dit dans le groupe après la prise de parole `talk`, la dernière entendue en entier |
 | `contacts` | | demande qui peut être appelé |
 | `call` | `session` | appelle une personne de la liste `contacts` |
 | `call_end` | | raccroche |
@@ -43,8 +44,9 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `floor_granted` | `group` | vous avez la parole |
 | `floor_denied` | `group`, `speaker` | parole refusée, quelqu'un parle |
 | `floor_revoked` | `group`, `reason` | parole retirée : `priority` ou `timeout` |
-| `floor_taken` | `group`, `speaker`, `all` | quelqu'un prend la parole ; `all` à vrai pour une annonce générale de la console |
-| `floor_idle` | `group` | la parole est libre |
+| `floor_taken` | `group`, `speaker`, `all`, `talk` | quelqu'un prend la parole ; `all` à vrai pour une annonce générale de la console ; `talk` numérote la prise de parole |
+| `floor_idle` | `group`, `talk`, `frames` | la parole est libre ; `frames` : trames relayées pendant la prise de parole `talk` |
+| `missed` | `group`, `missed` | réponse à `missed` : au plus 5 prises de parole de moins de 10 minutes, de la plus ancienne à la plus récente, chacune avec `talk`, `label`, `age` (secondes), `ms` (durée) et `audio` (enregistrée) |
 | `contacts` | `contacts` | personnes connectées que vous pouvez appeler : `session` et `label` |
 | `call_started` | `group`, `speaker`, `caller` | appel privé ouvert avec `speaker` ; `caller` vaut vrai si vous appelez |
 | `call_ended` | `reason` | appel fini : `ended` ou `idle` ; `joined` suit si vous aviez un groupe |
@@ -93,6 +95,16 @@ L'installation se fait sans confirmation quand l'app est propriétaire de l'appa
 - La radio choisit une `key` au hasard et renvoie le message jusqu'à `text_sent` ou `text_failed`. Le serveur ne garde qu'un message par `key`.
 - À chaque connexion, le serveur renvoie les 20 derniers messages non lus de moins de 7 jours : la radio reconnaît à leur `id` ceux qu'elle a déjà.
 - Le serveur garde les 500 derniers messages. La console les voit tous, même ceux envoyés entre deux radios.
+
+## Messages manqués
+
+Une coupure courte du réseau peut faire perdre la voix sans que personne le sache : le serveur l'envoie en UDP tant qu'il a reçu un paquet de la radio depuis moins de 40 secondes. Pour la retrouver, sans rien changer à la voix en direct :
+
+- Le hub numérote chaque prise de parole. Les numéros partent de l'heure en millisecondes au démarrage du serveur, donc restent croissants après un redémarrage.
+- La radio compte les trames reçues entre `floor_taken` et `floor_idle`. Moins de 70 % de `frames` : le message est manqué. Ces deux messages passent par la WebSocket, donc arrivent même en retard.
+- Après une reconnexion, une fois son groupe rejoint, la radio envoie `missed` avec le dernier message entendu en entier. Le serveur répond avec ce qui a suivi, sauf ce que la radio a dit elle-même et les appels privés.
+- La radio garde au plus 5 messages manqués, 10 minutes. OK les rejoue, du plus ancien au plus récent ; la voix vient de `GET /v1/talk?talk=NUMERO`, avec les mêmes en-têtes `X-Device` et `Authorization` que `/v1/app`. La réponse donne chaque paquet Opus précédé de sa longueur sur 2 octets (gros-boutiste). Un groupe non enregistré répond 404 : le message est seulement signalé.
+- Une prise de parole en direct, ou le PTT, coupe le rejeu. Coupé par le direct, il reprend une seconde après sa fin.
 
 ## Position
 

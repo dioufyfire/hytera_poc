@@ -13,5 +13,7 @@ class LedTest {
         assertEquals(Led.Light.OFF, Led.lightFor(online))
         assertEquals(Led.Light.TALK, Led.lightFor(online.copy(speaker = "Accueil")))
         assertEquals(Led.Light.TALK, Led.lightFor(online.copy(talk = Talk.TALKING)))
+        assertEquals(Led.Light.MISSED, Led.lightFor(online.copy(missed = 2)))
+        assertEquals(Led.Light.TALK, Led.lightFor(online.copy(missed = 2, replaying = "Accueil")))
     }
 }
