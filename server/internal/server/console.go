@@ -57,7 +57,7 @@ func (s *Server) Console(w http.ResponseWriter, r *http.Request, user string, gr
 
 	go func() {
 		defer cancel()
-		c.writeLoop(ctx, ws)
+		c.writeLoop(ctx, ws, pingEvery)
 	}()
 	go func() {
 		check := time.NewTicker(checkEvery)

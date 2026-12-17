@@ -18,6 +18,8 @@ const (
 	TypeCall         = "call"
 	TypeHangUp       = "call_end"
 
+	TypeKeepalive = "keepalive" // signe de vie de la radio ; le serveur répond par le même type
+
 	TypeText         = "text" // message écrit, dans les deux sens
 	TypeTextReceived = "text_received"
 	TypeTextRead     = "text_read"
@@ -145,6 +147,7 @@ type Message struct {
 	Locate     bool    `json:"locate,omitempty"`      // welcome : la radio doit envoyer sa position
 	LoneWorker int     `json:"lone_worker,omitempty"` // welcome : minutes entre deux appuis demandés, 0 : non
 	All        bool    `json:"all,omitempty"`         // floor_taken, floor_granted : annonce générale
+	Keepalive  int     `json:"keepalive,omitempty"`   // welcome : secondes entre deux keepalive de la radio
 
 	Position *Position `json:"position,omitempty"` // position
 	Battery  *Battery  `json:"battery,omitempty"`  // battery

@@ -6,9 +6,13 @@ import android.os.SystemClock
 /**
  * Travailleur isolé : après [intervalMs] sans activité, la radio demande un appui. Sans réponse
  * pendant [ANSWER_MS], l'alarme part comme un SOS. Sur le thread principal.
+ *
+ * L'attente, longue, passe par [later] pour sonner même radio endormie : [later] doit appeler [due] après
+ * le délai donné (0 : annule). Pendant la question, la radio reste éveillée et [main] suffit.
  */
 class LoneWorker(
     private val main: Handler,
+    private val later: (Long) -> Unit,
     /** La question s'affiche : premier bip. */
     private val ask: () -> Unit,
     /** Bip de rappel, toutes les [REMIND_MS]. */
@@ -33,13 +37,14 @@ class LoneWorker(
     fun alive(): Boolean {
         val answered = asking
         asking = false
-        main.removeCallbacks(check)
         main.removeCallbacks(reminder)
-        if (intervalMs > 0) main.postDelayed(check, intervalMs)
+        later(intervalMs)
         return answered
     }
 
-    private val check = Runnable {
+    /** Fin de l'attente programmée par [later]. */
+    fun due() {
+        if (intervalMs == 0L || asking) return
         asking = true
         deadline = SystemClock.elapsedRealtime() + ANSWER_MS
         ask()
