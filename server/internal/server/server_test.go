@@ -607,3 +607,13 @@ func TestTravailleurIsole(t *testing.T) {
 		t.Errorf("enregistrée : %+v", got)
 	}
 }
+
+func TestKeepalive(t *testing.T) {
+	b := newBench(t)
+	a := b.radio("A", 0, false)
+	if a.Welcome.Keepalive <= 0 {
+		t.Errorf("welcome : keepalive %d", a.Welcome.Keepalive)
+	}
+	a.send(proto.Message{Type: proto.TypeKeepalive})
+	a.wait(proto.TypeKeepalive)
+}

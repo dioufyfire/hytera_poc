@@ -22,6 +22,7 @@ import java.net.InetSocketAddress
 import java.net.URI
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
@@ -48,6 +49,9 @@ class ServerLink(
 
         /** Voix reçue, sur un thread du réseau. */
         fun onVoice(frame: Frame)
+
+        /** Données reçues, sur un thread du réseau : la radio doit rester éveillée le temps de les traiter. */
+        fun onTraffic()
     }
 
     enum class CloseReason { NETWORK, CERTIFICATE, REFUSED, REPLACED }
@@ -60,6 +64,22 @@ class ServerLink(
     @Volatile private var udp: UdpVoice? = null
     @Volatile private var closed = false
 
+    /** Dernière réception du serveur, en [SystemClock.elapsedRealtime]. */
+    @Volatile var heardAt = SystemClock.elapsedRealtime()
+        private set
+
+    /**
+     * Vrai pendant une conversation : l'UDP est entretenu pour que la voix passe sans détour. Le reste du
+     * temps, rien ne part entre deux [keepalive] et la 4G peut se mettre en veille ; la voix arrive
+     * d'abord par la WebSocket, le temps qu'un hello rouvre l'UDP.
+     */
+    @Volatile var warm = false
+        set(value) {
+            if (field == value) return
+            field = value
+            udp?.wake()
+        }
+
     fun open() {
         socket = client.newWebSocket(Request.Builder().url(config.url).build(), Events())
     }
@@ -69,6 +89,17 @@ class ServerLink(
         closed = true
         udp?.close()
         socket?.cancel()
+    }
+
+    /** Signe de vie, auquel le serveur répond. */
+    fun keepalive() = send("keepalive")
+
+    /** Le serveur ne répond plus : ferme et prévient [listener]. */
+    fun fail() = finish(CloseReason.NETWORK)
+
+    private fun heard() {
+        heardAt = SystemClock.elapsedRealtime()
+        listener.onTraffic()
     }
 
     fun send(type: String, group: Int? = null) {
@@ -132,6 +163,7 @@ class ServerLink(
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
+            heard()
             val message = try {
                 JSONObject(text)
             } catch (e: JSONException) {
@@ -156,6 +188,7 @@ class ServerLink(
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+            heard()
             Frame.decode(bytes.toByteArray())?.let { if (it.kind == Frame.VOICE) listener.onVoice(it) }
         }
 
@@ -173,17 +206,25 @@ class ServerLink(
         private val hello = Frame(Frame.HELLO, 0, 0, 0, ByteArray(0))
         @Volatile private var server: InetSocketAddress? = null
         @Volatile private var confirmedAt = -FRESH_MS
+        private val signal = LinkedBlockingQueue<Unit>()
 
         init {
             thread(name = "udp-hello") {
                 while (!closed) {
-                    try {
-                        if (server == null) server = InetSocketAddress(InetAddress.getByName(host), port)
-                        transmit(hello)
-                    } catch (e: IOException) {
-                        if (!closed) Log.w(TAG, "hello UDP : ${e.message}")
+                    if (warm) {
+                        try {
+                            if (server == null) server = InetSocketAddress(InetAddress.getByName(host), port)
+                            transmit(hello)
+                        } catch (e: IOException) {
+                            if (!closed) Log.w(TAG, "hello UDP : ${e.message}")
+                        }
                     }
-                    Thread.sleep(if (fresh()) HELLO_MS else RETRY_MS)
+                    val pause = when {
+                        !warm -> Long.MAX_VALUE // jusqu'au prochain [wake]
+                        fresh() -> HELLO_MS
+                        else -> RETRY_MS
+                    }
+                    signal.poll(pause, TimeUnit.MILLISECONDS)
                 }
             }
             thread(name = "udp-reception") {
@@ -197,6 +238,7 @@ class ServerLink(
                         continue
                     }
                     val frame = cipher.open(packet.data.copyOf(packet.length)) ?: continue
+                    heard()
                     if (frame.kind == Frame.HELLO) {
                         if (!fresh()) Log.i(TAG, "voix en UDP")
                         confirmedAt = SystemClock.elapsedRealtime()
@@ -230,18 +272,23 @@ class ServerLink(
             socket.send(DatagramPacket(data, data.size, server ?: return))
         }
 
-        fun close() = socket.close()
+        /** [warm] a changé : un hello part tout de suite. */
+        fun wake() { signal.offer(Unit) }
+
+        fun close() {
+            socket.close()
+            wake()
+        }
     }
 
     companion object {
         const val FRESH_MS = 40_000L
-        const val HELLO_MS = 15_000L
+        const val HELLO_MS = 8000L // pendant une conversation : garde la 4G prête
         const val RETRY_MS = 500L
 
         fun client(config: Config): OkHttpClient {
             val builder = OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .pingInterval(20, TimeUnit.SECONDS) // détecte une connexion morte
+                .connectTimeout(10, TimeUnit.SECONDS) // connexion morte : voir le keepalive de PttService
             if (config.ca != null) {
                 val certificate = CertificateFactory.getInstance("X.509").generateCertificate(config.ca.byteInputStream())
                 val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {

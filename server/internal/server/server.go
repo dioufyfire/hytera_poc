@@ -32,9 +32,14 @@ import (
 const (
 	authTimeout  = 5 * time.Second
 	writeTimeout = 10 * time.Second
-	pingEvery    = 30 * time.Second
-	tickEvery    = 200 * time.Millisecond
-	readLimit    = 4096
+	pingEvery    = 30 * time.Second // consoles seulement
+	// Les radios donnent signe de vie elles-mêmes, au rythme qui leur convient le mieux : un ping du
+	// serveur réveillerait leur 4G en plus de leurs propres envois. Sans nouvelles pendant
+	// radioSilence, la radio est considérée comme partie.
+	keepaliveEvery = 60 * time.Second
+	radioSilence   = 3 * keepaliveEvery
+	tickEvery      = 200 * time.Millisecond
+	readLimit      = 4096
 )
 
 type Server struct {
@@ -129,7 +134,8 @@ func (s *Server) datagram(from netip.AddrPort, packet []byte) {
 func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 	var c *conn
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		OnPingReceived: func(context.Context, []byte) bool {
+		OnPingReceived: func(context.Context, []byte) bool { // versions de l'app jusqu'à 0.1.95
+			c.alive()
 			c.count(0, stats.WSOverhead+stats.WSAck, stats.WSOverhead+stats.WSAck)
 			return true
 		},
@@ -161,6 +167,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		},
 		stats: s.stats, udp: s.udp, cipher: cipher, out: make(chan outgoing, queueSize), cancel: cancel,
 	}
+	c.alive()
 	groups := []proto.Group{}
 	for _, g := range settings.Groups {
 		groups = append(groups, proto.Group(g))
@@ -172,7 +179,8 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		c.Control(proto.Message{
 			Type: proto.TypeWelcome, Session: c.session.ID, VoiceKey: key, UDPPort: s.port, Groups: groups,
 			Locate: !device.NoLocation, Texts: s.store.Console().Texts, LoneWorker: device.LoneWorker,
-			Update: s.updates.Connected(device.ID, auth.Version, auth.VersionName),
+			Update:    s.updates.Connected(device.ID, auth.Version, auth.VersionName),
+			Keepalive: int(keepaliveEvery / time.Second),
 		})
 	})
 	// Un administrateur a pu modifier la radio pendant la connexion.
@@ -199,7 +207,11 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 
 	go func() {
 		defer cancel()
-		c.writeLoop(ctx, ws)
+		c.writeLoop(ctx, ws, 0)
+	}()
+	go func() {
+		defer cancel()
+		c.watch(ctx, radioSilence)
 	}()
 	reason = s.readLoop(ctx, ws, c, log)
 }
@@ -230,6 +242,7 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 		if err != nil {
 			return err
 		}
+		c.alive()
 		if kind == websocket.MessageBinary { // voix de repli, sans UDP
 			if f, err := proto.DecodeFrame(data); err == nil && f.Kind == proto.KindVoice {
 				c.count(f.Group, len(data)+stats.WSOverhead, stats.WSAck)
@@ -244,6 +257,8 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 			m.Type = ""
 		}
 		switch m.Type {
+		case proto.TypeKeepalive:
+			c.Control(proto.Message{Type: proto.TypeKeepalive})
 		case proto.TypeJoin:
 			s.hub.Join(c.session, m.Group)
 		case proto.TypeRequest:

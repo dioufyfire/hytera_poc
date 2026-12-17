@@ -1,6 +1,5 @@
 package com.tenezis.pocpro
 
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
@@ -15,6 +14,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import org.json.JSONObject
@@ -26,6 +26,11 @@ import java.util.UUID
 /**
  * Cœur de l'app : garde la connexion, réagit au PTT et joue la voix, écran éteint compris.
  * Tout se passe sur le thread principal, sauf la réception de la voix.
+ *
+ * Batterie : au repos, la radio dort. Un paquet du serveur, une touche ou une alarme la réveille, et
+ * un keepalive par minute garde la connexion. Elle reste éveillée, Wi-Fi et UDP prêts, pendant une
+ * conversation et [HOT_MS] après, pour que les réponses partent et arrivent sans délai. Les délais du
+ * [main] ne courent que radio éveillée : un délai qui doit sonner pendant le sommeil passe par [Wakeup].
  */
 class PttService : Service(), ServerLink.Listener {
     private val main = Handler(Looper.getMainLooper())
@@ -36,8 +41,16 @@ class PttService : Service(), ServerLink.Listener {
     private var attempts = 0
     private var network: Network? = null
 
-    private lateinit var wakeLock: PowerManager.WakeLock
+    private lateinit var awake: Awake
     private lateinit var wifiLock: WifiManager.WifiLock
+    private var canSleep = false // exemptée d'optimisation de batterie : ses réveils ne sont pas retardés
+    private var keepaliveMs = 0L // annoncé par le serveur, 0 : serveur ancien, la radio ne dort pas
+    private var hotUntil = 0L // fin de la conversation en cours, en elapsedRealtime
+    private var keepaliveAt = 0L
+    private var positionDue = false // à envoyer avec le prochain keepalive
+    private var batteryDue = false
+    private val tick by lazy { Wakeup(this, "keepalive", ::keepalive) }
+    private val loneWorkerAlarm by lazy { Wakeup(this, "isole") { loneWorker.due() } }
 
     private var state
         get() = PttState.current
@@ -46,6 +59,7 @@ class PttService : Service(), ServerLink.Listener {
             PttState.current = value
             led.show(Led.lightFor(value))
             val after = value.connection == Connection.CONNECTED
+            power()
             if (before == after) return
             main.removeCallbacks(remindOffline)
             if (!after) main.postDelayed(remindOffline, REMIND_MS)
@@ -55,14 +69,14 @@ class PttService : Service(), ServerLink.Listener {
     private val sos by lazy { Sos(preferences) }
     private var sosHeld = false
     private var locate = false // demandé par le serveur
-    private val locator by lazy { Locator(this, ::sendPosition) }
-    private val batteryWatch by lazy { BatteryWatch(this, ::sendBattery) }
+    private val locator by lazy { Locator(this, ::positionChanged) }
+    private val batteryWatch by lazy { BatteryWatch(this) { batteryDue = true } }
     private val led by lazy { Led(this) }
     private val readTexts = mutableSetOf<Long>() // lus ici, même si le serveur ne le sait pas encore
     private val outbox = linkedMapOf<String, JSONObject>() // messages sans réponse du serveur, par clé
     private val heardAlarms = mutableSetOf<Int>() // une reconnexion ne refait pas sonner une alerte
     private val loneWorker: LoneWorker by lazy {
-        LoneWorker(main, ask = {
+        LoneWorker(main, later = { loneWorkerAlarm.inMs(it) }, ask = {
             if (state.sos != SosState.NONE) {
                 loneWorker.alive() // le SOS est déjà parti
             } else {
@@ -104,18 +118,20 @@ class PttService : Service(), ServerLink.Listener {
         }
     }
 
-    @SuppressLint("WakelockTimeout") // la radio doit rester joignable en permanence
     override fun onCreate() {
         super.onCreate()
         startForeground(1, notification())
         if (sos.key != null) state = state.copy(sos = SosState.SENDING) // resté sans réponse avant l'arrêt
         loneWorker.intervalMs = preferences.getInt(LONE_WORKER, 0) * 60_000L // suivi même sans réseau
-        wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pocpro:ptt")
-        wakeLock.acquire()
+        val powerManager = getSystemService(PowerManager::class.java)
+        awake = Awake(powerManager)
+        canSleep = powerManager.isIgnoringBatteryOptimizations(packageName)
+        if (!canSleep) Log.w(TAG, "app soumise a l'optimisation de batterie : la radio restera eveillee")
         @Suppress("DEPRECATION") // le remplaçant demande Android 10
         wifiLock = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
             .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "pocpro")
-        wifiLock.acquire()
+        wifiLock.setReferenceCounted(false)
+        power()
 
         val filter = IntentFilter(HardwareKeys.ACTION_KEY)
         filter.addAction(HardwareKeys.ACTION_PTT_RELEASE)
@@ -146,6 +162,7 @@ class PttService : Service(), ServerLink.Listener {
                 sendOutbox.run()
             }
         }
+        power()
         return START_STICKY
     }
 
@@ -155,11 +172,13 @@ class PttService : Service(), ServerLink.Listener {
         batteryWatch.stop()
         main.removeCallbacksAndMessages(null)
         talker?.stop()
-        locator.every(0)
+        locator.close()
+        tick.close()
+        loneWorkerAlarm.close()
         link?.close()
         player.close()
         wifiLock.release()
-        wakeLock.release()
+        awake.release()
         PttState.current = PttState()
         led.show(Led.Light.OFF)
         super.onDestroy()
@@ -203,6 +222,8 @@ class PttService : Service(), ServerLink.Listener {
 
     override fun onClosed(link: ServerLink, reason: ServerLink.CloseReason) {
         if (link != this.link) return
+        tick.inMs(0)
+        main.removeCallbacks(checkKeepalive)
         val connection = when (reason) {
             ServerLink.CloseReason.NETWORK -> Connection.CONNECTING
             ServerLink.CloseReason.CERTIFICATE -> Connection.BAD_CERTIFICATE
@@ -238,6 +259,11 @@ class PttService : Service(), ServerLink.Listener {
 
     override fun onMessage(link: ServerLink, message: JSONObject) {
         if (link != this.link) return
+        handle(link, message)
+        power()
+    }
+
+    private fun handle(link: ServerLink, message: JSONObject) {
         val group = message.optInt("group")
         val speaker = message.optJSONObject("speaker")?.optString("label")
         when (message.optString("type")) {
@@ -247,8 +273,11 @@ class PttService : Service(), ServerLink.Listener {
                 val groups = (0 until (list?.length() ?: 0)).map {
                     list!!.getJSONObject(it).run { Group(getInt("id"), getString("name")) }
                 }
+                keepaliveMs = message.optInt("keepalive") * 1000L
+                heat() // confirme l'UDP tout de suite
                 state = state.copy(connection = Connection.CONNECTED, groups = groups, group = 0, call = null, alarms = emptyList(), quickTexts = quickTexts(message))
-                Log.i(TAG, "connecte, ${groups.size} groupe(s)")
+                Log.i(TAG, "connecte, ${groups.size} groupe(s), keepalive ${keepaliveMs / 1000} s, veille ${if (sleepy()) "oui" else "non"}")
+                tick.inMs(keepaliveMs.takeIf { it > 0 } ?: LEGACY_KEEPALIVE_MS)
                 val wanted = preferences.getInt(EXTRA_GROUP, 0)
                 (groups.firstOrNull { it.id == wanted } ?: groups.firstOrNull())?.let { link.send("join", it.id) }
                 locate = message.optBoolean("locate")
@@ -301,6 +330,7 @@ class PttService : Service(), ServerLink.Listener {
                 PttState.onContacts?.invoke(contacts)
             }
             "call_started" -> {
+                heat()
                 stopTalking()
                 player.speakerDone()
                 state = state.copy(group = group, call = speaker, speaker = null)
@@ -338,10 +368,12 @@ class PttService : Service(), ServerLink.Listener {
             "floor_denied" -> refuse(Talk.DENIED)
             "floor_revoked" -> refuse(Talk.CUT)
             "floor_taken" -> {
+                heat()
                 player.speakerChanged()
                 state = state.copy(speaker = speaker, announce = message.optBoolean("all"))
             }
             "floor_idle" -> {
+                heat() // une réponse est probable
                 player.speakerDone()
                 state = state.copy(speaker = null, announce = false)
             }
@@ -350,6 +382,55 @@ class PttService : Service(), ServerLink.Listener {
     }
 
     override fun onVoice(frame: Frame) = player.add(frame)
+
+    override fun onTraffic() = awake.briefly(TRAFFIC_MS)
+
+    // --- Batterie ---
+
+    private fun sleepy() = canSleep && keepaliveMs > 0
+
+    /** Une conversation commence ou continue. */
+    private fun heat() {
+        hotUntil = SystemClock.elapsedRealtime() + HOT_MS
+        main.removeCallbacks(cool)
+        main.postDelayed(cool, HOT_MS) // radio éveillée jusque-là
+        power()
+    }
+
+    private val cool = Runnable { power() }
+
+    /** Décide si la radio peut dormir, et prépare ou relâche le Wi-Fi et l'UDP. À rappeler à chaque changement. */
+    private fun power() {
+        if (!::awake.isInitialized) return // état modifié avant la fin de onCreate
+        val hot = SystemClock.elapsedRealtime() < hotUntil || busy() || state.askAlive
+        val waiting = config != null && state.connection != Connection.CONNECTED // nouvel essai prévu par main
+        awake.keep(!sleepy() || hot || waiting || outbox.isNotEmpty())
+        if (hot) wifiLock.acquire() else if (wifiLock.isHeld) wifiLock.release()
+        link?.warm = hot
+    }
+
+    /** Toutes les [keepaliveMs] : signe de vie, et ce qui peut attendre (position, batterie) part avec lui. */
+    private fun keepalive() {
+        tick.inMs(keepaliveMs.takeIf { it > 0 } ?: LEGACY_KEEPALIVE_MS)
+        val link = link ?: return
+        if (state.connection != Connection.CONNECTED) return
+        awake.briefly(KEEPALIVE_REPLY_MS + TRAFFIC_MS)
+        keepaliveAt = SystemClock.elapsedRealtime()
+        link.keepalive()
+        if (positionDue) sendPosition()
+        if (batteryDue) sendBattery()
+        main.removeCallbacks(checkKeepalive)
+        main.postDelayed(checkKeepalive, KEEPALIVE_REPLY_MS)
+    }
+
+    /** Sans réponse au keepalive, la connexion est morte même si Android ne le sait pas encore. */
+    private val checkKeepalive = Runnable {
+        val link = link ?: return@Runnable
+        if (link.heardAt < keepaliveAt) {
+            Log.w(TAG, "pas de reponse au keepalive")
+            link.fail()
+        }
+    }
 
     /** Sonne jusqu'à ce qu'on réponde avec le PTT, mais se tait pendant que le correspondant parle. */
     private val ring = object : Runnable {
@@ -405,6 +486,7 @@ class PttService : Service(), ServerLink.Listener {
             attempts = 0
             reconnect(0) // sans attendre le prochain essai prévu
         }
+        heat()
         resendSos.run()
     }
 
@@ -424,6 +506,7 @@ class PttService : Service(), ServerLink.Listener {
     private fun alarmRaised(alarm: Alarm) {
         state = state.copy(alarms = state.alarms.filter { it.id != alarm.id } + alarm)
         if (!heardAlarms.add(alarm.id)) return
+        heat()
         Log.i(TAG, "SOS d'une autre radio")
         playTone(Tone.ALARM)
         showScreen()
@@ -457,6 +540,7 @@ class PttService : Service(), ServerLink.Listener {
         val sentAt = if (age < LATE_MS) "" else
             SimpleDateFormat("dd/MM HH:mm", Locale.FRANCE).format(Date(System.currentTimeMillis() - age)) + "\n"
         val received = TextMessage(id, text.getString("label"), text.optInt("group"), sentAt + text.getString("text"))
+        heat() // une réponse est probable
         state = state.copy(texts = state.texts + received)
         Log.i(TAG, "message recu")
         playTone(Tone.MESSAGE)
@@ -489,12 +573,23 @@ class PttService : Service(), ServerLink.Listener {
         },
     )
 
+    /** En SOS, chaque position part tout de suite ; sinon avec le keepalive suivant, sans réveiller la 4G exprès. */
+    private fun positionChanged() {
+        if (state.sos != SosState.NONE) sendPosition() else positionDue = true
+    }
+
     private fun sendPosition() {
-        if (locate && state.connection == Connection.CONNECTED) locator.position()?.let { link?.sendPosition(it) }
+        if (locate && state.connection == Connection.CONNECTED) {
+            locator.position()?.let { link?.sendPosition(it) }
+            positionDue = false
+        }
     }
 
     private fun sendBattery() {
-        if (state.connection == Connection.CONNECTED) batteryWatch.battery?.let { link?.sendBattery(it) }
+        if (state.connection == Connection.CONNECTED) {
+            batteryWatch.battery?.let { link?.sendBattery(it) }
+            batteryDue = false
+        }
     }
 
     // --- Prise de parole ---
@@ -509,6 +604,7 @@ class PttService : Service(), ServerLink.Listener {
             return
         }
         main.removeCallbacks(ring)
+        heat()
         state = state.copy(talk = Talk.WAITING)
         lateinit var t: Talker
         t = Talker(state.group, link::sendVoice, link::keepAwake) { result ->
@@ -533,6 +629,7 @@ class PttService : Service(), ServerLink.Listener {
         val t = talker ?: return
         t.stop()
         talker = null
+        heat() // une réponse est probable
         link?.send("floor_release")
         state = state.copy(talk = Talk.NONE)
     }
@@ -588,6 +685,10 @@ class PttService : Service(), ServerLink.Listener {
         private const val REMIND_MS = 60_000L
         private const val RING_MS = 5000L
         private const val SCREEN_MS = 15_000L
+        private const val HOT_MS = 120_000L // après la dernière parole : la suite de la conversation reste instantanée
+        private const val TRAFFIC_MS = 3000L // éveillée après une réception, le temps de la traiter
+        private const val KEEPALIVE_REPLY_MS = 10_000L
+        private const val LEGACY_KEEPALIVE_MS = 20_000L // serveur ancien : la radio ne dort pas
 
         fun start(context: Context) {
             context.startService(Intent(context, PttService::class.java))
