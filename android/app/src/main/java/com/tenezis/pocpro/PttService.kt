@@ -414,11 +414,12 @@ class PttService : Service(), ServerLink.Listener {
         tick.inMs(keepaliveMs.takeIf { it > 0 } ?: LEGACY_KEEPALIVE_MS)
         val link = link ?: return
         if (state.connection != Connection.CONNECTED) return
+        if (positionDue) sendPosition()
+        if (batteryDue) sendBattery()
+        if (keepaliveMs == 0L) return // serveur ancien : il ne connaît pas keepalive, et ses pings gardent la connexion
         awake.briefly(KEEPALIVE_REPLY_MS + TRAFFIC_MS)
         keepaliveAt = SystemClock.elapsedRealtime()
         link.keepalive()
-        if (positionDue) sendPosition()
-        if (batteryDue) sendBattery()
         main.removeCallbacks(checkKeepalive)
         main.postDelayed(checkKeepalive, KEEPALIVE_REPLY_MS)
     }
