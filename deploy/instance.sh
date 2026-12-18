@@ -34,12 +34,13 @@ fi
 
 case $1 in
   liste)
-    printf '%-16s %-32s %-6s %s\n' INSTANCE DOMAINE UDP ÉTAT
+    printf '%-16s %-32s %-6s %-6s %s\n' INSTANCE DOMAINE UDP HTTP ÉTAT
     for id in $(ids); do
       f=$(env_file "$id")
       state=$(docker compose --env-file "$f" ps ptt --format '{{.Status}}' 2>/dev/null || true)
-      printf '%-16s %-32s %-6s %s\n' "$id" "$(setting "$f" PTT_DOMAIN)" \
-        "$(setting "$f" PTT_VOICE_PORT)" "${state:-arrêtée}"
+      web=$(setting "$f" PTT_WEB_PORT)
+      printf '%-16s %-32s %-6s %-6s %s\n' "$id" "$(setting "$f" PTT_DOMAIN)" \
+        "$(setting "$f" PTT_VOICE_PORT)" "${web:--}" "${state:-arrêtée}"
     done
     ;;
   toutes)

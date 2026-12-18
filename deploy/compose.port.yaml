@@ -1,0 +1,7 @@
+# Serveur où un autre proxy (nginx, Apache, Traefik en fichier...) fait déjà le HTTPS pour
+# plusieurs sites : chaque instance écoute sur son propre port, sur la machine seulement, et le
+# proxy y renvoie son domaine. Le port n'est pas ouvert sur Internet : le HTTPS reste au proxy.
+services:
+  ptt:
+    ports:
+      - "${PTT_WEB_BIND:-127.0.0.1}:${PTT_WEB_PORT:?indiquer le port d'écoute dans .env}:8080"

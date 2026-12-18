@@ -62,7 +62,13 @@ Le script vérifie tout avant de rien créer, montre ce qu'il va faire et demand
 
 À la fin il affiche le mot de passe de l'administrateur, une seule fois, et le port UDP à **ouvrir dans le pare-feu de l'hébergeur** : c'est la seule étape à faire à la main.
 
-Sur un serveur dédié sans Traefik, ajouter `--caddy` : une seule instance par serveur dans ce cas.
+Toutes les instances partagent la même adresse IP et le port 443 : c'est le domaine qui désigne l'instance. Seul le port de voix diffère (`--port-voix` pour le choisir).
+
+Selon ce qui fait le HTTPS sur le serveur :
+
+- **Traefik** (cas par défaut) : rien à préciser, Traefik envoie chaque domaine vers son instance.
+- **Un autre proxy** (nginx, Apache…) : `--port-web 8081`, ou `--port-web auto` pour le premier port libre. L'instance écoute sur ce port, sur la machine seulement, et le proxy y renvoie le domaine, WebSocket compris. Ce port ne s'ouvre pas sur Internet.
+- **Serveur dédié sans proxy** : `--caddy`, une seule instance par serveur dans ce cas.
 
 Ensuite, `instance.sh` lance une commande `docker compose` sur une instance :
 

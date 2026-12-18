@@ -14,6 +14,9 @@
 #   --groupe <nom>       nom du premier groupe de radios (par défaut : Général)
 #   --admin <identifiant> compte administrateur de l'organisation (par défaut : admin)
 #   --port-voix <port>   port UDP de la voix (par défaut : le premier libre à partir de 50002)
+#   --port-web <port>    port d'écoute HTTP de l'instance sur la machine (127.0.0.1), pour un
+#                        autre proxy (nginx...) qui fait le HTTPS et renvoie le domaine vers ce port.
+#                        « auto » : le premier libre à partir de 8081. Sans cette option : Traefik.
 #   --caddy              serveur sans Traefik : Caddy prend les ports 80 et 443 (une seule instance)
 #   --sans-sauvegarde    ne pas ajouter la sauvegarde de chaque nuit dans la crontab
 #   --oui                ne pas demander de confirmation
@@ -24,7 +27,7 @@ usage() { sed -n '2,/^set -Eeuo/{/^set -Eeuo/d;s/^# \{0,1\}//p}' "$0" >&2; exit 
 fail() { echo "Erreur : $*" >&2; exit 1; }
 setting() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1; }
 
-ID= DOMAIN= NAME= LOGO= COLOR= GROUP=Général ADMIN=admin PORT= CADDY= CRON=1 YES=
+ID= DOMAIN= NAME= LOGO= COLOR= GROUP=Général ADMIN=admin PORT= WEB= CADDY= CRON=1 YES=
 while [[ $# -gt 0 ]]; do
   case $1 in
     --id) ID=${2-} ;;
@@ -35,6 +38,7 @@ while [[ $# -gt 0 ]]; do
     --groupe) GROUP=${2-} ;;
     --admin) ADMIN=${2-} ;;
     --port-voix) PORT=${2-} ;;
+    --port-web) WEB=${2-} ;;
     --caddy) CADDY=1; shift; continue ;;
     --sans-sauvegarde) CRON=; shift; continue ;;
     --oui) YES=1; shift; continue ;;
@@ -82,8 +86,27 @@ else
   grep -qx "$PORT" <<< "$USED" && fail "le port UDP $PORT est déjà pris."
 fi
 
-# HTTPS : par Traefik, avec les réglages de l'instance déjà en place, ou par Caddy.
-if [[ -n $CADDY ]]; then
+# Le port d'écoute HTTP, si un autre proxy fait le HTTPS.
+if [[ -n $WEB ]]; then
+  [[ -z $CADDY ]] || fail "--port-web et --caddy ne vont pas ensemble."
+  WEB_USED=$({
+    for f in .env instances/*/.env; do [[ -f $f ]] && setting "$f" PTT_WEB_PORT; done
+    if command -v ss >/dev/null; then ss -Hltn | awk '{print $4}' | sed -E 's/.*:([0-9]+)$/\1/'; fi
+    true
+  } | sort -un)
+  if [[ $WEB == auto ]]; then
+    WEB=8081
+    while grep -qx "$WEB" <<< "$WEB_USED"; do WEB=$((WEB + 1)); done
+  else
+    [[ $WEB =~ ^[0-9]+$ ]] && (( WEB >= 1024 && WEB <= 65535 )) || fail "--port-web : entre 1024 et 65535, ou auto."
+    grep -qx "$WEB" <<< "$WEB_USED" && fail "le port TCP $WEB est déjà pris."
+  fi
+fi
+
+# HTTPS : par Traefik, avec les réglages de l'instance déjà en place, par un autre proxy, ou par Caddy.
+if [[ -n $WEB ]]; then
+  FILES=compose.yaml:compose.port.yaml
+elif [[ -n $CADDY ]]; then
   FILES=compose.yaml:compose.caddy.yaml
   if command -v ss >/dev/null && ss -Hltn | awk '{print $4}' | grep -qE ':(80|443)$'; then
     fail "les ports 80 ou 443 sont déjà pris : sans --caddy, l'instance passe par Traefik."
@@ -106,7 +129,9 @@ if command -v getent >/dev/null; then
   fi
 fi
 
-if [[ -n $CADDY ]]; then HTTPS=Caddy; else HTTPS="Traefik (réseau $NETWORK)"; fi
+if [[ -n $WEB ]]; then HTTPS="votre proxy, vers 127.0.0.1:$WEB"
+elif [[ -n $CADDY ]]; then HTTPS=Caddy
+else HTTPS="Traefik (réseau $NETWORK)"; fi
 if [[ -n $CRON ]]; then SAVE="chaque nuit, dans backups/$ID"; else SAVE=non; fi
 cat <<EOF
 
@@ -137,7 +162,8 @@ ENV=$DIR/.env
   echo "PTT_INSTANCE=$ID"
   echo "PTT_DOMAIN=$DOMAIN"
   echo "PTT_VOICE_PORT=$PORT"
-  if [[ -z $CADDY ]]; then
+  [[ -n $WEB ]] && echo "PTT_WEB_PORT=$WEB"
+  if [[ -z $CADDY && -z $WEB ]]; then
     echo "TRAEFIK_NETWORK=$NETWORK"
     echo "TRAEFIK_ENTRYPOINT=$ENTRYPOINT"
     echo "TRAEFIK_RESOLVER=$RESOLVER"
@@ -191,7 +217,8 @@ Instance $ID créée.
   Mot de passe     $PASSWORD
                    affiché une seule fois : le transmettre au client, qui le change dans la console
   Voix             ouvrir UDP $PORT dans le pare-feu de l'hébergeur
-  Sauvegarde       $BACKUP
+${WEB:+  Proxy            renvoyer https://$DOMAIN vers http://127.0.0.1:$WEB (WebSocket compris)
+}  Sauvegarde       $BACKUP
 
   Gérer l'instance           ./instance.sh $ID ps | logs ptt | restart
   Mettre à jour              ./instance.sh $ID up -d --build --wait
