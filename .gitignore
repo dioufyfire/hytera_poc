@@ -1,1 +1,18 @@
 .DS_Store
+
+# Secrets : ne jamais les mettre dans le dépôt
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.keystore
+*.p12
+ptt.json
+ptt.json.lock
+backups/
+
+# Fichiers produits
+*.apk
+*.aab
