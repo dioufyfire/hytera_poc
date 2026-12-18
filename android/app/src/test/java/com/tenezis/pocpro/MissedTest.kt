@@ -59,6 +59,15 @@ class MissedTest {
     }
 
     @Test
+    fun repereGardeAuRedemarrage() {
+        val after = MissedTracker { clock }.apply { restore(1, 42) }
+        after.joined(1)
+        assertEquals(42L, after.lastHeard)
+        after.joined(2)
+        assertEquals(0L, after.lastHeard)
+    }
+
+    @Test
     fun paquetsDuServeur() {
         val body = byteArrayOf(0, 2, 7, 8, 0, 1, 9, 0, 5, 1) // le dernier est tronqué
         assertEquals(listOf(listOf<Byte>(7, 8), listOf<Byte>(9)), MissedPlayer.parsePackets(body).map { it.toList() })

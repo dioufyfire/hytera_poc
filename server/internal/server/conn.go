@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -46,6 +47,27 @@ type conn struct {
 	replay  proto.Replay
 	counter uint64
 	uplink  uplink
+
+	lastHeard atomic.Int64 // dernière nouvelle de la radio, en UnixNano
+}
+
+// alive note un signe de vie de la radio : message, voix ou ping.
+func (c *conn) alive() { c.lastHeard.Store(time.Now().UnixNano()) }
+
+// watch coupe la liaison quand la radio ne donne plus de nouvelles pendant silence.
+func (c *conn) watch(ctx context.Context, silence time.Duration) {
+	check := time.NewTicker(silence / 6)
+	defer check.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-check.C:
+			if time.Since(time.Unix(0, c.lastHeard.Load())) > silence {
+				return
+			}
+		}
+	}
 }
 
 // count ajoute des octets aux statistiques de la radio.
@@ -119,6 +141,7 @@ func (c *conn) openUDP(from netip.AddrPort, counter uint64, packet []byte) (prot
 	if err != nil {
 		return proto.Frame{}, false
 	}
+	c.alive()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ok, newest := c.replay.Accept(counter)
@@ -128,14 +151,19 @@ func (c *conn) openUDP(from netip.AddrPort, counter uint64, packet []byte) (prot
 	return frame, ok
 }
 
-func (c *conn) writeLoop(ctx context.Context, ws *websocket.Conn) {
-	ping := time.NewTicker(pingEvery)
-	defer ping.Stop()
+// writeLoop envoie les messages en attente, et un ping toutes les every (0 : jamais).
+func (c *conn) writeLoop(ctx context.Context, ws *websocket.Conn, every time.Duration) {
+	var pings <-chan time.Time
+	if every > 0 {
+		ping := time.NewTicker(every)
+		defer ping.Stop()
+		pings = ping.C
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ping.C:
+		case <-pings:
 			pctx, cancel := context.WithTimeout(ctx, writeTimeout)
 			err := ws.Ping(pctx)
 			cancel()

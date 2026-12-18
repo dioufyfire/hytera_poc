@@ -37,6 +37,12 @@ class MissedTracker(private val now: () -> Long) {
             return missed.toList()
         }
 
+    /** Reprend le repère gardé avant un redémarrage de l'app ou de la radio. */
+    fun restore(group: Int, lastHeard: Long) {
+        this.group = group
+        this.lastHeard = lastHeard
+    }
+
     /** La radio écoute ce groupe. Un autre groupe repart de zéro : ses numéros ne suivent pas les nôtres. */
     fun joined(group: Int) {
         if (group == this.group) return

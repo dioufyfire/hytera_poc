@@ -69,6 +69,7 @@ func Dial(ctx context.Context, opt Options) (*Client, error) {
 		return nil, err
 	}
 	go c.readWS()
+	go c.keepaliveLoop()
 	if c.udp != nil {
 		go c.readUDP()
 		go c.helloLoop()
@@ -134,6 +135,23 @@ func (c *Client) Close() {
 	c.ws.CloseNow()
 	if c.udp != nil {
 		c.udp.Close()
+	}
+}
+
+// keepaliveLoop donne signe de vie au rythme demandé par le serveur, comme une radio.
+func (c *Client) keepaliveLoop() {
+	if c.Welcome.Keepalive <= 0 {
+		return
+	}
+	tick := time.NewTicker(time.Duration(c.Welcome.Keepalive) * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-tick.C:
+			c.Send(proto.Message{Type: proto.TypeKeepalive})
+		}
 	}
 }
 

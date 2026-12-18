@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.os.Handler
+import android.os.PowerManager
 import android.os.Looper
 import android.util.Log
 import okhttp3.OkHttpClient
@@ -60,6 +61,10 @@ class Updater(
         Log.i(TAG, "mise a jour proposee : ${offer.name}")
         report("download", null)
         thread(name = "mise-a-jour") {
+            // La radio dort au repos : sans ce verrou, le téléchargement s'arrêterait avec elle.
+            val awake = context.getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pocpro:mise-a-jour")
+            awake.acquire(DOWNLOAD_MS)
             val file = try {
                 download(offer)
             } catch (e: IOException) {
@@ -67,6 +72,8 @@ class Updater(
                 main.post { if (working == offer.version) working = 0 } // repris à la prochaine proposition
                 report("failed", "téléchargement interrompu : ${e.message}")
                 return@thread
+            } finally {
+                if (awake.isHeld) awake.release()
             }
             main.post {
                 if (working != offer.version) return@post
@@ -182,6 +189,7 @@ class Updater(
 
     companion object {
         private const val IDLE_CHECK_MS = 15_000L
+        private const val DOWNLOAD_MS = 10 * 60_000L
         private const val MAX_FAILURES = 3
         private fun failuresKey(sha256: String) = "echecs-${sha256.take(16)}"
 

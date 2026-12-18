@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Réveils programmés de l'app, que les autres apps ne peuvent pas envoyer. -->
+    <permission android:name="com.tenezis.pocpro.ALARME" android:protectionLevel="signature" />
+    <uses-permission android:name="com.tenezis.pocpro.ALARME" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

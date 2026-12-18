@@ -656,6 +656,15 @@ func TestMessagesManques(t *testing.T) {
 	if len(m.Missed) != 1 || m.Missed[0].Talk != talks[1] || m.Missed[0].Label != "Radio A" || !m.Missed[0].Audio {
 		t.Fatalf("manqués : %+v", m.Missed)
 	}
+	// Rien entendu en entier avant la coupure : la durée sans réseau suffit.
+	o.send(proto.Message{Type: proto.TypeMissed, Group: 1, Offline: 20})
+	if m := o.wait(proto.TypeMissed); len(m.Missed) != 2 {
+		t.Errorf("manqués pendant la coupure : %+v", m.Missed)
+	}
+	o.send(proto.Message{Type: proto.TypeMissed, Group: 1})
+	if m := o.wait(proto.TypeMissed); len(m.Missed) != 0 {
+		t.Errorf("sans repère : %+v", m.Missed)
+	}
 
 	get := func(device, token string, talk uint64) (int, []byte) {
 		r, _ := http.NewRequest("GET", b.http.URL+"/v1/talk?talk="+strconv.FormatUint(talk, 10), nil)
@@ -680,4 +689,14 @@ func TestMessagesManques(t *testing.T) {
 	if code, _ := get("B", token, 42); code != http.StatusNotFound {
 		t.Errorf("numéro inconnu : %d", code)
 	}
+}
+
+func TestKeepalive(t *testing.T) {
+	b := newBench(t)
+	a := b.radio("A", 0, false)
+	if a.Welcome.Keepalive <= 0 {
+		t.Errorf("welcome : keepalive %d", a.Welcome.Keepalive)
+	}
+	a.send(proto.Message{Type: proto.TypeKeepalive})
+	a.wait(proto.TypeKeepalive)
 }

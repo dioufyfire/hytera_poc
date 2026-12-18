@@ -13,7 +13,11 @@ Messages JSON, en texte. JSON remplace le Protobuf prévu au départ : ces messa
 1. La radio envoie, dans les 5 secondes : `{"type":"auth","device":"NUMERO","token":"JETON","version":74,"version_name":"0.1.74"}`. `version` est le numéro de version Android de l'app (versionCode) ; une app plus ancienne ne l'envoie pas.
 2. Le serveur répond `welcome` avec `session`, `voice_key` (clé AES-128 en base64), `udp_port`, `groups`, `locate`, `texts` (réponses rapides proposées sur la radio), `lone_worker` (minutes entre deux appuis demandés au travailleur isolé, absent sinon) et `update` si une version plus récente de l'app est publiée pour elle, ou `error` avec le code `auth` puis ferme.
 
-Une seule connexion par radio : la nouvelle remplace l'ancienne, qui reçoit `error` / `replaced`. Le serveur envoie un ping WebSocket toutes les 30 secondes.
+Une seule connexion par radio : la nouvelle remplace l'ancienne, qui reçoit `error` / `replaced`.
+
+`welcome` contient aussi `keepalive` : la radio envoie `keepalive` toutes les `keepalive` secondes (60), et le serveur répond `keepalive`. Sans réponse en 10 secondes, la radio se reconnecte. Le serveur ne pingue pas les radios, pour ne pas réveiller leur 4G en plus de leurs propres envois : une radio dont il n'a aucune nouvelle (message, voix, hello UDP ou ping WebSocket) pendant 3 minutes est déconnectée. Les apps jusqu'à 0.1.95 envoient un ping WebSocket toutes les 20 secondes, ce qui suffit. Les consoles reçoivent toujours un ping toutes les 30 secondes.
+
+Au repos, une radio n'envoie pas de hello UDP : le serveur lui envoie donc la voix par la WebSocket jusqu'à son prochain hello. La radio en envoie un dès `floor_taken`, `call_started` ou un appui sur le PTT, puis toutes les 8 secondes pendant la conversation et les 2 minutes qui suivent. La position et la batterie partent avec le `keepalive` suivant, sauf en SOS.
 
 Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `error` / `updated` puis ferme : la radio se reconnecte et reçoit ses nouveaux réglages. Une radio désactivée, supprimée ou dont le jeton est renouvelé reçoit `error` / `auth`.
 
@@ -24,7 +28,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `join` | `group` | rejoint un groupe et quitte le précédent |
 | `floor_request` | | demande la parole dans le groupe courant |
 | `floor_release` | | rend la parole |
-| `missed` | `group`, `talk` | après une reconnexion : demande ce qui a été dit dans le groupe après la prise de parole `talk`, la dernière entendue en entier |
+| `missed` | `group`, `talk` ou `offline` | après une reconnexion : demande ce qui a été dit dans le groupe après la prise de parole `talk`, la dernière entendue en entier ; sans `talk`, pendant les `offline` dernières secondes passées sans réseau (plus 30 s de marge) |
 | `contacts` | | demande qui peut être appelé |
 | `call` | `session` | appelle une personne de la liste `contacts` |
 | `call_end` | | raccroche |
@@ -32,7 +36,8 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `text` | `key`, `text` | envoie un message écrit |
 | `text_received`, `text_read` | `text.id` | signale qu'un message est arrivé, puis lu |
 | `position` | `position` | dernière position, seulement si `welcome` contenait `locate` à vrai |
-| `battery` | `battery` | niveau de la batterie : `level` en pourcentage et `charging` ; envoyé à la connexion et à chaque changement |
+| `battery` | `battery` | niveau de la batterie : `level` en pourcentage et `charging` ; envoyé à la connexion, puis avec le `keepalive` qui suit un changement |
+| `keepalive` | | signe de vie, toutes les `keepalive` secondes de `welcome` ; le serveur répond `keepalive` |
 | `update_status` | `update_status` | avancement d'une mise à jour : `state` vaut `download`, `install`, `confirm` (Android attend une confirmation sur la radio) ou `failed`, avec `reason` |
 
 ### Serveur vers radio
@@ -102,7 +107,7 @@ Une coupure courte du réseau peut faire perdre la voix sans que personne le sac
 
 - Le hub numérote chaque prise de parole. Les numéros partent de l'heure en millisecondes au démarrage du serveur, donc restent croissants après un redémarrage.
 - La radio compte les trames reçues entre `floor_taken` et `floor_idle`. Moins de 70 % de `frames` : le message est manqué. Ces deux messages passent par la WebSocket, donc arrivent même en retard.
-- Après une reconnexion, une fois son groupe rejoint, la radio envoie `missed` avec le dernier message entendu en entier. Le serveur répond avec ce qui a suivi, sauf ce que la radio a dit elle-même et les appels privés.
+- Après une reconnexion, une fois son groupe rejoint, la radio envoie `missed` avec le dernier message entendu en entier, gardé même après un redémarrage, et la durée passée sans réseau. Si elle n'a encore rien entendu en entier, le serveur se sert de cette durée. Le serveur répond avec ce qui a suivi, sauf ce que la radio a dit elle-même et les appels privés.
 - La radio garde au plus 5 messages manqués, 10 minutes. OK les rejoue, du plus ancien au plus récent ; la voix vient de `GET /v1/talk?talk=NUMERO`, avec les mêmes en-têtes `X-Device` et `Authorization` que `/v1/app`. La réponse donne chaque paquet Opus précédé de sa longueur sur 2 octets (gros-boutiste). Un groupe non enregistré répond 404 : le message est seulement signalé.
 - Une prise de parole en direct, ou le PTT, coupe le rejeu. Coupé par le direct, il reprend une seconde après sa fin.
 
