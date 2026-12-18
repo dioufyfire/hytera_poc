@@ -5,11 +5,11 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=${TRAEFIK_NETWORK:-traefik-proxy}
-      - traefik.http.routers.pocpro.rule=Host(`${PTT_DOMAIN:?indiquer le domaine dans .env}`)
-      - traefik.http.routers.pocpro.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
-      - traefik.http.routers.pocpro.tls=true
-      - traefik.http.routers.pocpro.tls.certresolver=${TRAEFIK_RESOLVER:-letsencrypt}
-      - traefik.http.services.pocpro.loadbalancer.server.port=8080
+      - traefik.http.routers.${PTT_INSTANCE:-pocpro}.rule=Host(`${PTT_DOMAIN:?indiquer le domaine dans .env}`)
+      - traefik.http.routers.${PTT_INSTANCE:-pocpro}.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.${PTT_INSTANCE:-pocpro}.tls=true
+      - traefik.http.routers.${PTT_INSTANCE:-pocpro}.tls.certresolver=${TRAEFIK_RESOLVER:-letsencrypt}
+      - traefik.http.services.${PTT_INSTANCE:-pocpro}.loadbalancer.server.port=8080
 
 networks:
   proxy:

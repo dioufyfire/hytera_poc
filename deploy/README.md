@@ -47,6 +47,40 @@ docker compose up -d --wait
 
 Ajouter une radio dans la console, puis la configurer en USB depuis un poste avec la commande affichée, sans certificat à ajouter.
 
+## Ajouter l'instance d'un nouveau client
+
+Chaque organisation a sa propre instance sur le même serveur : ses conteneurs, ses données, son domaine et son port de voix. L'instance installée plus haut, dans `deploy/.env`, s'appelle `pocpro` et ne change pas.
+
+Avant : un sous-domaine du client avec un enregistrement DNS **A** vers le serveur, et le logo copié sur le serveur. Puis :
+
+```bash
+cd ~/pocpro && git pull && cd deploy
+./new-instance.sh --id clienta --domaine ptt.clienta.com --nom "Client A" --logo ~/logo-clienta.png
+```
+
+Le script vérifie tout avant de rien créer, montre ce qu'il va faire et demande confirmation. Il prend le premier port de voix libre à partir de 50002, reprend les réglages Traefik de `deploy/.env`, crée le premier groupe, met le nom, la couleur (`--couleur`) et le logo, crée l'administrateur du client (`--admin`, par défaut `admin`), démarre l'instance et programme sa sauvegarde de chaque nuit dans `backups/clienta`. `./new-instance.sh -h` montre toutes les options.
+
+À la fin il affiche le mot de passe de l'administrateur, une seule fois, et le port UDP à **ouvrir dans le pare-feu de l'hébergeur** : c'est la seule étape à faire à la main.
+
+Sur un serveur dédié sans Traefik, ajouter `--caddy` : une seule instance par serveur dans ce cas.
+
+Ensuite, `instance.sh` lance une commande `docker compose` sur une instance :
+
+```bash
+./instance.sh liste                                  # instances, domaines, ports et état
+./instance.sh clienta logs ptt --since 1h
+./instance.sh clienta run --rm --no-deps ptt admin   # après un arrêt, voir « Mot de passe oublié »
+./backup.sh clienta
+```
+
+Pour mettre à jour toutes les instances, la mise à jour reconstruit l'image une fois puis redémarre chaque instance :
+
+```bash
+cd ~/pocpro && git pull && cd deploy && ./instance.sh toutes up -d --build --wait
+```
+
+Pour retirer une instance en gardant ses données : `./instance.sh clienta down`. Ajouter `-v` efface ses données pour de bon.
+
 ## Contrôler les ports
 
 PoC Pro n'a besoin que de trois ports publics :
@@ -75,7 +109,7 @@ cd ~/pocpro && git pull && cd deploy && docker compose up -d --build --wait
 
 ## Sauvegarder
 
-`backup.sh` copie radios, groupes, administrateurs et messages dans `deploy/backups` et garde 30 jours. Les enregistrements vocaux n'en font pas partie : ils restent dans le dossier `history` du volume de données, environ 10 Mo par heure de parole. Les statistiques du tableau de bord non plus : elles sont dans le dossier `stats` du même volume. Pour le lancer chaque nuit, ajouter avec `crontab -e` :
+`backup.sh` copie radios, groupes, administrateurs et messages dans `deploy/backups` et garde 30 jours. Les enregistrements vocaux n'en font pas partie : ils restent dans le dossier `history` du volume de données, environ 10 Mo par heure de parole. Les statistiques du tableau de bord non plus : elles sont dans le dossier `stats` du même volume. Pour une autre instance : `./backup.sh <id>`, dans `backups/<id>`, déjà programmé par `new-instance.sh`. Pour lancer la sauvegarde de l'instance `pocpro` chaque nuit, ajouter avec `crontab -e` :
 
 ```
 15 2 * * * $HOME/pocpro/deploy/backup.sh
