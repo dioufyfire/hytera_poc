@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from './Icons'
 import type { Console } from './api'
+import { app } from './app'
 import { hushSiren } from './siren'
 import { GroupVoice, IDLE, voiceSupported, type Target, type VoiceState } from './voice'
 
@@ -23,6 +24,11 @@ export function VoiceBar({ name, target, console: settings, onStop }: Props) {
     voice.current = v
     return () => v.close()
   }, [key, settings.label, settings.priority, supported]) // le nom et la priorité sont lus à la connexion
+
+  useEffect(() => { // l'app superviseur garde la voix hors de l'écran si l'utilisateur l'a choisi
+    app?.voice(true)
+    return () => app?.voice(false)
+  }, [])
 
   const stop = useRef(onStop)
   stop.current = onStop

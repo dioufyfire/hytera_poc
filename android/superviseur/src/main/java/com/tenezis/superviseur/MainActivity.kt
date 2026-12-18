@@ -24,7 +24,9 @@ import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
@@ -42,13 +44,15 @@ import android.widget.Toast
 /**
  * L'app du superviseur affiche la console web du serveur : chaque fonction de la console y est donc
  * tout de suite. Ce que le web fait mal reste ici : la veille des SOS écran éteint (WatchService),
- * le micro, les fichiers, les téléchargements et le bouton PTT physique.
+ * le micro, les fichiers, les téléchargements, le bouton PTT physique et l'écoute en arrière-plan.
  */
 class MainActivity : Activity() {
     private var web: WebView? = null
     private var pendingMic: PermissionRequest? = null
     private var pendingFiles: ValueCallback<Array<Uri>>? = null
     private var pttDown = false
+    @Volatile private var voiceOn = false // un groupe, un appel ou une annonce est ouvert dans la console
+    private var keptListening = false // le téléphone est gardé éveillé pour l'écoute hors de l'écran
 
     /**
      * Cadre de l'écran : depuis Android 15, l'app dessine sous la barre d'état et la barre de navigation.
@@ -103,6 +107,8 @@ class MainActivity : Activity() {
     private fun showSetup(error: String?) {
         web?.destroy()
         web = null
+        voiceOn = false
+        listen()
         val pad = (24 * resources.displayMetrics.density).toInt()
         val title = TextView(this).apply { text = "PoC Pro Superviseur"; textSize = 24f; setTextColor(Color.BLACK) }
         val hint = TextView(this).apply { text = "Adresse du serveur de la console"; textSize = 16f; setPadding(0, pad, 0, pad / 3) }
@@ -142,6 +148,8 @@ class MainActivity : Activity() {
             mediaPlaybackRequiresUserGesture = false // la sirène SOS doit sonner sans toucher l'écran
             userAgentString = "$userAgentString PocProSuperviseur/${packageManager.getPackageInfo(packageName, 0).versionName}"
         }
+        keepRenderer(view)
+        view.addJavascriptInterface(Bridge(), "PocProApp")
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
                 if (request.url.host == Uri.parse(server).host) return false
@@ -157,6 +165,12 @@ class MainActivity : Activity() {
 
             override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) showSetup("Le serveur ne répond pas (${error.description}). Vérifiez l'adresse et le réseau.")
+            }
+
+            override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+                // Android a arrêté la console (app en arrière-plan, mémoire) : on la recharge au lieu de fermer l'app
+                if (web === v) { web = null; voiceOn = false; listen(); v.destroy(); open(server) }
+                return true
             }
 
             override fun onReceivedSslError(v: WebView, handler: SslErrorHandler, error: SslError) {
@@ -195,6 +209,37 @@ class MainActivity : Activity() {
         }
         show(view, Color.rgb(14, 116, 144))
         view.loadUrl(server)
+    }
+
+    /** Ce que la console demande à l'app (voir console-web/src/app.ts). Appelé hors du fil de l'écran. */
+    private inner class Bridge {
+        @JavascriptInterface fun backgroundListening(): Boolean = Server.background(this@MainActivity)
+
+        @JavascriptInterface fun setBackgroundListening(on: Boolean) = runOnUiThread {
+            Server.setBackground(this@MainActivity, on)
+            web?.let(::keepRenderer)
+            listen()
+        }
+
+        @JavascriptInterface fun voice(on: Boolean) = runOnUiThread {
+            voiceOn = on
+            listen()
+        }
+    }
+
+    /**
+     * Hors de l'écran, Android baisse la priorité de la console et la met en pause : l'écoute se coupe.
+     * Avec l'écoute en arrière-plan, elle garde la priorité de l'app, que la veille tient au premier plan.
+     */
+    private fun keepRenderer(v: WebView) =
+        v.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, !Server.background(this))
+
+    /** Garde le téléphone éveillé seulement si une voix est ouverte, l'app hors de l'écran et l'option choisie. */
+    private fun listen() {
+        val want = web != null && voiceOn && !visible && Server.background(this)
+        if (want == keptListening) return
+        keptListening = want
+        WatchService.listen(this, want)
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
@@ -244,6 +289,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(hyteraKeys, filter, "android.permission.INJECT_EVENTS", null, RECEIVER_EXPORTED)
         else registerReceiver(hyteraKeys, filter, "android.permission.INJECT_EVENTS", null)
         web?.onResume()
+        listen()
     }
 
     override fun onPause() {
@@ -252,6 +298,7 @@ class MainActivity : Activity() {
         ptt(false)
         CookieManager.getInstance().flush() // la veille lit le cookie de connexion
         if (web != null) WatchService.start(this, WatchService.CHECK) // un SOS déjà en cours sonne dès qu'on quitte la console
+        listen()
         super.onPause()
     }
 
@@ -263,6 +310,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         web?.destroy()
+        web = null
+        listen() // la console fermée n'écoute plus rien
         super.onDestroy()
     }
 

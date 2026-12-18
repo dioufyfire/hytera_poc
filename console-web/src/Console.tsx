@@ -15,6 +15,8 @@ import { Logs } from './Logs'
 import { Map } from './Map'
 import { Messages } from './Messages'
 import { PasswordDialog } from './PasswordDialog'
+import { BackgroundDialog } from './BackgroundDialog'
+import { app } from './app'
 import { Replay } from './Replay'
 import { addPoint, ZoneDrawBar, ZoneSide, type ZoneDraft } from './Zones'
 import { Clock } from './Clock'
@@ -34,7 +36,7 @@ type Open =
   | { kind: 'token'; id: string; token: string }
   | { kind: 'group'; group?: Group }
   | { kind: 'remove-group'; group: Group }
-  | { kind: 'password' | 'console' | 'texts' | 'recording' | 'brand' | 'rules' }
+  | { kind: 'password' | 'console' | 'texts' | 'recording' | 'brand' | 'rules' | 'background' }
 
 const SEEN = 'messages-vus' // dernier message vu, gardé par le navigateur
 
@@ -136,6 +138,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             {admin && <button onClick={() => setOpen({ kind: 'brand' })}>Personnalisation</button>}
             {admin && <button onClick={() => setOpen({ kind: 'console' })}>Voix de la console</button>}
             {admin && <button onClick={() => setOpen({ kind: 'rules' })}>Alertes automatiques</button>}
+            {app && <button onClick={() => setOpen({ kind: 'background' })}>Écoute en arrière-plan</button>}
             <button onClick={() => setOpen({ kind: 'password' })}>Mot de passe</button>
             <button onClick={logout}>Se déconnecter</button>
           </div>
@@ -312,6 +315,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
       {open?.kind === 'recording' && <RecordingDialog recording={state.recording} refresh={refresh} onClose={close} />}
       {open?.kind === 'texts' && <TextsDialog console={state.console} refresh={refresh} onClose={close} />}
       {open?.kind === 'password' && <PasswordDialog onClose={close} />}
+      {open?.kind === 'background' && <BackgroundDialog onClose={close} />}
       {open?.kind === 'brand' && <BrandDialog brand={brand} onSaved={onBrand} onClose={close} />}
     </>
   )
