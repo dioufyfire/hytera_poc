@@ -15,6 +15,7 @@ class Led(private val context: Context) {
         OFF(0, 0, 0),
         OFFLINE(Color.RED, 500, 1500),
         TALK(Color.GREEN, 1, 0),
+        MISSED(Color.BLUE, 300, 3000), // messages manqués à écouter
     }
 
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -40,7 +41,8 @@ class Led(private val context: Context) {
         fun lightFor(state: PttState) = when {
             state.connection == Connection.NOT_CONFIGURED -> Light.OFF
             state.connection != Connection.CONNECTED -> Light.OFFLINE
-            state.speaker != null || state.talk == Talk.TALKING -> Light.TALK
+            state.speaker != null || state.talk == Talk.TALKING || state.replaying != null -> Light.TALK
+            state.missed > 0 -> Light.MISSED
             else -> Light.OFF
         }
     }

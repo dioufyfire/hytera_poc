@@ -215,3 +215,38 @@ func checkPages(t *testing.T, raw []byte, granule uint64) {
 		t.Errorf("durée : %d, attendu %d", last, granule)
 	}
 }
+
+func TestMessagesManques(t *testing.T) {
+	b := newBench(t)
+	a, o, c := b.radio("A", 0), b.radio("B", 0), b.radio("C", 0)
+	for i := range 4 {
+		b.talk([]*hub.Session{a, o}[i%2], 0, 1, 2)
+		b.hub.Release([]*hub.Session{a, o}[i%2])
+	}
+	b.talk(c, 0) // la radio qui demande : pas proposé
+	b.hub.Release(c)
+	b.Close()
+
+	all := list(t, b.Recorder, Filter{})
+	first := all[len(all)-1].Talk // A, entendu en entier
+	missed, err := b.Missed(1, first, "C", time.Minute, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missed) != 2 || missed[0].From.Device != "A" || missed[1].From.Device != "B" || missed[0].Talk >= missed[1].Talk {
+		t.Fatalf("manqués : %+v", missed)
+	}
+	if l, _ := b.Missed(1, first, "C", time.Minute, 5); len(l) != 3 || l[0].From.Device != "B" {
+		t.Errorf("tous les manqués : %+v", l)
+	}
+	if l, _ := b.Missed(1, missed[1].Talk, "C", time.Minute, 5); len(l) != 0 {
+		t.Errorf("rien après le dernier : %+v", l)
+	}
+	group, packets, ok := b.Packets(missed[0].Talk)
+	if !ok || group != 1 || len(packets) != 3 || !bytes.Equal(packets[2], voice) {
+		t.Errorf("voix relue : %v %d %x", ok, group, packets)
+	}
+	if _, _, ok := b.Packets(12345); ok {
+		t.Error("numéro inconnu")
+	}
+}

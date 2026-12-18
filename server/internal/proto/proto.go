@@ -19,6 +19,7 @@ const (
 	TypeHangUp       = "call_end"
 
 	TypeKeepalive = "keepalive" // signe de vie de la radio ; le serveur répond par le même type
+	TypeMissed    = "missed"    // dans les deux sens : demande puis liste des messages manqués
 
 	TypeText         = "text" // message écrit, dans les deux sens
 	TypeTextReceived = "text_received"
@@ -112,6 +113,15 @@ type Text struct {
 	Age   int    `json:"age,omitempty"` // secondes écoulées depuis l'envoi
 }
 
+// Missed est une prise de parole qu'une radio a pu manquer pendant une coupure.
+type Missed struct {
+	Talk  uint64 `json:"talk"`
+	Label string `json:"label"`           // qui parlait
+	Age   int    `json:"age"`             // secondes écoulées depuis le début
+	Ms    int64  `json:"ms"`              // durée
+	Audio bool   `json:"audio,omitempty"` // enregistrée : peut être rejouée par /v1/talk
+}
+
 // Update propose une version de l'application, à télécharger à /v1/app?version=.
 type Update struct {
 	Version int    `json:"version"`
@@ -157,6 +167,11 @@ type Message struct {
 
 	Contacts []Speaker `json:"contacts,omitempty"` // contacts
 	Caller   bool      `json:"caller,omitempty"`   // call_started : c'est vous qui appelez
+
+	Talk    uint64   `json:"talk,omitempty"`    // floor_taken, floor_idle : numéro de la prise de parole ; missed : dernière entendue
+	Frames  int      `json:"frames,omitempty"`  // floor_idle : trames relayées
+	Missed  []Missed `json:"missed,omitempty"`  // missed : du plus ancien au plus récent
+	Offline int      `json:"offline,omitempty"` // missed : secondes passées sans réseau, si la radio n'a rien entendu en entier avant
 
 	Text  *Text    `json:"text,omitempty"`  // text, text_received, text_read
 	Texts []string `json:"texts,omitempty"` // welcome : messages que la radio propose d'envoyer

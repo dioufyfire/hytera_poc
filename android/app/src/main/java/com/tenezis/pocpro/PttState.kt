@@ -42,6 +42,8 @@ data class PttState(
     val alarms: List<Alarm> = emptyList(), // SOS des autres radios, en cours
     val askAlive: Boolean = false, // travailleur isolé : la radio attend un appui
     val announce: Boolean = false, // la parole en cours est une annonce générale
+    val missed: Int = 0, // messages manqués pendant une coupure, à écouter
+    val replaying: String? = null, // message manqué en cours de rejeu : qui parlait
 ) {
     companion object {
         /** État courant, écrit par le service et lu par l'écran, sur le thread principal. */

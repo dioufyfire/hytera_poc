@@ -210,6 +210,7 @@ func serve(args []string) error {
 	s := server.New(st, h, alarms, positions, batteries, messages, counts, updates, udp, *publicPort, log)
 	go s.Run(ctx)
 	mux := http.NewServeMux()
+	s.Archive(past)
 	mux.Handle("/", s.Handler())
 	mux.Handle("/api/", admin.New(st, h, alarms, positions, batteries, messages, past, lines, counts, updates, alerts, tracks, s.Console, *proxy, log).Handler())
 	if *web != "" {

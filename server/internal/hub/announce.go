@@ -30,7 +30,7 @@ func (h *Hub) Announce(s *Session) {
 			h.endFloor(group)
 		}
 		h.startFloorIn(s, group)
-		h.broadcast(group, s, proto.Message{Type: proto.TypeTaken, Group: group, Speaker: speaker(s), All: true})
+		h.broadcast(group, s, proto.Message{Type: proto.TypeTaken, Group: group, Speaker: speaker(s), All: true, Talk: h.floors[group].talk})
 		groups = append(groups, group)
 	}
 	slices.Sort(groups)
@@ -47,6 +47,7 @@ func (h *Hub) announceVoice(s *Session, groups []uint16, frame proto.Frame) {
 			continue
 		}
 		f.last = now
+		f.frames++
 		frame.Group = group
 		h.recorder.TalkFrame(f.talk, frame)
 		for m := range h.members[group] {

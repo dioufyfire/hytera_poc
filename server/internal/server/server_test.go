@@ -24,6 +24,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/battery"
 	"github.com/dioufyfire/hytera_poc/server/internal/client"
+	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
@@ -69,12 +70,18 @@ func newBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.Record(counts)
+	past, err := history.Open(filepath.Join(t.TempDir(), "history"), st, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(past.Close)
+	h.Record(counts, past)
 	updates, err := update.Open(filepath.Join(t.TempDir(), "app"), h.Send, log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := server.New(st, h, alarms, positions, batteries, messages, counts, updates, udp, 0, log)
+	s.Archive(past)
 	ctx, cancel := context.WithCancel(context.Background())
 	go s.Run(ctx)
 	b := &bench{t, st, s, alarms, positions, batteries, updates, counts, httptest.NewTLSServer(s.Handler())}
@@ -605,6 +612,82 @@ func TestTravailleurIsole(t *testing.T) {
 	}
 	if got := b.store.Alarms(); len(got) != 1 || got[0].Reason != proto.SOSLoneWorker {
 		t.Errorf("enregistrée : %+v", got)
+	}
+}
+
+func TestMessagesManques(t *testing.T) {
+	b := newBench(t)
+	a := b.radio("A", 0, false)
+	token, err := b.store.AddDevice(store.Device{ID: "B", Label: "Radio B", Groups: []uint16{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := b.connect("B", token, false)
+	opus := []byte{0x58, 1, 2, 3} // SILK, une trame de 60 ms
+
+	var talks []uint64
+	for range 2 {
+		a.send(proto.Message{Type: proto.TypeRequest})
+		a.wait(proto.TypeGranted)
+		talks = append(talks, o.wait(proto.TypeTaken).Talk)
+		for seq := range uint32(3) {
+			if err := a.Voice(1, seq, opus); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 3 {
+			o.hear(string(opus), false)
+		}
+		a.send(proto.Message{Type: proto.TypeRelease})
+		if idle := o.wait(proto.TypeIdle); idle.Talk != talks[len(talks)-1] || idle.Frames != 3 {
+			t.Fatalf("fin : %+v", idle)
+		}
+	}
+
+	// B n'a entendu que le premier en entier. L'historique s'écrit à part : on attend qu'il ait les deux.
+	var m proto.Message
+	for deadline := time.Now().Add(3 * time.Second); len(m.Missed) < 1; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("manqués : %+v", m)
+		}
+		o.send(proto.Message{Type: proto.TypeMissed, Group: 1, Talk: talks[0]})
+		m = o.wait(proto.TypeMissed)
+	}
+	if len(m.Missed) != 1 || m.Missed[0].Talk != talks[1] || m.Missed[0].Label != "Radio A" || !m.Missed[0].Audio {
+		t.Fatalf("manqués : %+v", m.Missed)
+	}
+	// Rien entendu en entier avant la coupure : la durée sans réseau suffit.
+	o.send(proto.Message{Type: proto.TypeMissed, Group: 1, Offline: 20})
+	if m := o.wait(proto.TypeMissed); len(m.Missed) != 2 {
+		t.Errorf("manqués pendant la coupure : %+v", m.Missed)
+	}
+	o.send(proto.Message{Type: proto.TypeMissed, Group: 1})
+	if m := o.wait(proto.TypeMissed); len(m.Missed) != 0 {
+		t.Errorf("sans repère : %+v", m.Missed)
+	}
+
+	get := func(device, token string, talk uint64) (int, []byte) {
+		r, _ := http.NewRequest("GET", b.http.URL+"/v1/talk?talk="+strconv.FormatUint(talk, 10), nil)
+		r.Header.Set("X-Device", device)
+		r.Header.Set("Authorization", "Bearer "+token)
+		res, err := b.http.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, _ := io.ReadAll(res.Body)
+		return res.StatusCode, body
+	}
+	code, body := get("B", token, talks[1])
+	want := bytes.Repeat(append([]byte{0, byte(len(opus))}, opus...), 3)
+	if code != 200 || !bytes.Equal(body, want) {
+		t.Errorf("voix : %d %x", code, body)
+	}
+	if code, _ := get("B", "mauvais", talks[1]); code != http.StatusUnauthorized {
+		t.Errorf("jeton faux : %d", code)
+	}
+	if code, _ := get("B", token, 42); code != http.StatusNotFound {
+		t.Errorf("numéro inconnu : %d", code)
 	}
 }
 

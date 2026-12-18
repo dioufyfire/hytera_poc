@@ -10,12 +10,14 @@ import (
 
 type fakePeer struct {
 	got    []string // types reçus, hors présence ; "voix" pour une trame
+	last   proto.Message
 	closed string
 }
 
 func (p *fakePeer) Control(m proto.Message) {
 	if m.Type != proto.TypePresence {
 		p.got = append(p.got, m.Type)
+		p.last = m
 	}
 }
 func (p *fakePeer) Voice(proto.Frame) { p.got = append(p.got, "voix") }
@@ -179,5 +181,27 @@ func TestExclusionEtEtat(t *testing.T) {
 	w.Join(a, 1)
 	if len(w.Online()) != 1 {
 		t.Error("la radio exclue est revenue")
+	}
+}
+
+func TestMarqueursDesPrisesDeParole(t *testing.T) {
+	w := newWorld()
+	a, _ := w.radio("a", 0)
+	_, pb := w.radio("b", 0)
+	w.Request(a)
+	first := pb.last.Talk
+	if first <= uint64(w.clock.UnixMilli()) {
+		t.Fatalf("numéro %d : doit suivre l'heure", first)
+	}
+	for range 3 {
+		w.Voice(a, proto.Frame{Kind: proto.KindVoice, Group: 1})
+	}
+	w.Release(a)
+	if pb.last.Type != proto.TypeIdle || pb.last.Talk != first || pb.last.Frames != 3 {
+		t.Errorf("fin : %+v", pb.last)
+	}
+	w.Request(a)
+	if pb.last.Talk != first+1 {
+		t.Errorf("numéro suivant : %d", pb.last.Talk)
 	}
 }

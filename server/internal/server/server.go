@@ -4,6 +4,7 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/battery"
+	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
@@ -40,6 +43,11 @@ const (
 	radioSilence   = 3 * keepaliveEvery
 	tickEvery      = 200 * time.Millisecond
 	readLimit      = 4096
+
+	// Messages manqués proposés à une radio après une coupure : les plus récents, assez frais pour servir encore.
+	missedLimit  = 5
+	missedMaxAge = 10 * time.Minute
+	missedMargin = 30 * time.Second
 )
 
 type Server struct {
@@ -51,6 +59,7 @@ type Server struct {
 	texts   *message.Center
 	stats   *stats.Counter
 	updates *update.Center
+	past    *history.Recorder // nil : pas de messages manqués
 	udp     *net.UDPConn
 	port    int // port UDP annoncé aux radios
 	log     *slog.Logger
@@ -68,10 +77,14 @@ func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.
 	return &Server{store: st, hub: h, alarm: alarms, where: positions, power: batteries, texts: texts, stats: counts, updates: updates, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
 }
 
+// Archive donne l'historique, d'où viennent les messages manqués. À appeler avant Handler.
+func (s *Server) Archive(past *history.Recorder) { s.past = past }
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/radio", s.radio)
 	mux.HandleFunc("GET /v1/app", s.app)
+	mux.HandleFunc("GET /v1/talk", s.talk)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	return mux
 }
@@ -276,6 +289,8 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 			if m.Status != nil && len(m.Status.State) < 20 && len(m.Status.Reason) < 300 {
 				s.updates.Report(c.session.Device, *m.Status)
 			}
+		case proto.TypeMissed:
+			s.missed(c, m.Group, m.Talk, m.Offline, log)
 		case proto.TypeContacts:
 			s.hub.Contacts(c.session)
 		case proto.TypeCall:
@@ -321,6 +336,61 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 		default:
 			c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
 		}
+	}
+}
+
+// missed répond à une radio qui se reconnecte avec ce qui a été dit dans son groupe depuis le dernier
+// message qu'elle a entendu en entier. Si elle n'en a entendu aucun, avec ce qui a été dit pendant
+// qu'elle était sans réseau, plus une marge : sa coupure a pu commencer avant qu'elle s'en rende compte.
+func (s *Server) missed(c *conn, group uint16, after uint64, offline int, log *slog.Logger) {
+	reply := proto.Message{Type: proto.TypeMissed, Group: group, Missed: []proto.Missed{}}
+	maxAge := missedMaxAge
+	if after == 0 {
+		maxAge = min(time.Duration(offline)*time.Second+missedMargin, missedMaxAge)
+	}
+	if s.past != nil && (after != 0 || offline > 0) && slices.Contains(c.session.Allowed, group) {
+		found, err := s.past.Missed(group, after, c.session.Device, maxAge, missedLimit)
+		if err != nil {
+			log.Error("messages manqués illisibles", "err", err)
+		}
+		for _, e := range found {
+			reply.Missed = append(reply.Missed, proto.Missed{
+				Talk: e.Talk, Label: e.From.Label, Age: int(time.Since(time.UnixMilli(e.ID)).Seconds()), Ms: e.Ms, Audio: e.Audio,
+			})
+		}
+	}
+	c.Control(reply)
+}
+
+// talk envoie à une radio la voix enregistrée d'un message manqué : pour chaque paquet Opus, sa longueur
+// sur 2 octets (gros-boutiste) puis le paquet. Mêmes en-têtes d'identification que pour l'application.
+func (s *Server) talk(w http.ResponseWriter, r *http.Request) {
+	device := r.Header.Get("X-Device")
+	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	settings, ok := s.store.Authenticate(device, token)
+	if !ok {
+		http.Error(w, "radio inconnue", http.StatusUnauthorized)
+		return
+	}
+	id, _ := strconv.ParseUint(r.URL.Query().Get("talk"), 10, 64)
+	var group uint16
+	var packets [][]byte
+	if s.past != nil && id != 0 {
+		group, packets, ok = s.past.Packets(id)
+	}
+	if !ok || !slices.Contains(settings.Device.Groups, group) {
+		http.Error(w, "message introuvable", http.StatusNotFound)
+		return
+	}
+	var body []byte
+	for _, p := range packets {
+		body = binary.BigEndian.AppendUint16(body, uint16(len(p)))
+		body = append(body, p...)
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Write(body)
+	if s.stats != nil {
+		s.stats.Data(device, group, 0, len(body))
 	}
 }
 

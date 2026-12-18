@@ -54,7 +54,8 @@ type floor struct {
 	holder *Session
 	since  time.Time
 	last   time.Time // dernière voix reçue
-	talk   uint64    // numéro donné à l'historique
+	talk   uint64    // numéro donné à l'historique et aux radios
+	frames int       // trames relayées, pour que les radios sachent si elles ont tout reçu
 }
 
 type Hub struct {
@@ -75,8 +76,11 @@ type Hub struct {
 
 func New(limits Limits, now func() time.Time) *Hub {
 	return &Hub{
-		limits:   limits,
-		now:      now,
+		limits: limits,
+		now:    now,
+		// Les numéros de prise de parole partent de l'heure en millisecondes : ils restent croissants après
+		// un redémarrage, ce qui permet aux radios de demander ce qui a suivi le dernier message entendu.
+		nextTalk: uint64(now().UnixMilli()),
 		byDevice: map[string]*Session{},
 		members:  map[uint16]map[*Session]bool{},
 		floors:   map[uint16]*floor{},
@@ -229,7 +233,7 @@ func (h *Hub) Request(s *Session) {
 	if f == nil { // une demande répétée ne remet pas la durée maximale à zéro
 		h.startFloor(s)
 		h.touch(s.group)
-		h.broadcast(s.group, s, proto.Message{Type: proto.TypeTaken, Group: s.group, Speaker: speaker(s)})
+		h.broadcast(s.group, s, proto.Message{Type: proto.TypeTaken, Group: s.group, Speaker: speaker(s), Talk: h.floors[s.group].talk})
 	}
 	s.peer.Control(proto.Message{Type: proto.TypeGranted, Group: s.group})
 }
@@ -259,6 +263,7 @@ func (h *Hub) Voice(s *Session, frame proto.Frame) {
 		return
 	}
 	f.last = h.now()
+	f.frames++
 	frame.Speaker = s.ID
 	h.recorder.TalkFrame(f.talk, frame)
 	for m := range h.members[s.group] {
@@ -308,9 +313,13 @@ func (h *Hub) exit(s *Session) {
 }
 
 func (h *Hub) free(group uint16) {
+	idle := proto.Message{Type: proto.TypeIdle, Group: group}
+	if f := h.floors[group]; f != nil {
+		idle.Talk, idle.Frames = f.talk, f.frames
+	}
 	h.endFloor(group)
 	h.touch(group)
-	h.broadcast(group, nil, proto.Message{Type: proto.TypeIdle, Group: group})
+	h.broadcast(group, nil, idle)
 }
 
 func (h *Hub) presence(group uint16) {

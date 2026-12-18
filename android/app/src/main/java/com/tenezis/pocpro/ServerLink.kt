@@ -106,6 +106,17 @@ class ServerLink(
         socket?.send(JSONObject().put("type", type).apply { if (group != null) put("group", group) }.toString())
     }
 
+    /**
+     * Demande ce qui a été dit dans le groupe après le message [talk], entendu en entier, ou à défaut pendant
+     * les [offline] dernières secondes passées sans réseau.
+     */
+    fun sendMissed(group: Int, talk: Long, offline: Long) {
+        val m = JSONObject().put("type", "missed").put("group", group)
+        if (talk != 0L) m.put("talk", talk)
+        if (offline > 0) m.put("offline", offline)
+        socket?.send(m.toString())
+    }
+
     fun sendCall(contact: Long) {
         socket?.send(JSONObject().put("type", "call").put("session", contact).toString())
     }

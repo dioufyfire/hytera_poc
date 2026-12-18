@@ -75,6 +75,11 @@ class PttService : Service(), ServerLink.Listener {
     private val readTexts = mutableSetOf<Long>() // lus ici, même si le serveur ne le sait pas encore
     private val outbox = linkedMapOf<String, JSONObject>() // messages sans réponse du serveur, par clé
     private val heardAlarms = mutableSetOf<Int>() // une reconnexion ne refait pas sonner une alerte
+    private val missed = MissedTracker(SystemClock::elapsedRealtime)
+    private var askMissed = false // à demander au serveur une fois le groupe rejoint, après une reconnexion
+    private var offlineSince = 0L // début de la coupure en cours (elapsedRealtime), 0 : en ligne
+    private var replay: MissedPlayer? = null
+    private var resumeReplay = false // rejeu coupé par la voix en direct, à reprendre ensuite
     private val loneWorker: LoneWorker by lazy {
         LoneWorker(main, later = { loneWorkerAlarm.inMs(it) }, ask = {
             if (state.sos != SosState.NONE) {
@@ -114,7 +119,10 @@ class PttService : Service(), ServerLink.Listener {
         }
 
         override fun onLost(lost: Network) {
-            main.post { if (network == lost) network = null }
+            main.post {
+                if (network == lost) network = null
+                if (offlineSince == 0L) offlineSince = SystemClock.elapsedRealtime()
+            }
         }
     }
 
@@ -123,6 +131,7 @@ class PttService : Service(), ServerLink.Listener {
         startForeground(1, notification())
         if (sos.key != null) state = state.copy(sos = SosState.SENDING) // resté sans réponse avant l'arrêt
         loneWorker.intervalMs = preferences.getInt(LONE_WORKER, 0) * 60_000L // suivi même sans réseau
+        missed.restore(preferences.getInt(MISSED_GROUP, 0), preferences.getLong(MISSED_HEARD, 0))
         val powerManager = getSystemService(PowerManager::class.java)
         awake = Awake(powerManager)
         canSleep = powerManager.isIgnoringBatteryOptimizations(packageName)
@@ -154,6 +163,13 @@ class PttService : Service(), ServerLink.Listener {
             ACTION_CALL -> link?.sendCall(intent.getLongExtra(EXTRA_CONTACT, 0))
             ACTION_HANG_UP -> link?.send("call_end")
             ACTION_ALIVE -> alive()
+            ACTION_REPLAY -> startReplay()
+            ACTION_STOP_REPLAY -> stopReplay(resume = false)
+            ACTION_DISMISS_MISSED -> {
+                stopReplay(resume = false)
+                missed.messages.forEach { missed.done(it.talk) }
+                missedChanged(notify = false)
+            }
             ACTION_READ -> textRead(intent.getLongExtra(EXTRA_TEXT_ID, 0))
             ACTION_TEXT -> {
                 val text = JSONObject().put("text", intent.getStringExtra(EXTRA_TEXT))
@@ -189,6 +205,7 @@ class PttService : Service(), ServerLink.Listener {
     // --- Connexion ---
 
     private fun reconnect(delayMs: Long) {
+        if (offlineSince == 0L) offlineSince = SystemClock.elapsedRealtime()
         link?.close()
         link = null
         stopTalking()
@@ -269,6 +286,7 @@ class PttService : Service(), ServerLink.Listener {
         when (message.optString("type")) {
             "welcome" -> {
                 attempts = 0
+                askMissed = true
                 val list = message.optJSONArray("groups")
                 val groups = (0 until (list?.length() ?: 0)).map {
                     list!!.getJSONObject(it).run { Group(getInt("id"), getString("name")) }
@@ -357,6 +375,24 @@ class PttService : Service(), ServerLink.Listener {
             "joined" -> {
                 state = state.copy(group = group, speaker = speaker)
                 preferences.edit().putInt(EXTRA_GROUP, group).apply()
+                missed.joined(group)
+                if (askMissed) {
+                    askMissed = false
+                    val offline = if (offlineSince == 0L) 0 else (SystemClock.elapsedRealtime() - offlineSince) / 1000
+                    offlineSince = 0
+                    if (missed.lastHeard != 0L || offline > 0) link.sendMissed(group, missed.lastHeard, offline)
+                    Log.i(TAG, "messages manques demandes : apres ${missed.lastHeard}, $offline s sans reseau")
+                }
+            }
+            "missed" -> {
+                val list = message.optJSONArray("missed")
+                val now = SystemClock.elapsedRealtime()
+                val found = (0 until (list?.length() ?: 0)).map {
+                    list!!.getJSONObject(it).run {
+                        MissedMessage(getLong("talk"), optString("label"), now - optLong("age") * 1000, optBoolean("audio"))
+                    }
+                }
+                if (group == state.group && missed.fromServer(found)) missedChanged(notify = true)
             }
             "presence" -> if (group == state.group) {
                 state = state.copy(online = message.optJSONArray("online")?.length() ?: 0)
@@ -368,6 +404,8 @@ class PttService : Service(), ServerLink.Listener {
             "floor_denied" -> refuse(Talk.DENIED)
             "floor_revoked" -> refuse(Talk.CUT)
             "floor_taken" -> {
+                if (state.call == null) missed.taken(message.optLong("talk"), group, speaker ?: "")
+                stopReplay(resume = true) // le direct passe avant
                 heat()
                 player.speakerChanged()
                 state = state.copy(speaker = speaker, announce = message.optBoolean("all"))
@@ -376,12 +414,76 @@ class PttService : Service(), ServerLink.Listener {
                 heat() // une réponse est probable
                 player.speakerDone()
                 state = state.copy(speaker = null, announce = false)
+                if (missed.idle(message.optLong("talk"), message.optInt("frames"))) missedChanged(notify = true)
+                preferences.edit().putInt(MISSED_GROUP, state.group).putLong(MISSED_HEARD, missed.lastHeard).apply()
+                if (resumeReplay) main.postDelayed(resume, RESUME_MS)
             }
             "error" -> Log.w(TAG, "erreur du serveur : ${message.optString("code")}")
         }
     }
 
-    override fun onVoice(frame: Frame) = player.add(frame)
+    override fun onVoice(frame: Frame) {
+        missed.frame(frame.group)
+        player.add(frame)
+    }
+
+    // --- Messages manqués ---
+
+    /** Met l'écran à jour ; [notify] : bip, écran allumé, comme pour un message écrit. */
+    private fun missedChanged(notify: Boolean) {
+        state = state.copy(missed = missed.messages.size)
+        main.removeCallbacks(forgetOld)
+        if (state.missed > 0) main.postDelayed(forgetOld, FORGET_MS)
+        if (!notify || state.missed == 0) return
+        Log.i(TAG, "${state.missed} message(s) manque(s)")
+        playTone(Tone.MESSAGE)
+        showScreen()
+    }
+
+    /** Les messages trop anciens ne sont plus proposés. */
+    private val forgetOld = Runnable { missedChanged(notify = false) }
+
+    private fun startReplay() {
+        val config = config ?: return
+        val list = missed.messages
+        if (replay != null || list.isEmpty() || busy() || state.connection != Connection.CONNECTED) return
+        resumeReplay = false
+        lateinit var p: MissedPlayer
+        p = MissedPlayer(
+            ServerLink.client(config), config, list,
+            onStart = { m -> main.post { if (replay == p) state = state.copy(replaying = m.label) } },
+            onDone = { m -> main.post { missed.done(m.talk) } },
+            onFinished = { stopped ->
+                main.post {
+                    if (replay == p) replay = null
+                    state = state.copy(replaying = null)
+                    missedChanged(notify = false)
+                    Log.i(TAG, if (stopped) "rejeu coupe" else "rejeu fini")
+                }
+            },
+        )
+        replay = p
+        Log.i(TAG, "rejeu de ${list.size} message(s)")
+        p.start()
+    }
+
+    private fun stopReplay(resume: Boolean) {
+        val p = replay ?: return
+        p.stop()
+        resumeReplay = resume
+    }
+
+    /** Reprend le rejeu une fois la voix en direct finie. */
+    private val resume = object : Runnable {
+        override fun run() {
+            if (!resumeReplay || state.speaker != null) return
+            if (replay != null) { // la lecture coupée finit de s'arrêter
+                main.postDelayed(this, RESUME_MS)
+                return
+            }
+            startReplay()
+        }
+    }
 
     override fun onTraffic() = awake.briefly(TRAFFIC_MS)
 
@@ -599,6 +701,7 @@ class PttService : Service(), ServerLink.Listener {
         if (talker != null) return // répétition de la touche
         if (state.askAlive) return alive() // c'est la réponse, pas une prise de parole
         loneWorker.alive()
+        stopReplay(resume = false)
         val link = link
         if (link == null || state.connection != Connection.CONNECTED || state.group == 0) {
             playTone(Tone.DENIED)
@@ -674,6 +777,13 @@ class PttService : Service(), ServerLink.Listener {
         private const val ACTION_CALL = "com.tenezis.pocpro.CALL"
         private const val ACTION_HANG_UP = "com.tenezis.pocpro.HANG_UP"
         private const val ACTION_ALIVE = "com.tenezis.pocpro.ALIVE"
+        private const val ACTION_REPLAY = "com.tenezis.pocpro.REPLAY"
+        private const val ACTION_STOP_REPLAY = "com.tenezis.pocpro.STOP_REPLAY"
+        private const val ACTION_DISMISS_MISSED = "com.tenezis.pocpro.DISMISS_MISSED"
+        private const val RESUME_MS = 1000L
+        private const val MISSED_GROUP = "manques_groupe" // repère des messages manqués, gardé au redémarrage
+        private const val MISSED_HEARD = "manques_entendu"
+        private const val FORGET_MS = 60_000L
         private const val LONE_WORKER = "isole" // minutes, gardées pour suivre même sans réseau
         private const val ACTION_READ = "com.tenezis.pocpro.READ"
         private const val ACTION_TEXT = "com.tenezis.pocpro.TEXT"
@@ -735,6 +845,20 @@ class PttService : Service(), ServerLink.Listener {
         /** Une touche de l'écran : compte comme une activité pour le travailleur isolé. */
         fun alive(context: Context) {
             context.startService(Intent(context, PttService::class.java).setAction(ACTION_ALIVE))
+        }
+
+        /** Rejoue les messages manqués. */
+        fun replay(context: Context) {
+            context.startService(Intent(context, PttService::class.java).setAction(ACTION_REPLAY))
+        }
+
+        fun stopReplay(context: Context) {
+            context.startService(Intent(context, PttService::class.java).setAction(ACTION_STOP_REPLAY))
+        }
+
+        /** Oublie les messages manqués sans les écouter. */
+        fun dismissMissed(context: Context) {
+            context.startService(Intent(context, PttService::class.java).setAction(ACTION_DISMISS_MISSED))
         }
 
         fun hangUp(context: Context) {

@@ -39,4 +39,10 @@
     <string name="press_key">Appuyez sur une touche</string>
     <string name="announce">Annonce : %1$s</string>
     <string name="mic_error">Micro indisponible</string>
+    <string name="missed_title">Message manqué</string>
+    <string name="replay_stop">OK : arrêter</string>
+    <plurals name="missed">
+        <item quantity="one">%1$d message manqué\nOK : écouter</item>
+        <item quantity="other">%1$d messages manqués\nOK : écouter</item>
+    </plurals>
 </resources>

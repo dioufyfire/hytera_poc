@@ -10,6 +10,7 @@ App Android des radios. Elle se connecte à [ptt-server](../server/README.md) se
 - **Haut / bas** puis **OK** : changer de groupe. Le choix est retenu.
 - **OK** : ouvrir le menu, pour appeler quelqu'un en privé ou écrire au groupe. Haut / bas et OK pour choisir. Pendant un appel, PTT pour parler et OK pour raccrocher. La radio appelée sonne toutes les 5 secondes jusqu'à ce qu'elle réponde avec le PTT.
 - **Message reçu**, fond bleu : haut / bas pour lire la suite, OK pour répondre avec un texte tout prêt, Retour pour fermer.
+- **Messages manqués**, fond bleu et LED bleue qui clignote : après une coupure du réseau, la radio affiche combien de messages du groupe elle a manqués (5 au plus, de moins de 10 minutes). OK les rejoue, du plus ancien au plus récent ; OK ou Retour arrête. Retour sans rejeu les oublie. Le direct et le PTT passent toujours avant.
 - **SOS** : tenir 1,5 seconde. La radio sonne trois notes montantes quand le serveur a reçu l'alerte, et celles du groupe sonnent. Seul un responsable y met fin, dans la console.
 - **Travailleur isolé**, si la console l'a réglé pour la radio : sans appui sur une touche pendant le temps choisi, la radio bipe et affiche « Tout va bien ? ». N'importe quelle touche répond. Sans réponse dans la minute, elle part en SOS, marqué « Travailleur isolé » dans la console.
 - **Annonce générale** : la console parle à toutes les radios à la fois ; l'écran affiche « Annonce : » et le nom de la console.
