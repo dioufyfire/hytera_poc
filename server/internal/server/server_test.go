@@ -700,3 +700,76 @@ func TestKeepalive(t *testing.T) {
 	a.send(proto.Message{Type: proto.TypeKeepalive})
 	a.wait(proto.TypeKeepalive)
 }
+
+func TestHorsService(t *testing.T) {
+	b := newBench(t)
+	a := b.radio("A", 0, false)
+	if !a.Welcome.Locate {
+		t.Fatal("localisation non demandée en service")
+	}
+	position := func(lat float64) {
+		a.send(proto.Message{Type: proto.TypePosition, Position: &proto.Position{Lat: lat, Lon: -17.4, Accuracy: 8}})
+		a.send(proto.Message{Type: "inconnu"})
+		a.wait(proto.TypeError) // la position a donc été traitée
+	}
+	position(14.7)
+
+	// L'agent se met hors service : la radio arrête, sa dernière position disparaît, les suivantes sont ignorées.
+	a.send(proto.Message{Type: proto.TypeDuty, Off: true})
+	if m := a.wait(proto.TypeLocate); m.Locate {
+		t.Fatal("localisation toujours demandée hors service")
+	}
+	if b.where.Get("A") != nil {
+		t.Error("dernière position gardée hors service")
+	}
+	position(14.8)
+	if b.where.Get("A") != nil {
+		t.Error("position enregistrée hors service")
+	}
+
+	// Un SOS se localise quand même.
+	a.send(proto.Message{Type: proto.TypeSOS, Key: "k"})
+	if m := a.wait(proto.TypeLocate); !m.Locate {
+		t.Fatal("SOS sans localisation")
+	}
+	position(14.9)
+	if p := b.where.Get("A"); p == nil || p.Lat != 14.9 {
+		t.Fatalf("position du SOS : %+v", p)
+	}
+	id := b.store.Alarms()[0].ID
+	if err := b.alarm.Ack(id, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	a.send(proto.Message{Type: proto.TypeDuty, Off: true}) // redit par la radio : SOS terminé, coupé de nouveau
+	if m := a.wait(proto.TypeLocate); m.Locate {
+		t.Fatal("localisation gardée après le SOS")
+	}
+
+	// De retour en service, la localisation reprend.
+	a.send(proto.Message{Type: proto.TypeDuty})
+	if m := a.wait(proto.TypeLocate); !m.Locate {
+		t.Fatal("localisation non reprise")
+	}
+}
+
+func TestLocalisationLimiteeAuxHeuresDeService(t *testing.T) {
+	b := newBench(t)
+	now := time.Now().Local()
+	// Service d'une minute, il y a deux heures : maintenant est en dehors.
+	start := now.Add(-2 * time.Hour)
+	rules := b.store.Rules()
+	rules.Start, rules.End, rules.LocateOnDuty = start.Format("15:04"), start.Add(time.Minute).Format("15:04"), true
+	if err := b.store.SetRules(rules); err != nil {
+		t.Fatal(err)
+	}
+	a := b.radio("A", 0, false)
+	if a.Welcome.Locate {
+		t.Fatal("localisation demandée en dehors des heures de service")
+	}
+	a.send(proto.Message{Type: proto.TypePosition, Position: &proto.Position{Lat: 14.7, Lon: -17.4}})
+	a.send(proto.Message{Type: "inconnu"})
+	a.wait(proto.TypeError)
+	if b.where.Get("A") != nil {
+		t.Error("position enregistrée en dehors des heures")
+	}
+}

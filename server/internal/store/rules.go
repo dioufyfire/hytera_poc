@@ -15,6 +15,9 @@ type Rules struct {
 	// Heures de service, au format 07:30, à l'heure du serveur. Vides : toujours. Fin avant début : de nuit.
 	Start string `json:"start"`
 	End   string `json:"end"`
+
+	// Localisation coupée en dehors des heures de service (sauf SOS). Sans heures de service, sans effet.
+	LocateOnDuty bool `json:"locate_on_duty,omitempty"`
 }
 
 var defaultRules = Rules{Battery: 15, Offline: 15}
@@ -49,7 +52,7 @@ func (s *Store) SetRules(r Rules) error {
 	})
 }
 
-// OnDuty dit si les alertes valent à cette heure.
+// OnDuty dit si l'heure est dans le service : les alertes valent, et la localisation peut être limitée à ces heures.
 func (r Rules) OnDuty(now time.Time) bool {
 	if r.Start == "" {
 		return true

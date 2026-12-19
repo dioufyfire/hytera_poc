@@ -130,7 +130,8 @@ class PttService : Service(), ServerLink.Listener {
         super.onCreate()
         startForeground(1, notification())
         if (sos.key != null) state = state.copy(sos = SosState.SENDING) // resté sans réponse avant l'arrêt
-        loneWorker.intervalMs = preferences.getInt(LONE_WORKER, 0) * 60_000L // suivi même sans réseau
+        state = state.copy(offDuty = preferences.getBoolean(OFF_DUTY, false))
+        updateLoneWorker() // suivi même sans réseau
         missed.restore(preferences.getInt(MISSED_GROUP, 0), preferences.getLong(MISSED_HEARD, 0))
         val powerManager = getSystemService(PowerManager::class.java)
         awake = Awake(powerManager)
@@ -171,6 +172,7 @@ class PttService : Service(), ServerLink.Listener {
                 missedChanged(notify = false)
             }
             ACTION_READ -> textRead(intent.getLongExtra(EXTRA_TEXT_ID, 0))
+            ACTION_DUTY -> setOffDuty(intent.getBooleanExtra(EXTRA_OFF, false))
             ACTION_TEXT -> {
                 val text = JSONObject().put("text", intent.getStringExtra(EXTRA_TEXT))
                     .put("group", intent.getIntExtra(EXTRA_GROUP, 0)).put("reply", intent.getLongExtra(EXTRA_TEXT_ID, 0))
@@ -301,7 +303,8 @@ class PttService : Service(), ServerLink.Listener {
                 locate = message.optBoolean("locate")
                 val minutes = message.optInt("lone_worker")
                 preferences.edit().putInt(LONE_WORKER, minutes).apply()
-                loneWorker.intervalMs = minutes * 60_000L
+                updateLoneWorker()
+                if (state.offDuty) link.sendDuty(true) // le serveur l'a peut-être oublié en redémarrant
                 updateLocator()
                 sendPosition()
                 sendBattery()
@@ -313,6 +316,12 @@ class PttService : Service(), ServerLink.Listener {
                 main.postDelayed(resendSos, Sos.RESEND_MS) // sans effet une fois reçu
             }
             "update" -> message.optJSONObject("update")?.let { updater?.offer(it) }
+            "locate" -> { // heures de service, SOS en cours
+                locate = message.optBoolean("locate")
+                Log.i(TAG, "localisation ${if (locate) "demandee" else "coupee"} par le serveur")
+                updateLocator()
+                sendPosition()
+            }
             "sos" -> alarm(message)?.let(::alarmRaised)
             "sos_received" -> if (sos.isOurs(message)) {
                 if (state.sos != SosState.RECEIVED) playTone(Tone.SOS_RECEIVED)
@@ -673,10 +682,32 @@ class PttService : Service(), ServerLink.Listener {
     private fun updateLocator() = locator.every(
         when {
             !locate -> 0
-            state.sos != SosState.NONE -> Locator.SOS_MS
+            state.sos != SosState.NONE -> Locator.SOS_MS // même hors service : l'agent appelle à l'aide
+            state.offDuty -> 0
             else -> Locator.NORMAL_MS
         },
     )
+
+    // --- Hors service ---
+
+    /**
+     * Hors service, l'agent n'est plus suivi : GPS éteint, plus de position envoyée, plus de question du
+     * travailleur isolé. La radio reste une radio (parole, messages, SOS). Gardé après un redémarrage.
+     */
+    private fun setOffDuty(off: Boolean) {
+        if (off == state.offDuty) return
+        preferences.edit().putBoolean(OFF_DUTY, off).apply()
+        state = state.copy(offDuty = off, askAlive = state.askAlive && !off)
+        Log.i(TAG, if (off) "hors service" else "en service")
+        if (state.connection == Connection.CONNECTED) link?.sendDuty(off)
+        updateLoneWorker()
+        updateLocator()
+        if (!off) sendPosition()
+    }
+
+    private fun updateLoneWorker() {
+        loneWorker.intervalMs = if (state.offDuty) 0 else preferences.getInt(LONE_WORKER, 0) * 60_000L
+    }
 
     /** En SOS, chaque position part tout de suite ; sinon avec le keepalive suivant, sans réveiller la 4G exprès. */
     private fun positionChanged() {
@@ -788,6 +819,9 @@ class PttService : Service(), ServerLink.Listener {
         private const val FORGET_MS = 60_000L
         private const val LONE_WORKER = "isole" // minutes, gardées pour suivre même sans réseau
         private const val ACTION_READ = "com.tenezis.pocpro.READ"
+        private const val ACTION_DUTY = "com.tenezis.pocpro.DUTY"
+        private const val EXTRA_OFF = "off"
+        private const val OFF_DUTY = "hors_service"
         private const val ACTION_TEXT = "com.tenezis.pocpro.TEXT"
         private const val EXTRA_GROUP = "group"
         private const val EXTRA_TEXT = "text"
@@ -862,6 +896,11 @@ class PttService : Service(), ServerLink.Listener {
         /** Oublie les messages manqués sans les écouter. */
         fun dismissMissed(context: Context) {
             context.startService(Intent(context, PttService::class.java).setAction(ACTION_DISMISS_MISSED))
+        }
+
+        /** Met l'agent hors service (GPS coupé) ou le remet en service. */
+        fun setOffDuty(context: Context, off: Boolean) {
+            context.startService(Intent(context, PttService::class.java).setAction(ACTION_DUTY).putExtra(EXTRA_OFF, off))
         }
 
         fun hangUp(context: Context) {

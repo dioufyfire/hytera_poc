@@ -31,6 +31,10 @@ export type Device = DeviceSettings & {
   /** Groupe écouté en ce moment, 0 si aucun, PRIVATE_CALL ou plus pendant un appel privé. */
   group: number
   talking: boolean
+  /** L'agent s'est mis hors service sur sa radio : plus localisé, sauf en SOS. */
+  off_duty: boolean
+  /** Localisation active en ce moment (faux : coupée pour la radio, hors service ou hors des heures de service). */
+  locating: boolean
   position?: Position
   battery?: Battery
 }
@@ -59,7 +63,7 @@ export type POI = { id: number; name: string; lat: number; lon: number }
 export type Zone = { id: number; name: string; kind: 'forbidden' | 'site'; points: [number, number][]; all: boolean; groups: number[] }
 
 /** Seuils des alertes automatiques, 0 : coupée. Heures de service au format 07:30, vides : toujours. */
-export type Rules = { battery: number; offline: number; stop: number; speed: number; start: string; end: string }
+export type Rules = { battery: number; offline: number; stop: number; speed: number; start: string; end: string; locate_on_duty?: boolean }
 
 /** Activité d'une radio sur la période d'un rapport. */
 export type DeviceReport = { id: string; label: string; talks: number; talk_ms: number; calls: number; sos: number; alerts: number; meters: number }

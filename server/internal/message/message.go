@@ -229,6 +229,27 @@ func (c *Center) List() []Message {
 	return out
 }
 
+// Purge efface les messages plus vieux que la durée de conservation de l'enregistrement (90 jours par
+// défaut), comme l'historique et les trajets.
+func (c *Center) Purge() {
+	limit := time.Now().AddDate(0, 0, -c.store.Recording().Days)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	kept := slices.DeleteFunc(slices.Clone(c.list), func(m Message) bool { return m.At.Before(limit) })
+	if len(kept) == len(c.list) {
+		return
+	}
+	before := c.list
+	c.list = kept
+	if err := c.save(); err != nil {
+		c.list = before
+		c.log.Error("messages anciens non effacés", "err", err)
+		return
+	}
+	c.log.Info("messages anciens effacés", "nombre", len(before)-len(kept))
+	c.publish()
+}
+
 // Revision change avec chaque message et chaque accusé.
 func (c *Center) Revision() int {
 	c.mu.Lock()

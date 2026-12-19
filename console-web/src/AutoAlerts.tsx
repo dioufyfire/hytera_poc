@@ -142,7 +142,7 @@ export function RulesDialog({ rules, refresh, onClose }: { rules: Rules; refresh
     </label>
   )
   const save = async () => {
-    await api.setRules(always ? { ...form, start: '', end: '' } : form)
+    await api.setRules(always ? { ...form, start: '', end: '', locate_on_duty: false } : form)
     await refresh()
   }
   return (
@@ -165,7 +165,13 @@ export function RulesDialog({ rules, refresh, onClose }: { rules: Rules; refresh
           <label>Fin<input type="time" required value={form.end} onChange={e => setForm({ ...form, end: e.target.value })} /></label>
         </div>
       )}
-      <p className="note">Une radio n'est signalée hors ligne qu'après avoir été vue en ligne depuis le dernier démarrage du serveur. L'arrêt et la vitesse demandent le suivi de position.</p>
+      {!always && (
+        <label className="check">
+          <input type="checkbox" checked={!!form.locate_on_duty} onChange={e => setForm({ ...form, locate_on_duty: e.target.checked })} />
+          Ne localiser les radios que pendant les heures de service
+        </label>
+      )}
+      <p className="note">Une radio n'est signalée hors ligne qu'après avoir été vue en ligne depuis le dernier démarrage du serveur. L'arrêt et la vitesse demandent le suivi de position. En dehors des heures de service, ou quand l'agent se met hors service sur sa radio, seul un SOS est localisé.</p>
     </Dialog>
   )
 }

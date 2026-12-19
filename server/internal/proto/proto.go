@@ -21,6 +21,7 @@ const (
 	TypeKeepalive = "keepalive" // signe de vie de la radio ; le serveur répond par le même type
 	TypeMissed    = "missed"    // dans les deux sens : demande puis liste des messages manqués
 
+	TypeDuty         = "duty" // la radio annonce qu'elle passe hors service (off) ou reprend le service
 	TypeText         = "text" // message écrit, dans les deux sens
 	TypeTextReceived = "text_received"
 	TypeTextRead     = "text_read"
@@ -36,6 +37,7 @@ const (
 	TypeTaken    = "floor_taken"
 	TypeIdle     = "floor_idle"
 	TypeError    = "error"
+	TypeLocate   = "locate" // la localisation est coupée ou reprend (heures de service, SOS) : voir Locate
 
 	TypeCallStarted = "call_started" // appel privé : group est le canal à utiliser pour parler
 	TypeCallEnded   = "call_ended"   // suivi de joined
@@ -155,7 +157,8 @@ type Message struct {
 	VoiceKey   []byte  `json:"voice_key,omitempty"`   // welcome, en base64
 	UDPPort    int     `json:"udp_port,omitempty"`    // welcome
 	Groups     []Group `json:"groups,omitempty"`      // welcome
-	Locate     bool    `json:"locate,omitempty"`      // welcome : la radio doit envoyer sa position
+	Locate     bool    `json:"locate,omitempty"`      // welcome, locate : la radio doit envoyer sa position
+	Off        bool    `json:"off,omitempty"`         // duty : l'agent est hors service, sa radio ne le localise plus
 	LoneWorker int     `json:"lone_worker,omitempty"` // welcome : minutes entre deux appuis demandés, 0 : non
 	All        bool    `json:"all,omitempty"`         // floor_taken, floor_granted : annonce générale
 	Keepalive  int     `json:"keepalive,omitempty"`   // welcome : secondes entre deux keepalive de la radio

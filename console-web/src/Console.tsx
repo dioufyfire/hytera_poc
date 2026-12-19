@@ -360,10 +360,10 @@ function GroupRow({ name, devices, online, active, onSelect }: GroupRowProps) {
 function Status({ device, groups }: { device: Device; groups: Group[] }) {
   const where = device.group >= PRIVATE_CALL ? 'Appel privé' : groups.find(g => g.id === device.group)?.name
   if (device.disabled) return <span className="status">Désactivée</span>
-  if (!device.online) return <span className="status">Hors ligne</span>
+  if (!device.online) return <span className="status">Hors ligne{device.off_duty && <small>Hors service</small>}</span>
   return (
     <span className={device.talking ? 'status talking' : 'status online'}>
-      {device.talking ? 'Parle' : 'En ligne'}{where && <small>{where}</small>}
+      {device.talking ? 'Parle' : device.off_duty ? 'Hors service' : 'En ligne'}{where && <small>{where}</small>}
     </span>
   )
 }
