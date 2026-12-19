@@ -80,6 +80,7 @@ export function Logs({ devices }: { devices: Device[] }) {
       <p className="note">
         {paused ? 'En pause.' : 'En direct.'} Les {KEPT} dernières lignes depuis le démarrage du serveur
         {found.length > SHOWN && `, dont ${SHOWN} affichées sur ${found.length}`}.
+        {' '}Fonctionnement technique seulement : les connexions, écoutes et modifications sont dans l'onglet Accès.
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       {!lines ? !error && <p className="empty">Chargement</p> : found.length === 0 ? <p className="empty">Aucune ligne ne correspond.</p> : (

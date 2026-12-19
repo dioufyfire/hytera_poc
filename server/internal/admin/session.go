@@ -161,7 +161,6 @@ func (a *API) verify(w http.ResponseWriter, r *http.Request, user, password stri
 	ok := a.store.CheckAdmin(user, password)
 	<-a.logins.slots
 	if !ok {
-		a.log.Warn("mot de passe refusé", "admin", user, "adresse", addr)
 		a.access.Add(user, "mot de passe refusé", "", addr)
 		fail(w, http.StatusForbidden, "nom ou mot de passe incorrect")
 		return false
