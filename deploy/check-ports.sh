@@ -3,6 +3,8 @@
 # Le pare-feu de l'hébergeur peut en bloquer une partie : c'est une seconde protection.
 set -uo pipefail
 VOICE=${1:-50001}
+# Ports de voix des instances créées par new-instance.sh.
+OTHERS=" $(sed -n 's/^PTT_VOICE_PORT=//p' "$(dirname "$0")"/instances/*/.env 2>/dev/null | tr '\n' ' ')"
 
 command -v ss >/dev/null || { echo "Commande ss introuvable : à lancer sur le serveur Linux." >&2; exit 1; }
 echo "Ports joignables depuis l'extérieur si le pare-feu les laisse passer :"
@@ -15,6 +17,7 @@ ss -Hltun | awk '{print $1, $5}' | grep -vE ' (127\.|\[::1\]|\[::ffff:127\.)' |
     tcp/22) use="SSH, à protéger par une clé" ;;
     udp/443) use="HTTP/3 du proxy" ;;
     udp/68) use="adresse réseau de la machine (DHCP)" ;;
+    udp/*) if [[ $OTHERS == *" $port "* ]]; then use="voix d'une autre instance"; else use="À VÉRIFIER, inutile à PoC Pro"; fi ;;
     *) use="À VÉRIFIER, inutile à PoC Pro" ;;
   esac
   printf '  %-4s %-6s %s\n' "$proto" "$port" "$use"

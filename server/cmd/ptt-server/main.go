@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -36,6 +37,7 @@ const usage = `Usage : ptt-server <commande> [options]
 
   init      crée le fichier de données avec un premier groupe
   admin     crée un administrateur de la console, ou lui donne un nouveau mot de passe
+  brand     règle le nom, la couleur et le logo de l'organisation
   enroll    ajoute une radio et affiche son jeton
   dev-cert  crée un certificat de test pour le réseau local
   serve     démarre le serveur
@@ -49,7 +51,7 @@ func main() {
 		os.Exit(2)
 	}
 	commands := map[string]func([]string) error{
-		"init": initData, "admin": setAdmin, "enroll": enroll, "dev-cert": devCert, "serve": serve,
+		"init": initData, "admin": setAdmin, "brand": setBrand, "enroll": enroll, "dev-cert": devCert, "serve": serve,
 	}
 	run, ok := commands[os.Args[1]]
 	if !ok {
@@ -87,6 +89,47 @@ func setAdmin(args []string) error {
 	fmt.Fprintf(os.Stderr, "Mot de passe de %s, affiché une seule fois (à changer dans la console) :\n", *user)
 	fmt.Println(password)
 	return nil
+}
+
+// setBrand fait hors ligne ce que fait la page Personnalisation de la console, pour préparer une
+// nouvelle instance avant son démarrage.
+func setBrand(args []string) error {
+	f := flag.NewFlagSet("brand", flag.ExitOnError)
+	data := f.String("data", "ptt.json", "fichier de données")
+	name := f.String("name", "", "nom de l'organisation (vide : inchangé)")
+	color := f.String("color", "", "couleur principale, au format #rrggbb (vide : inchangée)")
+	logo := f.String("logo", "", "image PNG, JPEG ou WebP du logo, ou - pour la lire sur l'entrée standard")
+	f.Parse(args)
+	st, err := store.Open(*data)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if *name != "" || *color != "" {
+		b := st.Brand()
+		if *name != "" {
+			b.Name = *name
+		}
+		if *color != "" {
+			b.Color = *color
+		}
+		if err := st.SetBrand(b); err != nil {
+			return err
+		}
+	}
+	if *logo == "" {
+		return nil
+	}
+	var image []byte
+	if *logo == "-" {
+		image, err = io.ReadAll(io.LimitReader(os.Stdin, store.MaxLogo+1))
+	} else {
+		image, err = os.ReadFile(*logo)
+	}
+	if err != nil {
+		return err
+	}
+	return st.SetLogo(image)
 }
 
 func enroll(args []string) error {

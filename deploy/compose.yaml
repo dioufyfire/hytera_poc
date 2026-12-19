@@ -1,6 +1,6 @@
 # Serveur PoC Pro d'une organisation. Le HTTPS vient d'un des deux fichiers compose.traefik.yaml
 # ou compose.caddy.yaml, choisi dans .env avec COMPOSE_FILE.
-name: pocpro
+name: ${PTT_INSTANCE:-pocpro} # une instance par organisation, voir new-instance.sh
 
 services:
   ptt:
