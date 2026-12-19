@@ -8,4 +8,7 @@ type App = {
   voice(on: boolean): void
 }
 
+/** Version de l'app superviseur qui affiche la console, d'après son navigateur. */
+export const appVersion = /PocProSuperviseur\/([\w.]+)/.exec(navigator.userAgent)?.[1]
+
 export const app = (window as unknown as { PocProApp?: App }).PocProApp

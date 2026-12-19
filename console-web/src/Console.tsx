@@ -16,7 +16,7 @@ import { Map } from './Map'
 import { Messages } from './Messages'
 import { PasswordDialog } from './PasswordDialog'
 import { BackgroundDialog } from './BackgroundDialog'
-import { app } from './app'
+import { app, appVersion } from './app'
 import { Replay } from './Replay'
 import { addPoint, ZoneDrawBar, ZoneSide, type ZoneDraft } from './Zones'
 import { Clock } from './Clock'
@@ -141,6 +141,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             {app && <button onClick={() => setOpen({ kind: 'background' })}>Écoute en arrière-plan</button>}
             <button onClick={() => setOpen({ kind: 'password' })}>Mot de passe</button>
             <button onClick={logout}>Se déconnecter</button>
+            <small className="version">Console {__CONSOLE_VERSION__}{appVersion && <><br />App superviseur {appVersion}</>}</small>
           </div>
         </details>
       </header>

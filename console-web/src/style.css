@@ -56,6 +56,7 @@ button.danger { background: var(--danger); border-color: var(--danger); color: v
 .menu div { position: absolute; right: 0; top: calc(100% + .4rem); z-index: 5; display: grid; min-width: 14rem; padding: .4rem; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
 .menu div button { border: 0; text-align: left; padding: .6rem .8rem; }
 .menu div button:hover { background: var(--tint); }
+.menu .version { color: var(--muted); padding: .5rem .8rem .2rem; border-top: 1px solid var(--line); margin-top: .3rem; }
 
 .auto-alerts { max-width: 87.6rem; margin: 1.2rem auto 0; width: calc(100% - 2.4rem); border: 1px solid var(--talking); border-left-width: 5px; border-radius: 8px; background: var(--panel); }
 .auto-alerts.calm { border-color: var(--line); border-left-color: var(--muted); }
