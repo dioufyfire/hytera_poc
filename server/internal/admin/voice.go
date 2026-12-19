@@ -10,7 +10,9 @@ import (
 )
 
 // Voice relie un navigateur à un groupe ou à une radio, voir server.Console.
-type Voice func(w http.ResponseWriter, r *http.Request, user string, group uint16, device string, valid func() bool)
+// Voice ouvre la voix d'un administrateur : un groupe, un appel vers device, l'attente d'un appel (desk) ou, sans
+// rien de tout cela, une annonce générale.
+type Voice func(w http.ResponseWriter, r *http.Request, user string, group uint16, device string, desk bool, valid func() bool)
 
 func (a *API) openVoice(w http.ResponseWriter, r *http.Request, user string) error {
 	valid := func() bool {
@@ -21,18 +23,22 @@ func (a *API) openVoice(w http.ResponseWriter, r *http.Request, user string) err
 		if _, ok := a.store.Settings(device); !ok {
 			return store.ErrNotFound
 		}
-		a.voice(w, r, user, 0, device, valid)
+		a.voice(w, r, user, 0, device, false, valid)
+		return nil
+	}
+	if r.URL.Query().Get("desk") == "1" { // console ouverte : les radios peuvent l'appeler
+		a.voice(w, r, user, 0, "", true, valid)
 		return nil
 	}
 	if r.URL.Query().Get("all") == "1" { // annonce générale
-		a.voice(w, r, user, 0, "", valid)
+		a.voice(w, r, user, 0, "", false, valid)
 		return nil
 	}
 	id, err := strconv.ParseUint(r.URL.Query().Get("group"), 10, 16)
 	if err != nil || !slices.ContainsFunc(a.store.Groups(), func(g store.Group) bool { return g.ID == uint16(id) }) {
 		return store.ErrNotFound
 	}
-	a.voice(w, r, user, uint16(id), "", valid)
+	a.voice(w, r, user, uint16(id), "", false, valid)
 	return nil
 }
 

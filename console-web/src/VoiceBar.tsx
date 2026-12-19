@@ -10,12 +10,17 @@ const FIELDS = 'input, textarea, select, summary, a, button, dialog'
 
 type Props = { name: string; target: Target; console: Console; onStop: () => void }
 
-/** Écoute un groupe ou appelle une radio, et permet d'y parler, en tenant le bouton ou la barre d'espace. */
+/**
+ * Écoute un groupe ou appelle une radio, et permet d'y parler, en tenant le bouton ou la barre d'espace.
+ * Avec desk, attend sans rien montrer qu'une radio appelle la console, puis s'affiche le temps de l'appel.
+ */
 export function VoiceBar({ name, target, console: settings, onStop }: Props) {
   const [state, setState] = useState(IDLE)
   const voice = useRef<GroupVoice | null>(null)
   const supported = voiceSupported()
   const key = JSON.stringify(target)
+  const desk = 'desk' in target
+  const shown = !desk || state.call !== null
 
   useEffect(() => {
     if (!supported) return
@@ -26,9 +31,24 @@ export function VoiceBar({ name, target, console: settings, onStop }: Props) {
   }, [key, settings.label, settings.priority, supported]) // le nom et la priorité sont lus à la connexion
 
   useEffect(() => { // l'app superviseur garde la voix hors de l'écran si l'utilisateur l'a choisi
+    if (!shown) return
     app?.voice(true)
     return () => app?.voice(false)
-  }, [])
+  }, [shown])
+
+  useEffect(() => { // ouverte sans clic, la console en attente ne pourrait pas sonner
+    if (!desk) return
+    const resume = () => voice.current?.resume()
+    addEventListener('click', resume)
+    addEventListener('keydown', resume)
+    return () => {
+      removeEventListener('click', resume)
+      removeEventListener('keydown', resume)
+    }
+  }, [desk])
+
+  const active = useRef(shown)
+  active.current = shown
 
   const stop = useRef(onStop)
   stop.current = onStop
@@ -43,6 +63,7 @@ export function VoiceBar({ name, target, console: settings, onStop }: Props) {
       const target = e.target as Element
       if (e.code !== 'Space' || document.querySelector('dialog[open]')) return
       if (target.closest(FIELDS) && !target.closest('.talk')) return
+      if (!active.current) return
       e.preventDefault()
       if (!e.repeat) voice.current?.press()
     }
@@ -67,6 +88,7 @@ export function VoiceBar({ name, target, console: settings, onStop }: Props) {
     return () => hushSiren(false)
   }, [busy])
 
+  if (!shown) return null
   return (
     <section className={`voice ${state.talk === 'talking' ? 'on-air' : ''}`} aria-label="Voix">
       <div>

@@ -13,6 +13,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `GET /api/voice?group={id}` | | WebSocket : écoute un groupe et y parle, voir plus bas |
 | `GET /api/voice?call={id}` | | WebSocket : appelle une radio en privé |
 | `GET /api/voice?all=1` | | WebSocket : annonce générale, parle à toutes les radios à la fois |
+| `GET /api/voice?desk=1` | | WebSocket : console ouverte, attend qu'une radio l'appelle |
 | `PUT /api/console` | `label`, `priority`, `texts` | nom et priorité de parole de la console dans les groupes, réponses rapides des radios (admin) |
 | `GET /api/messages` | | messages écrits, du plus ancien au plus récent |
 | `POST /api/messages` | `text` et soit `group`, soit `to` | écrit à un groupe ou à une radio |
@@ -82,7 +83,7 @@ Les zones sont dans `state.zones` : `id`, `name`, `kind` (`forbidden` pour une z
 
 ## Voix
 
-`/api/voice` place la console dans un groupe comme une radio de plus. Les messages sont ceux de [PROTOCOLE.md](PROTOCOLE.md), sans `auth` ni `welcome` : le serveur envoie `joined` dès l'ouverture, la console envoie `floor_request` et `floor_release`. La voix passe dans des messages binaires, en trames de 60 ms d'Opus. Avec `call`, le serveur répond `call_started` ou `call_failed` ; la console ferme la connexion à la fin de l'appel. Avec `all`, la console ne rejoint aucun groupe : `floor_request` prend la parole dans chaque groupe à la fois, sauf ceux où parle une radio plus prioritaire, en SOS ou en appel privé, et `floor_granted` porte `all` à vrai. Chaque onglet à l'écoute compte comme une présence dans le groupe.
+`/api/voice` place la console dans un groupe comme une radio de plus. Les messages sont ceux de [PROTOCOLE.md](PROTOCOLE.md), sans `auth` ni `welcome` : le serveur envoie `joined` dès l'ouverture, la console envoie `floor_request` et `floor_release`. La voix passe dans des messages binaires, en trames de 60 ms d'Opus. Avec `call`, le serveur répond `call_started` ou `call_failed` ; la console ferme la connexion à la fin de l'appel. Avec `all`, la console ne rejoint aucun groupe : `floor_request` prend la parole dans chaque groupe à la fois, sauf ceux où parle une radio plus prioritaire, en SOS ou en appel privé, et `floor_granted` porte `all` à vrai. Avec `desk`, la console ne rejoint aucun groupe et attend `call_started` : une radio de n'importe quel groupe peut l'appeler depuis son menu Contacts, comme une console à l'écoute d'un groupe. L'appel va à une console libre, de préférence à l'écoute d'un groupe, puis à la plus ancienne ; à la fin, `call_ended` et la connexion reste ouverte. Chaque onglet à l'écoute compte comme une présence dans le groupe.
 
 ## Messages
 

@@ -138,3 +138,43 @@ func TestContactConsole(t *testing.T) {
 	w.Call(a, id)
 	pf.expect(t, proto.TypeCallStarted)
 }
+
+func TestConsoleEnAttente(t *testing.T) {
+	w := newWorld()
+	a, pa := w.radio("a", 0)
+	contact := func() uint32 {
+		pa.got = nil
+		w.Contacts(a, "Console")
+		return pa.last.Contacts[0].Session
+	}
+	// Une annonce générale ne reçoit pas d'appel.
+	w.Connect(&Session{Device: "console:annonce", User: "admin", CallAny: true}, &fakePeer{}, func() {})
+	if id := contact(); id != 0 {
+		t.Fatalf("annonce appelable : %d", id)
+	}
+
+	// Console ouverte sans groupe : joignable par une radio de n'importe quel groupe.
+	desk := &Session{Device: "console:attente", Label: "Console", User: "admin", CallAny: true, Desk: true}
+	pd := &fakePeer{}
+	w.Connect(desk, pd, func() {})
+	if id := contact(); id != desk.ID {
+		t.Fatalf("console en attente : %d au lieu de %d", id, desk.ID)
+	}
+
+	// À l'écoute d'un groupe que la radio n'a pas, une console passe avant celle en attente : son son est ouvert.
+	heard := &Session{Device: "console:groupe", Label: "Console", User: "admin", CallAny: true, Allowed: []uint16{9}}
+	w.Connect(heard, &fakePeer{}, func() {})
+	w.Join(heard, 9)
+	if id := contact(); id != heard.ID {
+		t.Fatalf("console à l'écoute : %d au lieu de %d", id, heard.ID)
+	}
+	w.Disconnect(heard)
+
+	w.Call(a, contact())
+	pd.expect(t, proto.TypeCallStarted)
+	w.HangUp(desk)
+	pd.expect(t, proto.TypeCallEnded) // pas de groupe à retrouver
+	if desk.group != 0 || a.group != 1 {
+		t.Errorf("après l'appel : %d et %d", desk.group, a.group)
+	}
+}

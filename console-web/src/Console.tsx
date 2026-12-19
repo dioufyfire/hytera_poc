@@ -166,8 +166,11 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
         <VoiceBar key={called.id} name={called.label} target={{ call: called.id }} console={state.console} onStop={() => setCalled(null)} />
       ) : announcing ? (
         <VoiceBar key="annonce" name="Annonce générale" target={{ all: 1 }} console={state.console} onStop={() => setAnnouncing(false)} />
-      ) : heard && (
+      ) : heard ? (
         <VoiceBar key="groupe" name={heard.name} target={{ group: heard.id }} console={state.console} onStop={() => setListening(0)} />
+      ) : (
+        // Console ouverte : une radio peut l'appeler depuis son menu Contacts, même sans groupe écouté.
+        <VoiceBar key="attente" name={state.console.label} target={{ desk: 1 }} console={state.console} onStop={() => {}} />
       )}
 
       <div className="layout">
