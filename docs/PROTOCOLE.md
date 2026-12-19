@@ -11,7 +11,7 @@ Messages JSON, en texte. JSON remplace le Protobuf prévu au départ : ces messa
 ### Connexion
 
 1. La radio envoie, dans les 5 secondes : `{"type":"auth","device":"NUMERO","token":"JETON","version":74,"version_name":"0.1.74"}`. `version` est le numéro de version Android de l'app (versionCode) ; une app plus ancienne ne l'envoie pas.
-2. Le serveur répond `welcome` avec `session`, `voice_key` (clé AES-128 en base64), `udp_port`, `groups`, `locate`, `texts` (réponses rapides proposées sur la radio), `lone_worker` (minutes entre deux appuis demandés au travailleur isolé, absent sinon) et `update` si une version plus récente de l'app est publiée pour elle, ou `error` avec le code `auth` puis ferme.
+2. Le serveur répond `welcome` avec `session`, `label` (nom de la radio dans la console), `voice_key` (clé AES-128 en base64), `udp_port`, `groups`, `locate`, `texts` (réponses rapides proposées sur la radio), `lone_worker` (minutes entre deux appuis demandés au travailleur isolé, absent sinon) et `update` si une version plus récente de l'app est publiée pour elle, ou `error` avec le code `auth` puis ferme.
 
 Une seule connexion par radio : la nouvelle remplace l'ancienne, qui reçoit `error` / `replaced`.
 
@@ -52,7 +52,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `floor_taken` | `group`, `speaker`, `all`, `talk` | quelqu'un prend la parole ; `all` à vrai pour une annonce générale de la console ; `talk` numérote la prise de parole |
 | `floor_idle` | `group`, `talk`, `frames` | la parole est libre ; `frames` : trames relayées pendant la prise de parole `talk` |
 | `missed` | `group`, `missed` | réponse à `missed` : au plus 5 prises de parole de moins de 10 minutes, de la plus ancienne à la plus récente, chacune avec `talk`, `label`, `age` (secondes), `ms` (durée) et `audio` (enregistrée) |
-| `contacts` | `contacts` | personnes connectées que vous pouvez appeler : `session` et `label` |
+| `contacts` | `contacts` | personnes connectées que vous pouvez appeler : `session` et `label`. La console vient en tête, une seule fois ; absente ou hors de vos groupes, elle a la `session` 0 et son appel échoue (`offline`) |
 | `call_started` | `group`, `speaker`, `caller` | appel privé ouvert avec `speaker` ; `caller` vaut vrai si vous appelez |
 | `call_ended` | `reason` | appel fini : `ended` ou `idle` ; `joined` suit si vous aviez un groupe |
 | `call_failed` | `reason` | appel impossible : `busy` ou `offline` |

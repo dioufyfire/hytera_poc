@@ -293,7 +293,7 @@ class PttService : Service(), ServerLink.Listener {
                 }
                 keepaliveMs = message.optInt("keepalive") * 1000L
                 heat() // confirme l'UDP tout de suite
-                state = state.copy(connection = Connection.CONNECTED, groups = groups, group = 0, call = null, alarms = emptyList(), quickTexts = quickTexts(message))
+                state = state.copy(connection = Connection.CONNECTED, name = message.optString("label"), groups = groups, group = 0, call = null, alarms = emptyList(), quickTexts = quickTexts(message))
                 Log.i(TAG, "connecte, ${groups.size} groupe(s), keepalive ${keepaliveMs / 1000} s, veille ${if (sleepy()) "oui" else "non"}")
                 tick.inMs(keepaliveMs.takeIf { it > 0 } ?: LEGACY_KEEPALIVE_MS)
                 val wanted = preferences.getInt(EXTRA_GROUP, 0)
@@ -344,7 +344,7 @@ class PttService : Service(), ServerLink.Listener {
                 val contacts = (0 until (list?.length() ?: 0)).map {
                     list!!.getJSONObject(it).run { Contact(getLong("session"), getString("label")) }
                 }
-                if (contacts.isEmpty() && state.quickTexts.isEmpty()) showBriefly(Talk.NOBODY)
+                if (contacts.isEmpty()) showBriefly(Talk.NOBODY)
                 PttState.onContacts?.invoke(contacts)
             }
             "call_started" -> {
@@ -652,7 +652,9 @@ class PttService : Service(), ServerLink.Listener {
 
     private fun textRead(id: Long) {
         readTexts.add(id)
-        state = state.copy(texts = state.texts.filter { it.id != id })
+        val read = state.texts.firstOrNull { it.id == id }
+        val history = if (read == null) state.history else (state.history + read).takeLast(HISTORY)
+        state = state.copy(texts = state.texts.filter { it.id != id }, history = history)
         link?.sendTextStatus("text_read", id)
     }
 
@@ -798,6 +800,7 @@ class PttService : Service(), ServerLink.Listener {
         private const val SCREEN_MS = 15_000L
         private const val HOT_MS = 120_000L // après la dernière parole : la suite de la conversation reste instantanée
         private const val TRAFFIC_MS = 3000L // éveillée après une réception, le temps de la traiter
+        private const val HISTORY = 20 // messages lus que l'on peut relire depuis le menu
         private const val KEEPALIVE_REPLY_MS = 10_000L
         private const val LEGACY_KEEPALIVE_MS = 20_000L // serveur ancien : la radio ne dort pas
 

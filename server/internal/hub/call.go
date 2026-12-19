@@ -37,19 +37,42 @@ func (s *Session) canCall(o *Session) bool {
 }
 
 // Contacts envoie à une radio la liste de celles qu'elle peut appeler : connectées, avec un groupe en commun.
-func (h *Hub) Contacts(s *Session) {
+// La console, nommée console, vient en tête et une seule fois, même si plusieurs onglets écoutent : l'appel va à
+// celle qui est libre. Absente ou dans un autre groupe, elle reste dans la liste avec le numéro 0, et son appel
+// échoue comme celui d'une radio hors ligne.
+func (h *Hub) Contacts(s *Session, console string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	list := []proto.Speaker{}
+	var desk *Session
 	for _, o := range h.byDevice {
-		if s.canCall(o) {
+		switch {
+		case !s.canCall(o):
+		case o.User == "":
 			list = append(list, *speaker(o))
+		case freer(o, desk):
+			desk = o
 		}
 	}
 	slices.SortFunc(list, func(a, b proto.Speaker) int {
 		return cmp.Or(cmp.Compare(a.Label, b.Label), cmp.Compare(a.Session, b.Session))
 	})
-	s.peer.Control(proto.Message{Type: proto.TypeContacts, Contacts: list})
+	first := proto.Speaker{Label: console}
+	if desk != nil {
+		first.Session = desk.ID
+	}
+	s.peer.Control(proto.Message{Type: proto.TypeContacts, Contacts: append([]proto.Speaker{first}, list...)})
+}
+
+// freer dit si la console o recevra mieux un appel que desk : libre d'abord, puis la plus ancienne.
+func freer(o, desk *Session) bool {
+	if desk == nil {
+		return true
+	}
+	if (o.call == nil) != (desk.call == nil) {
+		return o.call == nil
+	}
+	return o.ID < desk.ID
 }
 
 // Call appelle une session trouvée dans les contacts.

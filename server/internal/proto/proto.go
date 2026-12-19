@@ -151,6 +151,7 @@ type Message struct {
 	Group uint16 `json:"group,omitempty"` // join, joined, presence, floor_*, call_started
 
 	Session    uint32  `json:"session,omitempty"`     // welcome ; call : la session appelée
+	Label      string  `json:"label,omitempty"`       // welcome : nom de la radio, donné dans la console
 	VoiceKey   []byte  `json:"voice_key,omitempty"`   // welcome, en base64
 	UDPPort    int     `json:"udp_port,omitempty"`    // welcome
 	Groups     []Group `json:"groups,omitempty"`      // welcome

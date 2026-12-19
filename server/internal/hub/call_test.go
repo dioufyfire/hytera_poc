@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -100,4 +101,40 @@ func TestAppelsRefuses(t *testing.T) {
 	if console.group != 0 || apart.group != 0 {
 		t.Error("sans groupe avant, sans groupe après")
 	}
+}
+
+func TestContactConsole(t *testing.T) {
+	w := newWorld()
+	a, pa := w.radio("a", 0)
+	w.radio("b", 0)
+	labels := func() (out []string, first uint32) {
+		pa.got = nil
+		w.Contacts(a, "Console")
+		for _, c := range pa.last.Contacts {
+			out = append(out, c.Label)
+		}
+		return out, pa.last.Contacts[0].Session
+	}
+	if got, id := labels(); !slices.Equal(got, []string{"Console", "b"}) || id != 0 {
+		t.Fatalf("console absente : %v, numéro %d", got, id)
+	}
+	w.Call(a, 0)
+	pa.expect(t, proto.TypeContacts, proto.TypeCallFailed)
+
+	// Deux onglets de console dans le groupe 1, le premier occupé par un appel : l'appel va au second.
+	busy := &Session{Device: "console:1", Label: "Console", User: "admin", CallAny: true, Allowed: []uint16{1}}
+	w.Connect(busy, &fakePeer{}, func() {})
+	w.Join(busy, 1)
+	free := &Session{Device: "console:2", Label: "Console", User: "admin", CallAny: true, Allowed: []uint16{1}}
+	pf := &fakePeer{}
+	w.Connect(free, pf, func() {})
+	w.Join(free, 1)
+	w.CallDevice(busy, "b")
+	got, id := labels()
+	if !slices.Equal(got, []string{"Console", "b"}) || id != free.ID {
+		t.Fatalf("contacts : %v, numéro %d au lieu de %d", got, id, free.ID)
+	}
+	pf.got = nil
+	w.Call(a, id)
+	pf.expect(t, proto.TypeCallStarted)
 }
