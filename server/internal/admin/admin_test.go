@@ -8,12 +8,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
+	"github.com/dioufyfire/hytera_poc/server/internal/audit"
 	"github.com/dioufyfire/hytera_poc/server/internal/battery"
 	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
@@ -82,7 +85,11 @@ func newBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, power: batteries, api: New(st, h, alarms, positions, batteries, messages, past, journal.New(), counts, updates, alerts, tracks, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, _ bool, valid func() bool) {
+	access, err := audit.Open(filepath.Join(t.TempDir(), "audit"), log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, power: batteries, api: New(st, h, alarms, positions, batteries, messages, past, journal.New(), access, counts, updates, alerts, tracks, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, _ bool, valid func() bool) {
 		fmt.Fprint(w, group, valid())
 	}, false, log).Handler()}
 }
@@ -135,7 +142,7 @@ func TestToutExigeUneConnexion(t *testing.T) {
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
 		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "GET /api/alarms", "POST /api/alarms/1/ack", "POST /api/alerts/1/seen", "GET /api/devices/A/track", "GET /api/report",
-		"PUT /api/rules", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "POST /api/pois", "PUT /api/pois/1", "DELETE /api/pois/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
+		"PUT /api/rules", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "POST /api/pois", "PUT /api/pois/1", "DELETE /api/pois/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/audit", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 401, nil)
@@ -200,7 +207,7 @@ func TestComptes(t *testing.T) {
 	for _, c := range []string{
 		"POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A", "POST /api/devices/A/token",
 		"POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1", "PUT /api/console", "PUT /api/recording",
-		"PUT /api/rules", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "POST /api/pois", "PUT /api/pois/1", "DELETE /api/pois/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password",
+		"PUT /api/rules", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "POST /api/pois", "PUT /api/pois/1", "DELETE /api/pois/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/audit", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 403, nil)
@@ -709,4 +716,33 @@ func TestPointsDInteret(t *testing.T) {
 		t.Errorf("statistiques : %+v", stats)
 	}
 	b.call("GET", "/api/stats?from=2026-12-07&to=2026-12-01", "", 400, nil)
+}
+
+func TestJournalDesAcces(t *testing.T) {
+	b := newBench(t)
+	b.login("faux", 403)
+	b.login(password, 204)
+	b.call("POST", "/api/groups", `{"name":"Sécurité"}`, 201, nil)
+	b.call("GET", "/api/voice?group=1", "", 200, nil)
+	from := url.QueryEscape(time.Now().Add(-time.Hour).Format(time.RFC3339))
+	to := url.QueryEscape(time.Now().Add(time.Hour).Format(time.RFC3339))
+	var got auditPageReply
+	b.call("GET", "/api/audit?from="+from+"&to="+to, "", 200, &got)
+	actions := []string{}
+	for _, e := range got.Entries {
+		actions = append(actions, e.Action)
+	}
+	want := []string{"écoute en direct", "ajout groupe", "connexion", "mot de passe refusé"}
+	if !slices.Equal(actions, want) || got.More {
+		t.Fatalf("journal : %v, attendu %v", actions, want)
+	}
+	if got.Entries[0].User != "admin" || !strings.HasPrefix(got.Entries[0].Target, "Général") || got.Entries[0].Addr == "" {
+		t.Errorf("ligne : %+v", got.Entries[0])
+	}
+	// La consultation elle-même est notée.
+	b.call("GET", "/api/audit?from="+from+"&to="+to+"&q=journal", "", 200, &got)
+	if len(got.Entries) != 1 || got.Entries[0].Action != "consultation journal des accès" {
+		t.Errorf("consultation non notée : %+v", got.Entries)
+	}
+	b.call("GET", "/api/audit?from=hier&to="+to, "", 400, nil)
 }

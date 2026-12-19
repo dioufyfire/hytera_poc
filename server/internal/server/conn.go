@@ -41,12 +41,13 @@ type conn struct {
 	out     chan outgoing
 	cancel  context.CancelFunc
 
-	mu      sync.Mutex
-	addr    netip.AddrPort // adresse UDP vérifiée
-	seen    time.Time
-	replay  proto.Replay
-	counter uint64
-	uplink  uplink
+	mu       sync.Mutex
+	addr     netip.AddrPort // adresse UDP vérifiée
+	seen     time.Time
+	replay   proto.Replay
+	counter  uint64
+	uplink   uplink
+	locating bool // dernière consigne de localisation envoyée à la radio
 
 	lastHeard atomic.Int64 // dernière nouvelle de la radio, en UnixNano
 }

@@ -211,6 +211,11 @@ class MainActivity : Activity() {
                 open(groupMenu(from, state.groups.indexOfFirst { it.id == PttState.current.group }.coerceAtLeast(0)))
             }
         }
+        // Hors service : GPS coupé, l'agent n'est plus suivi (fin de journée, pause). Le SOS reste localisé.
+        items += Item(getString(if (state.offDuty) R.string.menu_on_duty else R.string.menu_off_duty)) {
+            PttService.setOffDuty(this, !PttState.current.offDuty)
+            open(null)
+        }
         items += Item(getString(R.string.menu_settings)) { open(settingsMenu(it)) }
         return Menu(getString(R.string.menu), items)
     }
@@ -405,6 +410,7 @@ class MainActivity : Activity() {
             state.missed > 0 && state.call == null && state.sos == SosState.NONE -> resources.getQuantityString(R.plurals.missed, state.missed, state.missed)
             state.sos == SosState.RECEIVED -> getString(R.string.sos_received)
             state.call != null -> getString(R.string.hang_up)
+            state.offDuty -> getString(R.string.off_duty)
             else -> ""
         }
         // Bas de l'écran : ce que font les deux touches du haut.

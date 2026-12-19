@@ -133,6 +133,8 @@ if [[ -n $WEB ]]; then HTTPS="votre proxy, vers 127.0.0.1:$WEB"
 elif [[ -n $CADDY ]]; then HTTPS=Caddy
 else HTTPS="Traefik (réseau $NETWORK)"; fi
 if [[ -n $CRON ]]; then SAVE="chaque nuit, dans backups/$ID"; else SAVE=non; fi
+if [[ -n $CRON && -f backup.env ]]; then SAVE="$SAVE et copie chiffrée hors du serveur"
+elif [[ -n $CRON ]]; then SAVE="$SAVE (pas de copie hors du serveur : créer backup.env)"; fi
 cat <<EOF
 
 Nouvelle instance :
@@ -194,7 +196,8 @@ trap - ERR
 # 5. Sauvegarde de chaque nuit, à une heure propre à l'instance pour ne pas les lancer ensemble.
 if [[ -n $CRON ]] && command -v crontab >/dev/null; then
   MINUTE=$(( $(cksum <<< "$ID" | cut -d' ' -f1) % 60 ))
-  LINE="$MINUTE 2 * * * $PWD/backup.sh $ID"
+  mkdir -p backups
+  LINE="$MINUTE 2 * * * $PWD/backup.sh $ID >> $PWD/backups/sauvegardes.log 2>&1"
   (crontab -l 2>/dev/null | grep -vF "backup.sh $ID" || true; echo "$LINE") | crontab -
   BACKUP="chaque nuit à 2h$(printf %02d "$MINUTE") dans $PWD/backups/$ID"
 else

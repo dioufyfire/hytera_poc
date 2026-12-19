@@ -31,7 +31,7 @@ func (a *API) addUser(w http.ResponseWriter, r *http.Request, user string) error
 	if err != nil {
 		return err
 	}
-	a.audit(user, "ajout compte", describe(in))
+	a.audit(r, user, "ajout compte", describe(in))
 	reply(w, http.StatusCreated, passwordReply{password})
 	return nil
 }
@@ -57,7 +57,7 @@ func (a *API) setUser(w http.ResponseWriter, r *http.Request, user string) error
 	if err := a.store.SetOperator(name, in.Operator); err != nil {
 		return err
 	}
-	a.audit(user, "droits du compte", describe(store.User{User: name, Operator: in.Operator}))
+	a.audit(r, user, "droits du compte", describe(store.User{User: name, Operator: in.Operator}))
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -72,7 +72,7 @@ func (a *API) resetPassword(w http.ResponseWriter, r *http.Request, user string)
 		return err
 	}
 	a.sessions.closeAll(name)
-	a.audit(user, "nouveau mot de passe", name)
+	a.audit(r, user, "nouveau mot de passe", name)
 	reply(w, http.StatusOK, passwordReply{password})
 	return nil
 }
@@ -86,7 +86,7 @@ func (a *API) removeUser(w http.ResponseWriter, r *http.Request, user string) er
 		return err
 	}
 	a.sessions.closeAll(name)
-	a.audit(user, "suppression compte", name)
+	a.audit(r, user, "suppression compte", name)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

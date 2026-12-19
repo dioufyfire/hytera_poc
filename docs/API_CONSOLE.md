@@ -32,7 +32,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `POST /api/zones` | `name`, `kind`, `points`, `all`, `groups` | ajoute une zone et la renvoie avec son `id` (admin), voir plus bas |
 | `PUT /api/zones/{id}` | les mêmes champs | remplace une zone (admin) |
 | `DELETE /api/zones/{id}` | | supprime une zone et ses alertes (admin) |
-| `PUT /api/rules` | `battery`, `offline`, `stop`, `speed`, `start`, `end` | seuils des alertes automatiques et heures de service (admin), voir plus bas |
+| `PUT /api/rules` | `battery`, `offline`, `stop`, `speed`, `start`, `end`, `locate_on_duty` | seuils des alertes automatiques et heures de service (admin), voir plus bas |
 | `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location`, `lone_worker` | ajoute une radio et renvoie son `token` (admin) |
 | `PUT /api/devices/{id}` | les mêmes champs, `id` ignoré | remplace les réglages d'une radio (admin) |
 | `POST /api/devices/{id}/token` | | renvoie un nouveau `token`, l'ancien est refusé (admin) |
@@ -48,6 +48,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `PUT /api/brand` | `name`, `color` | nom de la société et couleur au format `#rrggbb` (admin) |
 | `PUT /api/brand/logo` | image PNG, JPEG ou WebP de 512 Ko au plus | remplace le logo (admin) |
 | `DELETE /api/brand/logo` | | retire le logo (admin) |
+| `GET /api/audit` | `?from=&to=` (RFC 3339), `user`, `q` facultatifs | journal des accès : `entries` (`at`, `user`, `action`, `target`, `addr`), de la plus récente à la plus ancienne, 500 au plus ; `more` à vrai s'il y en a d'autres (admin) |
 | `GET /api/logs` | `?after=`, facultatif | 2000 dernières lignes du journal au plus, après la ligne `after` ; les 5000 dernières sont gardées en mémoire (admin) |
 | `GET /api/stats` | `?days=`, ou `from=` et `to=` (jours compris, `2026-12-15`), et `group=` facultatif | données et communications des derniers jours ou de la période, par jour et par radio et groupe, voir plus bas (admin) |
 | `GET /api/users` | | comptes de la console : `user` et `operator` (admin) |
@@ -77,7 +78,11 @@ Le serveur les vérifie toutes les 15 secondes et les met dans `state.alerts`. U
 
 Les zones sont dans `state.zones` : `id`, `name`, `kind` (`forbidden` pour une zone interdite, `site` pour un site), `points`, la liste des coins `[latitude, longitude]` (de 3 à 50), et les radios surveillées, toutes si `all` est vrai, sinon celles autorisées dans un des `groups`. Une zone n'est vérifiée qu'avec une position de moins de 5 minutes, précise à 100 m ; sinon ses alertes restent comme elles sont. Supprimer un groupe le retire des zones, qui peuvent alors ne plus surveiller personne.
 
-`state.rules` donne les réglages. Un seuil à 0 coupe l'alerte. `start` et `end` (format `07:30`) limitent les alertes aux heures de service, et passent minuit si `end` est avant `start` ; vides, les alertes sont actives à toute heure. Par défaut, batterie à 15 % et hors ligne après 15 minutes.
+`state.rules` donne les réglages. Un seuil à 0 coupe l'alerte. `start` et `end` (format `07:30`) limitent les alertes aux heures de service, et passent minuit si `end` est avant `start` ; vides, les alertes sont actives à toute heure. Par défaut, batterie à 15 % et hors ligne après 15 minutes. `locate_on_duty` à vrai coupe aussi la localisation en dehors des heures de service, sauf pendant un SOS.
+
+Une radio de `state` porte aussi `off_duty`, vrai quand l'agent s'est mis hors service sur sa radio, et `locating`, vrai quand elle est localisée en ce moment. Sans localisation, `position` est absente.
+
+Le journal des accès garde un an, un fichier par mois dans `audit/` à côté des données : connexions, mots de passe refusés, déconnexions, écoutes d'enregistrements, écoutes de groupe en direct, appels et annonces de la console, trajets consultés, rapports, consultations du journal lui-même et toute modification de réglage. Les messages texte sont effacés, comme l'historique et les trajets, après la durée de conservation de `recording.days`.
 
 `lone_worker` d'une radio est un nombre de minutes, de 5 à 480, ou 0 pour ne pas suivre son porteur. La radio demande un appui à ce rythme, et part en SOS avec `reason` à `lone_worker` sans réponse dans la minute. `reason` apparaît alors dans l'alerte SOS.
 

@@ -175,3 +175,24 @@ func TestMessagesLimites(t *testing.T) {
 		t.Error("message trop ancien renvoyé")
 	}
 }
+
+func TestMessagesAnciensEffaces(t *testing.T) {
+	b := newBench(t)
+	for _, text := range []string{"vieux", "récent"} {
+		if err := b.FromConsole("admin", 1, "", text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.mu.Lock()
+	b.list[0].At = time.Now().AddDate(0, 0, -91) // au-delà des 90 jours par défaut
+	b.mu.Unlock()
+	revision := b.Revision()
+	b.Purge()
+	if got := b.List(); len(got) != 1 || got[0].Text != "récent" || b.Revision() == revision {
+		t.Fatalf("après purge : %+v", got)
+	}
+	again := Open(b.path, b.store, b.hub, b.log) // effacé aussi sur le disque
+	if got := again.List(); len(got) != 1 {
+		t.Fatalf("relu : %+v", got)
+	}
+}

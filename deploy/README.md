@@ -115,19 +115,68 @@ cd ~/pocpro && git pull && cd deploy && docker compose up -d --build --wait
 
 ## Sauvegarder
 
-`backup.sh` copie radios, groupes, administrateurs et messages dans `deploy/backups` et garde 30 jours. Les enregistrements vocaux n'en font pas partie : ils restent dans le dossier `history` du volume de données, environ 10 Mo par heure de parole. Les statistiques du tableau de bord non plus : elles sont dans le dossier `stats` du même volume. Pour une autre instance : `./backup.sh <id>`, dans `backups/<id>`, déjà programmé par `new-instance.sh`. Pour lancer la sauvegarde de l'instance `pocpro` chaque nuit, ajouter avec `crontab -e` :
+`backup.sh` fait deux copies, chaque nuit avec cron (`new-instance.sh` le programme pour chaque nouvelle instance) :
+
+- **sur le serveur**, dans `deploy/backups` (ou `backups/<id>`) : radios, groupes, comptes et messages, 30 jours, pour réparer vite une erreur de manipulation ;
+- **hors du serveur**, chiffrée : tout le volume de données (enregistrements vocaux, trajets, messages, statistiques, journal des accès). C'est celle qui sert si le serveur est perdu. Elle est faite par [restic](https://restic.net), lancé dans un conteneur : rien à installer. Les données sont chiffrées sur le serveur avant de partir : le stockage ne voit que des fichiers illisibles.
+
+### Mettre en place la copie hors du serveur (une fois)
+
+1. Choisir le stockage : un espace S3 (Scaleway, OVH, AWS, Wasabi...), un serveur `rest-server` ou un serveur SSH, chez TENEZIS ou chez le client. Son pays compte pour la CDP comme celui du serveur : le choisir avec l'hébergement.
+2. Créer le fichier de réglages et le remplir :
+
+   ```bash
+   cp backup.env.example backup.env && chmod 600 backup.env && nano backup.env
+   ```
+
+   Générer le mot de passe avec `openssl rand -base64 32` et **le ranger aussi hors du serveur** (gestionnaire de mots de passe) : sans lui, les copies sont illisibles, même pour TENEZIS.
+3. Lancer une première sauvegarde et vérifier qu'elle apparaît :
+
+   ```bash
+   ./backup.sh && ./backup.sh liste
+   ./backup.sh clienta && ./backup.sh clienta liste   # pour une autre instance
+   ```
+
+Chaque instance a son propre dépôt (`<RESTIC_REPOSITORY_BASE>/<id>`). Les copies sont gardées `GARDER_JOURS` jours (30 par défaut) : une donnée effacée du serveur après 90 jours disparaît des copies au plus 30 jours plus tard. Le compte rendu de chaque nuit est dans `backups/sauvegardes.log`, la date de la dernière copie réussie dans `backups/[<id>/]derniere-copie-distante`.
+
+Pour l'instance `pocpro`, ajouter avec `crontab -e` :
 
 ```
-15 2 * * * $HOME/pocpro/deploy/backup.sh
+15 2 * * * $HOME/pocpro/deploy/backup.sh >> $HOME/pocpro/deploy/backups/sauvegardes.log 2>&1
 ```
 
-Ces copies restent sur la même machine : en garder aussi une ailleurs. Pour en restaurer une :
+Pour un stockage SSH (`sftp:`), la clé doit être visible du conteneur : préférer S3 ou `rest:`, plus simples.
+
+### Vérifier (chaque trimestre)
+
+```bash
+./backup.sh verifier          # relit 10 % des données à chaque fois
+./backup.sh restaurer /tmp/essai && ls -R /tmp/essai/data | head && rm -rf /tmp/essai
+```
+
+Noter la date et le résultat : c'est le test de restauration promis dans le contrat.
+
+### Restaurer
+
+Réglages seuls, depuis la copie du serveur :
 
 ```bash
 docker compose stop ptt
 docker compose run --rm --no-deps -T --entrypoint sh ptt -c 'umask 077; cat > ptt.json' < backups/ptt-AAAA-MM-JJ.json
 docker compose up -d --wait
 ```
+
+Tout le volume, depuis la copie hors du serveur (par exemple sur un nouveau serveur, après avoir installé l'instance et recopié `backup.env`) :
+
+```bash
+./backup.sh restaurer /root/restauration           # ou : ./backup.sh clienta restaurer ...
+docker compose stop ptt                             # ou : ./instance.sh clienta stop ptt
+docker run --rm -v pocpro_data:/data -v /root/restauration/data:/from:ro --entrypoint sh restic/restic:0.20.0 -c 'cp -a /from/. /data/'
+docker compose up -d --wait
+rm -rf /root/restauration
+```
+
+Le volume d'une autre instance s'appelle `<id>_data` (`docker volume ls`).
 
 ## En cas de problème
 

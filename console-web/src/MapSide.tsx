@@ -46,7 +46,7 @@ export function MapSide({ devices, hidden, onHidden, onLocate, pois, hiddenPois,
             <label className="check">
               <input type="checkbox" checked={!hidden.has(d.id)} onChange={() => onHidden(toggle(hidden, d.id))} />
               <i className={d.online ? 'dot online' : 'dot'} aria-hidden="true" />
-              <span>{d.label}<small>{d.online ? 'En ligne' : 'Hors ligne'}{!d.position && ', position inconnue'}</small></span>
+              <span>{d.label}<small>{d.online ? 'En ligne' : 'Hors ligne'}{!d.position && (d.no_location ? ', non localisée' : d.off_duty ? ', hors service' : !d.locating ? ', hors des heures de service' : ', position inconnue')}</small></span>
             </label>
             {d.position && <IconButton icon="locate" label={`Centrer sur ${d.label}`} onClick={() => onLocate(d.id)} />}
             <IconButton icon="route" label={`Rejouer le trajet de ${d.label}`} onClick={() => onReplay(d.id)} />

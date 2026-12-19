@@ -140,6 +140,10 @@ class ServerLink(
         socket?.send(JSONObject().put("type", "position").put("position", position).toString())
     }
 
+    fun sendDuty(off: Boolean) {
+        socket?.send(JSONObject().put("type", "duty").put("off", off).toString())
+    }
+
     fun sendBattery(battery: Battery) {
         val json = JSONObject().put("level", battery.level).put("charging", battery.charging)
         socket?.send(JSONObject().put("type", "battery").put("battery", json).toString())

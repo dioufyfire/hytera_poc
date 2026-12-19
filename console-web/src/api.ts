@@ -31,6 +31,10 @@ export type Device = DeviceSettings & {
   /** Groupe écouté en ce moment, 0 si aucun, PRIVATE_CALL ou plus pendant un appel privé. */
   group: number
   talking: boolean
+  /** L'agent s'est mis hors service sur sa radio : plus localisé, sauf en SOS. */
+  off_duty: boolean
+  /** Localisation active en ce moment (faux : coupée pour la radio, hors service ou hors des heures de service). */
+  locating: boolean
   position?: Position
   battery?: Battery
 }
@@ -59,7 +63,7 @@ export type POI = { id: number; name: string; lat: number; lon: number }
 export type Zone = { id: number; name: string; kind: 'forbidden' | 'site'; points: [number, number][]; all: boolean; groups: number[] }
 
 /** Seuils des alertes automatiques, 0 : coupée. Heures de service au format 07:30, vides : toujours. */
-export type Rules = { battery: number; offline: number; stop: number; speed: number; start: string; end: string }
+export type Rules = { battery: number; offline: number; stop: number; speed: number; start: string; end: string; locate_on_duty?: boolean }
 
 /** Activité d'une radio sur la période d'un rapport. */
 export type DeviceReport = { id: string; label: string; talks: number; talk_ms: number; calls: number; sos: number; alerts: number; meters: number }
@@ -128,6 +132,7 @@ export type LogLine = { id: number; at: string; level: string; text: string; fie
 
 /** Compte de la console. Un opérateur a des droits réduits. */
 export type User = { user: string; operator: boolean }
+export type AuditEntry = { at: string; user: string; action: string; target?: string; addr?: string }
 
 export type State = User & { console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; zones: Zone[]; pois: POI[]; messages: number; history: number; recording: Recording }
 
@@ -219,6 +224,8 @@ export const api = {
   withdrawApp: () => call('DELETE', '/app'),
   stats: (from: string, to: string, group?: number) => call<Report>('GET', `/stats?from=${from}&to=${to}${group ? `&group=${group}` : ''}`),
   logs: (after: number) => call<LogLine[]>('GET', `/logs?after=${after}`),
+  audit: (from: Date, to: Date, user: string, q: string) =>
+    call<{ entries: AuditEntry[]; more: boolean }>('GET', `/audit?from=${from.toISOString().slice(0, 19)}Z&to=${to.toISOString().slice(0, 19)}Z&user=${encodeURIComponent(user)}&q=${encodeURIComponent(q)}`),
   users: () => call<User[]>('GET', '/users'),
   addUser: (user: User) => call<{ password: string }>('POST', '/users', user),
   setUser: (user: User) => call('PUT', account(user.user), user),

@@ -103,7 +103,7 @@ func (a *API) showReport(w http.ResponseWriter, r *http.Request, user string) er
 			d.Meters = m
 		}
 	}
-	a.audit(user, "rapport", out.From+" "+out.To)
+	a.audit(r, user, "rapport", out.From+" "+out.To)
 	reply(w, http.StatusOK, out)
 	return nil
 }

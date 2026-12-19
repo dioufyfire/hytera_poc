@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
 	"github.com/dioufyfire/hytera_poc/server/internal/battery"
+	"github.com/dioufyfire/hytera_poc/server/internal/duty"
 	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
@@ -42,6 +44,7 @@ const (
 	keepaliveEvery = 60 * time.Second
 	radioSilence   = 3 * keepaliveEvery
 	tickEvery      = 200 * time.Millisecond
+	locateEvery    = 30 * time.Second // revoit les heures de service et les SOS pris en charge
 	readLimit      = 4096
 
 	// Messages manqués proposés à une radio après une coupure : les plus récents, assez frais pour servir encore.
@@ -60,6 +63,7 @@ type Server struct {
 	stats   *stats.Counter
 	updates *update.Center
 	past    *history.Recorder // nil : pas de messages manqués
+	duty    *duty.Tracker
 	udp     *net.UDPConn
 	port    int // port UDP annoncé aux radios
 	log     *slog.Logger
@@ -74,8 +78,12 @@ func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.
 	if advertisedPort == 0 {
 		advertisedPort = udp.LocalAddr().(*net.UDPAddr).Port
 	}
-	return &Server{store: st, hub: h, alarm: alarms, where: positions, power: batteries, texts: texts, stats: counts, updates: updates, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{}}
+	return &Server{store: st, hub: h, alarm: alarms, where: positions, power: batteries, texts: texts, stats: counts, updates: updates, udp: udp, port: advertisedPort, log: log, conns: map[uint32]*conn{},
+		duty: duty.New(st, time.Now)}
 }
+
+// Duty partage le suivi du service avec la console. À appeler avant Handler.
+func (s *Server) Duty(t *duty.Tracker) { s.duty = t }
 
 // Archive donne l'historique, d'où viennent les messages manqués. À appeler avant Handler.
 func (s *Server) Archive(past *history.Recorder) { s.past = past }
@@ -94,6 +102,8 @@ func (s *Server) Run(ctx context.Context) {
 	go func() {
 		tick := time.NewTicker(tickEvery)
 		defer tick.Stop()
+		locate := time.NewTicker(locateEvery)
+		defer locate.Stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -101,6 +111,13 @@ func (s *Server) Run(ctx context.Context) {
 				return
 			case <-tick.C:
 				s.hub.Tick()
+			case <-locate.C:
+				s.mu.RLock()
+				all := slices.Collect(maps.Values(s.conns))
+				s.mu.RUnlock()
+				for _, c := range all {
+					s.checkLocate(c)
+				}
 			}
 		}
 	}()
@@ -181,6 +198,10 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		stats: s.stats, udp: s.udp, cipher: cipher, out: make(chan outgoing, queueSize), cancel: cancel,
 	}
 	c.alive()
+	c.locating = s.duty.Locating(device)
+	if !c.locating {
+		s.where.Forget(device.ID) // pas de position d'avant affichée pendant le repos
+	}
 	groups := []proto.Group{}
 	for _, g := range settings.Groups {
 		groups = append(groups, proto.Group(g))
@@ -191,7 +212,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		c.Control(proto.Message{
 			Type: proto.TypeWelcome, Session: c.session.ID, Label: device.Label, VoiceKey: key, UDPPort: s.port, Groups: groups,
-			Locate: !device.NoLocation, Texts: s.store.Console().Texts, LoneWorker: device.LoneWorker,
+			Locate: c.locating, Texts: s.store.Console().Texts, LoneWorker: device.LoneWorker,
 			Update:    s.updates.Connected(device.ID, auth.Version, auth.VersionName),
 			Keepalive: int(keepaliveEvery / time.Second),
 		})
@@ -307,6 +328,16 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 				reason = m.Reason
 			}
 			s.alarm.Raise(c.session, m.Key, reason)
+			s.checkLocate(c) // un SOS se localise même hors service
+		case proto.TypeDuty:
+			if s.duty.SetOff(c.session.Device, m.Off) {
+				if m.Off {
+					log.Info("agent hors service, localisation coupée")
+				} else {
+					log.Info("agent en service")
+				}
+			}
+			s.checkLocate(c)
 		case proto.TypeText:
 			if m.Key == "" || len(m.Key) > 64 || m.Text == nil {
 				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
@@ -323,8 +354,8 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 			}
 		case proto.TypePosition:
 			now, ok := s.store.Settings(c.session.Device)
-			if !ok || now.Device.NoLocation {
-				continue // suivi coupé entre-temps
+			if !ok || !s.duty.Locating(now.Device) {
+				continue // suivi coupé entre-temps : hors service, hors des heures ou désactivé
 			}
 			if m.Position == nil || !s.where.Set(c.session.Device, *m.Position) {
 				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
@@ -425,4 +456,25 @@ func (s *Server) app(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Range") == "" || strings.HasPrefix(r.Header.Get("Range"), "bytes=0-") {
 		s.log.Info("application téléchargée", "radio", device, "version", version)
 	}
+}
+
+// checkLocate prévient la radio quand sa localisation doit s'arrêter ou reprendre, et efface sa dernière
+// position quand elle s'arrête.
+func (s *Server) checkLocate(c *conn) {
+	settings, ok := s.store.Settings(c.session.Device)
+	if !ok {
+		return
+	}
+	want := s.duty.Locating(settings.Device)
+	c.mu.Lock()
+	changed := want != c.locating
+	c.locating = want
+	c.mu.Unlock()
+	if !changed {
+		return
+	}
+	if !want {
+		s.where.Forget(c.session.Device)
+	}
+	c.Control(proto.Message{Type: proto.TypeLocate, Locate: want})
 }

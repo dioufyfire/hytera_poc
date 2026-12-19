@@ -49,6 +49,9 @@
     <string name="menu_messages">Messages</string>
     <string name="menu_groups">Groupes</string>
     <string name="menu_settings">Paramètres</string>
+    <string name="menu_off_duty">Hors service</string>
+    <string name="menu_on_duty">Reprendre le service</string>
+    <string name="off_duty">Hors service · GPS coupé</string>
     <string name="received">Reçus (%1$d)</string>
     <string name="received_title">Messages reçus</string>
     <string name="no_message">Aucun message</string>

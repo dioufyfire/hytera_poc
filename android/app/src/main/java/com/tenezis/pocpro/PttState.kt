@@ -46,6 +46,7 @@ data class PttState(
     val announce: Boolean = false, // la parole en cours est une annonce générale
     val missed: Int = 0, // messages manqués pendant une coupure, à écouter
     val replaying: String? = null, // message manqué en cours de rejeu : qui parlait
+    val offDuty: Boolean = false, // l'agent s'est mis hors service : plus de localisation
 ) {
     companion object {
         /** État courant, écrit par le service et lu par l'écran, sur le thread principal. */

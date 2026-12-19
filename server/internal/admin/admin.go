@@ -8,9 +8,12 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
+	"github.com/dioufyfire/hytera_poc/server/internal/audit"
 	"github.com/dioufyfire/hytera_poc/server/internal/battery"
+	"github.com/dioufyfire/hytera_poc/server/internal/duty"
 	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/journal"
@@ -35,6 +38,8 @@ type API struct {
 	messages *message.Center
 	history  *history.Recorder
 	journal  *journal.Journal
+	access   *audit.Log // journal des accès, gardé un an
+	duty     *duty.Tracker
 	stats    *stats.Counter
 	updates  *update.Center
 	alerts   *watch.Center
@@ -46,9 +51,13 @@ type API struct {
 	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
-func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, counts *stats.Counter, updates *update.Center, alerts *watch.Center, tracks *trail.Log, voice Voice, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, stats: counts, updates: updates, alerts: alerts, tracks: tracks, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy}
+func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, access *audit.Log, counts *stats.Counter, updates *update.Center, alerts *watch.Center, tracks *trail.Log, voice Voice, behindProxy bool, log *slog.Logger) *API {
+	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, access: access, stats: counts, updates: updates, alerts: alerts, tracks: tracks, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy,
+		duty: duty.New(st, time.Now)}
 }
+
+// Duty partage le suivi du service avec le serveur des radios. À appeler avant Handler.
+func (a *API) Duty(t *duty.Tracker) { a.duty = t }
 
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -97,6 +106,7 @@ func (a *API) Handler() http.Handler {
 		"PUT /api/brand/logo":             a.setLogo,
 		"DELETE /api/brand/logo":          a.removeLogo,
 		"GET /api/logs":                   a.listLogs,
+		"GET /api/audit":                  a.listAudit,
 		"GET /api/stats":                  a.showStats,
 		"GET /api/users":                  a.listUsers,
 		"POST /api/users":                 a.addUser,
@@ -145,9 +155,11 @@ func (a *API) private(adminOnly bool, h handler) http.HandlerFunc {
 	}
 }
 
-// audit garde une trace de chaque modification dans le journal du serveur.
-func (a *API) audit(user, action string, target any) {
+// audit garde la trace d'une consultation ou d'une modification, dans le journal des accès (un an) et dans
+// celui du serveur.
+func (a *API) audit(r *http.Request, user, action string, target any) {
 	a.log.Info("administration", "admin", user, "action", action, "cible", target)
+	a.access.Add(user, action, target, a.client(r))
 }
 
 // --- État ---
@@ -163,6 +175,8 @@ type deviceState struct {
 	Talking  bool     `json:"talking"`
 
 	NoLocation bool               `json:"no_location"`
+	OffDuty    bool               `json:"off_duty"` // l'agent s'est mis hors service sur sa radio
+	Locating   bool               `json:"locating"` // localisation active maintenant (sinon : coupée, hors service ou hors des heures)
 	LoneWorker int                `json:"lone_worker"`
 	Position   *position.Position `json:"position,omitempty"` // dernière connue
 	Battery    *battery.State     `json:"battery,omitempty"`  // dernier niveau annoncé
@@ -204,8 +218,9 @@ func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 		v := deviceState{
 			ID: d.ID, Label: d.Label, Priority: d.Priority, Groups: d.Groups, Disabled: d.Disabled,
 			Online: ok, Group: s.Group, Talking: s.Talking, NoLocation: d.NoLocation, LoneWorker: d.LoneWorker, Battery: a.power.Get(d.ID),
+			OffDuty: a.duty.Off(d.ID), Locating: a.duty.Locating(d),
 		}
-		if !d.NoLocation {
+		if v.Locating {
 			v.Position = a.where.Get(d.ID)
 		}
 		out.Devices = append(out.Devices, v)
@@ -243,7 +258,7 @@ func (a *API) addDevice(w http.ResponseWriter, r *http.Request, user string) err
 	if err != nil {
 		return err
 	}
-	a.audit(user, "ajout radio", in.ID)
+	a.audit(r, user, "ajout radio", in.ID)
 	reply(w, http.StatusCreated, tokenReply{token})
 	return nil
 }
@@ -262,7 +277,7 @@ func (a *API) setDevice(w http.ResponseWriter, r *http.Request, user string) err
 	if err != nil {
 		return err
 	}
-	a.audit(user, "modification radio", id)
+	a.audit(r, user, "modification radio", id)
 	if after, ok := a.store.Settings(id); !ok {
 		a.hub.Kick(id, proto.ErrAuth)
 	} else if active && !after.Equal(before) {
@@ -281,7 +296,7 @@ func (a *API) renewToken(w http.ResponseWriter, r *http.Request, user string) er
 	if err != nil {
 		return err
 	}
-	a.audit(user, "nouveau jeton", id)
+	a.audit(r, user, "nouveau jeton", id)
 	a.hub.Kick(id, proto.ErrAuth)
 	reply(w, http.StatusOK, tokenReply{token})
 	return nil
@@ -292,11 +307,12 @@ func (a *API) removeDevice(w http.ResponseWriter, r *http.Request, user string) 
 	if err := a.store.RemoveDevice(id); err != nil {
 		return err
 	}
-	a.audit(user, "suppression radio", id)
+	a.audit(r, user, "suppression radio", id)
 	a.messages.Forget(id)
 	a.hub.Kick(id, proto.ErrAuth)
 	a.where.Forget(id)
 	a.power.Forget(id)
+	a.duty.Forget(id)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -316,7 +332,7 @@ func (a *API) addGroup(w http.ResponseWriter, r *http.Request, user string) erro
 	if err != nil {
 		return err
 	}
-	a.audit(user, "ajout groupe", g.ID)
+	a.audit(r, user, "ajout groupe", g.ID)
 	reply(w, http.StatusCreated, g)
 	return nil
 }
@@ -334,7 +350,7 @@ func (a *API) renameGroup(w http.ResponseWriter, r *http.Request, user string) e
 	if err := a.store.RenameGroup(id, in.Name); err != nil {
 		return err
 	}
-	a.audit(user, "modification groupe", id)
+	a.audit(r, user, "modification groupe", id)
 	a.refresh(members)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
@@ -349,7 +365,7 @@ func (a *API) removeGroup(w http.ResponseWriter, r *http.Request, user string) e
 	if err := a.store.RemoveGroup(id); err != nil {
 		return err
 	}
-	a.audit(user, "suppression groupe", id)
+	a.audit(r, user, "suppression groupe", id)
 	a.refresh(members)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
