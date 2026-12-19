@@ -11,8 +11,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import android.webkit.CookieManager
 import okhttp3.OkHttpClient
@@ -27,6 +29,8 @@ import javax.net.ssl.X509TrustManager
  * Veille du superviseur : garde ouvert le flux d'événements de la console (/api/events), même écran
  * éteint, et prévient d'un SOS par une notification plein écran qui sonne comme un réveil.
  * Elle utilise la connexion de la console : il suffit de se connecter une fois dans l'app.
+ * Si l'utilisateur l'a choisi, elle garde aussi le téléphone éveillé pendant qu'un groupe est écouté
+ * hors de l'écran (voir MainActivity) : la voix elle-même reste dans la console.
  */
 class WatchService : Service() {
     @Volatile private var running = false
@@ -34,6 +38,9 @@ class WatchService : Service() {
     private var worker: Thread? = null
     private val ringing = mutableSetOf<Int>() // SOS notifiés et pas encore pris en charge
     private var alertsShown = 0
+    private var shown = "" // texte de la notification de veille
+    private var cpu: PowerManager.WakeLock? = null
+    private var wifi: WifiManager.WifiLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -49,9 +56,11 @@ class WatchService : Service() {
         })
         nm.createNotificationChannel(NotificationChannel(ALERTS, "Alertes automatiques", NotificationManager.IMPORTANCE_DEFAULT))
         status("Veille des SOS en cours de connexion")
+        current = this
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == LISTEN) listen(intent.getBooleanExtra(ON, false))
         if (!running) {
             running = true
             worker = Thread(::loop, "veille").apply { isDaemon = true; start() }
@@ -65,6 +74,8 @@ class WatchService : Service() {
     override fun onDestroy() {
         running = false
         worker?.interrupt()
+        listen(false)
+        current = null
         super.onDestroy()
     }
 
@@ -153,10 +164,33 @@ class WatchService : Service() {
         Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
-    private fun status(text: String) {
+    /**
+     * Écoute en arrière-plan : le processeur et le Wi-Fi restent éveillés, sinon le son se coupe
+     * écran éteint. C'est ce qui use la batterie : seulement tant qu'une voix est ouverte hors de l'écran.
+     */
+    @Synchronized @Suppress("DEPRECATION") // HIGH_PERF sans effet depuis Android 14 : la 4G et le processeur suffisent
+    private fun listen(on: Boolean) {
+        if (on == (cpu != null)) return
+        if (on) {
+            cpu = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "pocpro:ecoute").apply {
+                setReferenceCounted(false) // libérer après l'échéance ne plante pas
+                acquire(MAX_LISTEN_MS) // filet de sécurité si l'app ne dit jamais que l'écoute est finie
+            }
+            wifi = applicationContext.getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "pocpro:ecoute").apply { acquire() }
+        } else {
+            cpu?.release(); cpu = null
+            wifi?.release(); wifi = null
+        }
+        Log.i(TAG, "écoute en arrière-plan : $on")
+        status(shown)
+    }
+
+    @Synchronized private fun status(text: String) {
+        shown = text
         val n = Notification.Builder(this, QUIET)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(text)
+            .setContentText(if (cpu != null) "Écoute du groupe en arrière-plan : batterie sollicitée" else null)
             .setContentIntent(openApp())
             .setOngoing(true)
             .build()
@@ -192,9 +226,21 @@ class WatchService : Service() {
         private const val ALERTS_ID = 2
         private const val SOS_BASE = 1000
         const val CHECK = "check"
+        private const val LISTEN = "listen"
+        private const val ON = "on"
+        private const val MAX_LISTEN_MS = 12 * 60 * 60 * 1000L
 
         fun start(context: Context, action: String? = null) {
             context.startForegroundService(Intent(context, WatchService::class.java).setAction(action))
         }
+
+        /** Garde le téléphone éveillé pour l'écoute hors de l'écran, ou le laisse dormir. */
+        fun listen(context: Context, on: Boolean) {
+            // Veille déjà lancée : on lui parle directement, car Android refuse de démarrer un service depuis l'arrière-plan
+            current?.let { return it.listen(on) }
+            if (on) runCatching { context.startForegroundService(Intent(context, WatchService::class.java).setAction(LISTEN).putExtra(ON, true)) }
+        }
+
+        @Volatile private var current: WatchService? = null
     }
 }

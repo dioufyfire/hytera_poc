@@ -13,6 +13,14 @@ object Server {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("server", url).apply()
     }
 
+    /** Écoute des groupes gardée hors de l'écran : choisie dans la console, désactivée par défaut. */
+    fun background(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("background", false)
+
+    fun setBackground(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("background", on).apply()
+    }
+
     /**
      * Serveur d'essai sur l'ordinateur du développeur (10.0.2.2 depuis l'émulateur) : son certificat de
      * développement est accepté. Partout ailleurs, seul un vrai certificat passe.
