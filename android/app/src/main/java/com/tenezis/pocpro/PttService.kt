@@ -293,7 +293,7 @@ class PttService : Service(), ServerLink.Listener {
                 }
                 keepaliveMs = message.optInt("keepalive") * 1000L
                 heat() // confirme l'UDP tout de suite
-                state = state.copy(connection = Connection.CONNECTED, groups = groups, group = 0, call = null, alarms = emptyList(), quickTexts = quickTexts(message))
+                state = state.copy(connection = Connection.CONNECTED, name = message.optString("label"), groups = groups, group = 0, call = null, alarms = emptyList(), quickTexts = quickTexts(message))
                 Log.i(TAG, "connecte, ${groups.size} groupe(s), keepalive ${keepaliveMs / 1000} s, veille ${if (sleepy()) "oui" else "non"}")
                 tick.inMs(keepaliveMs.takeIf { it > 0 } ?: LEGACY_KEEPALIVE_MS)
                 val wanted = preferences.getInt(EXTRA_GROUP, 0)

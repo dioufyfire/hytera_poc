@@ -311,7 +311,7 @@ class MainActivity : Activity() {
         val config = Config.load(this)
         val lines = listOfNotNull(
             getString(R.string.about_version, packageManager.getPackageInfo(packageName, 0).versionName),
-            config?.let { getString(R.string.about_radio, it.device) },
+            config?.let { if (state.name.isEmpty()) getString(R.string.about_radio, it.device) else getString(R.string.about_radio_named, state.name, it.device) },
             config?.let { getString(R.string.about_server, runCatching { URI(it.url).host }.getOrNull() ?: it.url) },
             getString(R.string.about_network, network()),
             battery()?.let { getString(R.string.about_battery, it) },
@@ -405,7 +405,7 @@ class MainActivity : Activity() {
             state.missed > 0 && state.call == null && state.sos == SosState.NONE -> resources.getQuantityString(R.plurals.missed, state.missed, state.missed)
             state.sos == SosState.RECEIVED -> getString(R.string.sos_received)
             state.call != null -> getString(R.string.hang_up)
-            else -> getString(R.string.idle)
+            else -> ""
         }
         // Bas de l'écran : ce que font les deux touches du haut.
         val main = menu == null && text == null && state.call == null && state.replaying == null

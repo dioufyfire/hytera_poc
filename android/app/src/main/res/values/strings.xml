@@ -11,7 +11,7 @@
     <string name="choose_group">Groupe</string>
     <string name="call_whom">Appeler</string>
     <string name="call">Appel privé</string>
-    <string name="hang_up">PTT : parler\nOK : raccrocher</string>
+    <string name="hang_up">OK : raccrocher</string>
     <string name="call_ended">Appel terminé</string>
     <string name="write_group">Message au groupe</string>
     <string name="reply">Répondre</string>
@@ -27,7 +27,6 @@
     <string name="talk">Parlez</string>
     <string name="denied">Occupé</string>
     <string name="cut">Parole retirée</string>
-    <string name="idle">PTT : parler</string>
     <string name="sos">SOS</string>
     <string name="sos_from">SOS %1$s</string>
     <string name="sos_sending">Envoi du SOS…</string>
@@ -58,6 +57,7 @@
     <string name="about">Informations</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_radio">Radio %1$s</string>
+    <string name="about_radio_named">Radio %1$s\n%2$s</string>
     <string name="about_server">Serveur %1$s</string>
     <string name="about_network">Réseau %1$s</string>
     <string name="about_battery">Batterie %1$d %%</string>

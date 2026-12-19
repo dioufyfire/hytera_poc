@@ -190,7 +190,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		s.conns[c.session.ID] = c
 		s.mu.Unlock()
 		c.Control(proto.Message{
-			Type: proto.TypeWelcome, Session: c.session.ID, VoiceKey: key, UDPPort: s.port, Groups: groups,
+			Type: proto.TypeWelcome, Session: c.session.ID, Label: device.Label, VoiceKey: key, UDPPort: s.port, Groups: groups,
 			Locate: !device.NoLocation, Texts: s.store.Console().Texts, LoneWorker: device.LoneWorker,
 			Update:    s.updates.Connected(device.ID, auth.Version, auth.VersionName),
 			Keepalive: int(keepaliveEvery / time.Second),
@@ -292,7 +292,7 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 		case proto.TypeMissed:
 			s.missed(c, m.Group, m.Talk, m.Offline, log)
 		case proto.TypeContacts:
-			s.hub.Contacts(c.session)
+			s.hub.Contacts(c.session, s.store.Console().Label)
 		case proto.TypeCall:
 			s.hub.Call(c.session, m.Session)
 		case proto.TypeHangUp:

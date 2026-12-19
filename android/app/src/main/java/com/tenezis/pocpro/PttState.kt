@@ -30,6 +30,7 @@ enum class Talk(val label: Int) {
 /** Ce que l'écran affiche. */
 data class PttState(
     val connection: Connection = Connection.CONNECTING,
+    val name: String = "", // nom de la radio dans la console
     val groups: List<Group> = emptyList(),
     val group: Int = 0, // pendant un appel privé, son canal
     val call: String? = null, // correspondant de l'appel privé en cours
