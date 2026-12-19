@@ -155,10 +155,9 @@ func (a *API) private(adminOnly bool, h handler) http.HandlerFunc {
 	}
 }
 
-// audit garde la trace d'une consultation ou d'une modification, dans le journal des accès (un an) et dans
-// celui du serveur.
+// audit garde la trace d'une consultation ou d'une modification dans le journal des accès (un an).
+// Le journal du serveur, lui, reste celui du fonctionnement technique : rien n'y est écrit deux fois.
 func (a *API) audit(r *http.Request, user, action string, target any) {
-	a.log.Info("administration", "admin", user, "action", action, "cible", target)
 	a.access.Add(user, action, target, a.client(r))
 }
 
