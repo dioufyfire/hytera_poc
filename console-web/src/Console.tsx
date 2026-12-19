@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, PRIVATE_CALL, type Brand, type Device, type Group, type Message, type State } from './api'
 import { Alarms } from './Alarms'
 import { AppUpdates } from './AppUpdates'
+import { Access } from './Access'
 import { AutoAlerts, RulesDialog } from './AutoAlerts'
 import { BatteryLevel } from './Batteries'
 import { logoUrl } from './brand'
@@ -46,16 +47,16 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(null)
-  const [view, setView] = useState<'list' | 'map' | 'reports' | 'messages' | 'history' | 'users' | 'logs' | 'dashboard' | 'app'>('list')
+  const [view, setView] = useState<'list' | 'map' | 'reports' | 'messages' | 'history' | 'users' | 'logs' | 'access' | 'dashboard' | 'app'>('list')
   const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
   const [announcing, setAnnouncing] = useState(false) // annonce générale ouverte
   const admin = !state.operator
-  const shownView = !admin && ['users', 'logs', 'dashboard', 'app'].includes(view) ? 'list' : view // les droits peuvent changer en cours de route
+  const shownView = !admin && ['users', 'logs', 'access', 'dashboard', 'app'].includes(view) ? 'list' : view // les droits peuvent changer en cours de route
   useEffect(() => setMenu(false), [view])
   const select = (id: number) => {
     setSelected(id)
     setMenu(false)
-    if (view === 'users' || view === 'logs' || view === 'app' || view === 'map') setView('list') // ces vues ne dépendent pas d'un groupe
+    if (view === 'users' || view === 'logs' || view === 'access' || view === 'app' || view === 'map') setView('list') // ces vues ne dépendent pas d'un groupe
   }
   const heard = state.groups.find(g => g.id === listening)
   const [called, setCalled] = useState<Device | null>(null) // radio appelée en privé
@@ -228,9 +229,10 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             {admin && <button aria-pressed={view === 'users'} onClick={() => { setSelected(0); setView('users') }}>Comptes</button>}
             {admin && <button aria-pressed={view === 'app'} onClick={() => { setSelected(0); setView('app') }}>Application</button>}
             {admin && <button aria-pressed={view === 'logs'} onClick={() => { setSelected(0); setView('logs') }}>Journal</button>}
+            {admin && <button aria-pressed={view === 'access'} onClick={() => { setSelected(0); setView('access') }}>Accès</button>}
           </nav>
           <div className="heading">
-            <h1>{shownView === 'users' ? 'Comptes de la console' : shownView === 'logs' ? 'Journal du serveur' : shownView === 'app' ? 'Application des radios' : shownView === 'map' ? 'Carte des radios et des zones' : shownView === 'reports' ? 'Rapports' : group?.name ?? 'Toutes les radios'}</h1>
+            <h1>{shownView === 'users' ? 'Comptes de la console' : shownView === 'logs' ? 'Journal du serveur' : shownView === 'access' ? 'Journal des accès' : shownView === 'app' ? 'Application des radios' : shownView === 'map' ? 'Carte des radios et des zones' : shownView === 'reports' ? 'Rapports' : group?.name ?? 'Toutes les radios'}</h1>
             {group && shownView === 'list' && (
               <>
                 {listening !== group.id && <button className="primary" onClick={() => setListening(group.id)}>Écouter</button>}
@@ -268,6 +270,8 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             <Dashboard groups={state.groups} devices={state.devices} group={group} />
           ) : shownView === 'app' ? (
             <AppUpdates devices={state.devices} />
+          ) : shownView === 'access' ? (
+            <Access />
           ) : shownView === 'logs' ? (
             <Logs devices={state.devices} />
           ) : shownView === 'history' ? (

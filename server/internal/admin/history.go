@@ -3,6 +3,7 @@ package admin
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/store"
@@ -44,7 +45,7 @@ func (a *API) playHistory(w http.ResponseWriter, r *http.Request, user string) e
 		return store.ErrNotFound
 	}
 	if part := r.Header.Get("Range"); part == "" || part == "bytes=0-" { // une fois par écoute
-		a.audit(user, "écoute enregistrement", id)
+		a.audit(r, user, "écoute enregistrement", time.UnixMilli(id).UTC().Format("2006-01-02 15:04:05")+" UTC (n° "+strconv.FormatInt(id, 10)+")")
 	}
 	w.Header().Set("Content-Type", "audio/ogg")
 	w.Header().Set("Cache-Control", "private, no-store")
@@ -60,7 +61,7 @@ func (a *API) setRecording(w http.ResponseWriter, r *http.Request, user string) 
 	if err := a.store.SetRecording(in); err != nil {
 		return err
 	}
-	a.audit(user, "réglage enregistrement", in)
+	a.audit(r, user, "réglage enregistrement", in)
 	a.history.Purge()
 	a.tracks.Purge()
 	w.WriteHeader(http.StatusNoContent)

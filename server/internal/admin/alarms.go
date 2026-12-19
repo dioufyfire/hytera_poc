@@ -52,7 +52,7 @@ func (a *API) ackAlarm(w http.ResponseWriter, r *http.Request, user string) erro
 	if err := a.alarms.Ack(uint32(id), user); err != nil {
 		return err
 	}
-	a.audit(user, "prise en charge SOS", id)
+	a.audit(r, user, "prise en charge SOS", id)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -117,7 +117,7 @@ func (a *API) setRules(w http.ResponseWriter, r *http.Request, user string) erro
 	if err := a.store.SetRules(in); err != nil {
 		return err
 	}
-	a.audit(user, "réglage des alertes automatiques", in)
+	a.audit(r, user, "réglage des alertes automatiques", in)
 	a.alerts.Check()
 	w.WriteHeader(http.StatusNoContent)
 	return nil

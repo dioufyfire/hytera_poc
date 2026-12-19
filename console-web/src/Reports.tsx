@@ -19,7 +19,7 @@ function duration(ms: number) {
 const delay = (from: string, to?: string) => (to ? duration(Date.parse(to) - Date.parse(from)) : '')
 
 /** Fichier CSV pour Excel en français : point-virgule, et marque UTF-8 pour les accents. */
-function downloadCsv(name: string, rows: (string | number)[][]) {
+export function downloadCsv(name: string, rows: (string | number)[][]) {
   const cell = (v: string | number) => {
     const text = typeof v === 'number' ? number(v, 2) : v
     return /[";\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text

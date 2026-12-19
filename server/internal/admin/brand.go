@@ -42,7 +42,7 @@ func (a *API) setBrand(w http.ResponseWriter, r *http.Request, user string) erro
 	if err := a.store.SetBrand(in); err != nil {
 		return err
 	}
-	a.audit(user, "personnalisation", in.Name)
+	a.audit(r, user, "personnalisation", in.Name)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
@@ -55,16 +55,16 @@ func (a *API) setLogo(w http.ResponseWriter, r *http.Request, user string) error
 	if err := a.store.SetLogo(image); err != nil {
 		return err
 	}
-	a.audit(user, "nouveau logo", len(image))
+	a.audit(r, user, "nouveau logo", len(image))
 	reply(w, http.StatusOK, brandReply{a.store.Brand(), a.store.LogoVersion()})
 	return nil
 }
 
-func (a *API) removeLogo(w http.ResponseWriter, _ *http.Request, user string) error {
+func (a *API) removeLogo(w http.ResponseWriter, r *http.Request, user string) error {
 	if err := a.store.RemoveLogo(); err != nil {
 		return err
 	}
-	a.audit(user, "suppression logo", "")
+	a.audit(r, user, "suppression logo", "")
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

@@ -19,6 +19,7 @@ import (
 
 	"github.com/dioufyfire/hytera_poc/server/internal/admin"
 	"github.com/dioufyfire/hytera_poc/server/internal/alarm"
+	"github.com/dioufyfire/hytera_poc/server/internal/audit"
 	"github.com/dioufyfire/hytera_poc/server/internal/battery"
 	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
@@ -235,6 +236,16 @@ func serve(args []string) error {
 			time.Sleep(time.Hour)
 		}
 	}()
+	access, err := audit.Open(filepath.Join(filepath.Dir(*data), "audit"), log)
+	if err != nil {
+		return err
+	}
+	go func() {
+		for {
+			access.Purge()
+			time.Sleep(24 * time.Hour)
+		}
+	}()
 	batteries := battery.New()
 	alerts := watch.New(st, h, positions, batteries, log, time.Now)
 	alerts.Record(filepath.Join(filepath.Dir(*data), "alerts.jsonl"))
@@ -255,7 +266,7 @@ func serve(args []string) error {
 	mux := http.NewServeMux()
 	s.Archive(past)
 	mux.Handle("/", s.Handler())
-	mux.Handle("/api/", admin.New(st, h, alarms, positions, batteries, messages, past, lines, counts, updates, alerts, tracks, s.Console, *proxy, log).Handler())
+	mux.Handle("/api/", admin.New(st, h, alarms, positions, batteries, messages, past, lines, access, counts, updates, alerts, tracks, s.Console, *proxy, log).Handler())
 	if *web != "" {
 		if _, err := os.Stat(filepath.Join(*web, "index.html")); err != nil {
 			return fmt.Errorf("console web introuvable, la compiler d'abord : %w", err)

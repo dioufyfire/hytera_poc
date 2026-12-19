@@ -25,7 +25,7 @@ func (a *API) addZone(w http.ResponseWriter, r *http.Request, user string) error
 	if err != nil {
 		return err
 	}
-	a.audit(user, "ajout zone", z.Name)
+	a.audit(r, user, "ajout zone", z.Name)
 	a.alerts.Check()
 	reply(w, http.StatusCreated, z)
 	return nil
@@ -44,7 +44,7 @@ func (a *API) setZone(w http.ResponseWriter, r *http.Request, user string) error
 	if err := a.store.SetZone(in); err != nil {
 		return err
 	}
-	a.audit(user, "modification zone", in.Name)
+	a.audit(r, user, "modification zone", in.Name)
 	a.alerts.Check()
 	w.WriteHeader(http.StatusNoContent)
 	return nil
@@ -58,7 +58,7 @@ func (a *API) removeZone(w http.ResponseWriter, r *http.Request, user string) er
 	if err := a.store.RemoveZone(id); err != nil {
 		return err
 	}
-	a.audit(user, "suppression zone", id)
+	a.audit(r, user, "suppression zone", id)
 	a.alerts.Check()
 	w.WriteHeader(http.StatusNoContent)
 	return nil

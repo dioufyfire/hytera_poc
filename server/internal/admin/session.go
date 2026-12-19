@@ -153,6 +153,7 @@ func (a *API) user(r *http.Request) (u store.User, ok bool) {
 func (a *API) verify(w http.ResponseWriter, r *http.Request, user, password string) bool {
 	addr := a.client(r)
 	if !a.logins.try(addr) {
+		a.access.Add(user, "connexion bloquée", "trop d'essais", addr)
 		fail(w, http.StatusTooManyRequests, "trop d'essais, réessayer dans 5 minutes")
 		return false
 	}
@@ -161,6 +162,7 @@ func (a *API) verify(w http.ResponseWriter, r *http.Request, user, password stri
 	<-a.logins.slots
 	if !ok {
 		a.log.Warn("mot de passe refusé", "admin", user, "adresse", addr)
+		a.access.Add(user, "mot de passe refusé", "", addr)
 		fail(w, http.StatusForbidden, "nom ou mot de passe incorrect")
 		return false
 	}
@@ -181,11 +183,14 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.sessions.open(w, in.User)
-	a.audit(in.User, "connexion", a.client(r))
+	a.audit(r, in.User, "connexion", "")
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *API) logout(w http.ResponseWriter, r *http.Request) {
+	if user, ok := a.sessions.user(r); ok {
+		a.audit(r, user, "déconnexion", "")
+	}
 	a.sessions.close(w, r)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -206,7 +211,7 @@ func (a *API) password(w http.ResponseWriter, r *http.Request, user string) erro
 	}
 	a.sessions.closeAll(user)
 	a.sessions.open(w, user)
-	a.audit(user, "changement de mot de passe", user)
+	a.audit(r, user, "changement de mot de passe", user)
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

@@ -27,7 +27,7 @@ func (a *API) showTrack(w http.ResponseWriter, r *http.Request, user string) err
 	if err != nil {
 		return err
 	}
-	a.audit(user, "consultation trajet", id)
+	a.audit(r, user, "consultation trajet", id+" du "+from.UTC().Format("2006-01-02 15:04")+" au "+to.UTC().Format("2006-01-02 15:04")+" UTC")
 	if points == nil {
 		points = []trail.Point{}
 	}

@@ -128,6 +128,7 @@ export type LogLine = { id: number; at: string; level: string; text: string; fie
 
 /** Compte de la console. Un opérateur a des droits réduits. */
 export type User = { user: string; operator: boolean }
+export type AuditEntry = { at: string; user: string; action: string; target?: string; addr?: string }
 
 export type State = User & { console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; zones: Zone[]; pois: POI[]; messages: number; history: number; recording: Recording }
 
@@ -219,6 +220,8 @@ export const api = {
   withdrawApp: () => call('DELETE', '/app'),
   stats: (from: string, to: string, group?: number) => call<Report>('GET', `/stats?from=${from}&to=${to}${group ? `&group=${group}` : ''}`),
   logs: (after: number) => call<LogLine[]>('GET', `/logs?after=${after}`),
+  audit: (from: Date, to: Date, user: string, q: string) =>
+    call<{ entries: AuditEntry[]; more: boolean }>('GET', `/audit?from=${from.toISOString().slice(0, 19)}Z&to=${to.toISOString().slice(0, 19)}Z&user=${encodeURIComponent(user)}&q=${encodeURIComponent(q)}`),
   users: () => call<User[]>('GET', '/users'),
   addUser: (user: User) => call<{ password: string }>('POST', '/users', user),
   setUser: (user: User) => call('PUT', account(user.user), user),

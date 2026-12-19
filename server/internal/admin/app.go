@@ -39,16 +39,16 @@ func (a *API) publishApp(w http.ResponseWriter, r *http.Request, user string) er
 	if err != nil {
 		return err
 	}
-	a.audit(user, "publication application", rel.Name)
+	a.audit(r, user, "publication application", rel.Name)
 	a.showApp(w, r, user)
 	return nil
 }
 
-func (a *API) withdrawApp(w http.ResponseWriter, _ *http.Request, user string) error {
+func (a *API) withdrawApp(w http.ResponseWriter, r *http.Request, user string) error {
 	if err := a.updates.Withdraw(); err != nil {
 		return err
 	}
-	a.audit(user, "retrait application", "")
+	a.audit(r, user, "retrait application", "")
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
