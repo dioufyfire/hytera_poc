@@ -6,6 +6,9 @@ RUN npm install -g pnpm@11.25.0
 COPY console-web/package.json console-web/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY console-web/ ./
+# Historique git : la console affiche sa version (0.1.<commits>), pour vérifier une mise à jour
+RUN apk add --no-cache git
+COPY .git ./.git
 RUN pnpm build
 
 FROM golang:1.27-alpine AS server

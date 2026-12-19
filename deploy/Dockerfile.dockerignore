@@ -1,6 +1,7 @@
 *
 !server
 !console-web
+!.git
 **/node_modules
 **/dist
 **/*.pem
