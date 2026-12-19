@@ -26,7 +26,8 @@ export type VoiceState = {
 
 /** Ce qu'on rejoint : un groupe, ou une radio à appeler. */
 /** all : annonce générale, la parole est donnée dans tous les groupes à la fois. */
-export type Target = { group: number } | { call: string } | { all: 1 }
+/** desk : console ouverte, qui attend qu'une radio l'appelle. */
+export type Target = { group: number } | { call: string } | { all: 1 } | { desk: 1 }
 
 type Message = { type: string; group?: number; caller?: boolean; speaker?: { label: string }; reason?: string }
 
@@ -65,6 +66,11 @@ export class GroupVoice {
     this.socket.close()
     if (this.decoder && this.decoder.state !== 'closed') this.decoder.close()
     this.context.close()
+  }
+
+  /** Débloque le son, après un clic ou une touche, pour une liaison ouverte sans clic. */
+  resume() {
+    if (!this.closed && this.context.state === 'suspended') this.context.resume().catch(() => {})
   }
 
   /** Ouvre le micro, puis demande la parole : le groupe n'est pas bloqué si le micro est refusé. */
@@ -109,7 +115,7 @@ export class GroupVoice {
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const socket = new WebSocket(url)
     socket.binaryType = 'arraybuffer'
-    if ('all' in this.target) socket.onopen = () => this.set({ connected: true }) // aucun groupe à rejoindre
+    if ('all' in this.target || 'desk' in this.target) socket.onopen = () => this.set({ connected: true }) // aucun groupe à rejoindre
     socket.onmessage = e => {
       if (typeof e.data === 'string') this.control(JSON.parse(e.data))
       else this.hear(e.data)

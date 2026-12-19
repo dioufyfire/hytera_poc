@@ -33,13 +33,19 @@ func (c *call) other(s *Session) *Session {
 }
 
 func (s *Session) canCall(o *Session) bool {
-	return s != o && (s.CallAny || slices.ContainsFunc(s.Allowed, func(g uint16) bool { return slices.Contains(o.Allowed, g) }))
+	return s != o && (s.CallAny || o.answers() || slices.ContainsFunc(s.Allowed, func(g uint16) bool { return slices.Contains(o.Allowed, g) }))
+}
+
+// answers dit si une radio peut appeler cette console, quels que soient ses groupes : en attente d'appel, ou à
+// l'écoute d'un groupe. Une annonce générale ou un appel lancé par la console ne reçoit pas d'appel.
+func (o *Session) answers() bool {
+	return o.User != "" && (o.Desk || len(o.Allowed) > 0)
 }
 
 // Contacts envoie à une radio la liste de celles qu'elle peut appeler : connectées, avec un groupe en commun.
-// La console, nommée console, vient en tête et une seule fois, même si plusieurs onglets écoutent : l'appel va à
-// celle qui est libre. Absente ou dans un autre groupe, elle reste dans la liste avec le numéro 0, et son appel
-// échoue comme celui d'une radio hors ligne.
+// La console, nommée console, vient en tête et une seule fois, même si plusieurs onglets sont ouverts : l'appel va à
+// celle qui est libre, de préférence à l'écoute d'un groupe. Absente, elle reste dans la liste avec le numéro 0, et
+// son appel échoue comme celui d'une radio hors ligne.
 func (h *Hub) Contacts(s *Session, console string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -50,7 +56,7 @@ func (h *Hub) Contacts(s *Session, console string) {
 		case !s.canCall(o):
 		case o.User == "":
 			list = append(list, *speaker(o))
-		case freer(o, desk):
+		case o.answers() && freer(o, desk):
 			desk = o
 		}
 	}
@@ -64,13 +70,16 @@ func (h *Hub) Contacts(s *Session, console string) {
 	s.peer.Control(proto.Message{Type: proto.TypeContacts, Contacts: append([]proto.Speaker{first}, list...)})
 }
 
-// freer dit si la console o recevra mieux un appel que desk : libre d'abord, puis la plus ancienne.
+// freer dit si la console o recevra mieux un appel que desk : libre d'abord, puis à l'écoute d'un groupe, où le son
+// est déjà ouvert, puis la plus ancienne.
 func freer(o, desk *Session) bool {
-	if desk == nil {
+	switch {
+	case desk == nil:
 		return true
-	}
-	if (o.call == nil) != (desk.call == nil) {
+	case (o.call == nil) != (desk.call == nil):
 		return o.call == nil
+	case o.Desk != desk.Desk:
+		return !o.Desk
 	}
 	return o.ID < desk.ID
 }

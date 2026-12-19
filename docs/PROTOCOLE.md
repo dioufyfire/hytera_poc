@@ -52,7 +52,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `floor_taken` | `group`, `speaker`, `all`, `talk` | quelqu'un prend la parole ; `all` à vrai pour une annonce générale de la console ; `talk` numérote la prise de parole |
 | `floor_idle` | `group`, `talk`, `frames` | la parole est libre ; `frames` : trames relayées pendant la prise de parole `talk` |
 | `missed` | `group`, `missed` | réponse à `missed` : au plus 5 prises de parole de moins de 10 minutes, de la plus ancienne à la plus récente, chacune avec `talk`, `label`, `age` (secondes), `ms` (durée) et `audio` (enregistrée) |
-| `contacts` | `contacts` | personnes connectées que vous pouvez appeler : `session` et `label`. La console vient en tête, une seule fois ; absente ou hors de vos groupes, elle a la `session` 0 et son appel échoue (`offline`) |
+| `contacts` | `contacts` | personnes connectées que vous pouvez appeler : `session` et `label`. La console vient en tête, une seule fois ; absente (aucun onglet de console ouvert), elle a la `session` 0 et son appel échoue (`offline`) |
 | `call_started` | `group`, `speaker`, `caller` | appel privé ouvert avec `speaker` ; `caller` vaut vrai si vous appelez |
 | `call_ended` | `reason` | appel fini : `ended` ou `idle` ; `joined` suit si vous aviez un groupe |
 | `call_failed` | `reason` | appel impossible : `busy` ou `offline` |

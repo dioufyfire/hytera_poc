@@ -82,7 +82,7 @@ func newBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, power: batteries, api: New(st, h, alarms, positions, batteries, messages, past, journal.New(), counts, updates, alerts, tracks, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, valid func() bool) {
+	return &bench{t: t, past: past, store: st, hub: h, alarms: alarms, where: positions, power: batteries, api: New(st, h, alarms, positions, batteries, messages, past, journal.New(), counts, updates, alerts, tracks, func(w http.ResponseWriter, _ *http.Request, _ string, group uint16, _ string, _ bool, valid func() bool) {
 		fmt.Fprint(w, group, valid())
 	}, false, log).Handler()}
 }
@@ -574,6 +574,7 @@ func TestAlertesAutomatiquesEtIsole(t *testing.T) {
 	b := newBench(t)
 	b.login(password, 204)
 	b.call("GET", "/api/voice?all=1", "", 200, nil)
+	b.call("GET", "/api/voice?desk=1", "", 200, nil)
 	b.call("POST", "/api/devices", `{"id":"A","label":"Awa","lone_worker":3}`, 400, nil)
 	b.call("POST", "/api/devices", `{"id":"A","label":"Awa","lone_worker":30}`, 201, nil)
 	var got state

@@ -480,7 +480,7 @@ func TestConsoleDansUnGroupe(t *testing.T) {
 	var valid atomic.Bool
 	valid.Store(true)
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b.server.Console(w, r, "admin", 1, "", valid.Load)
+		b.server.Console(w, r, "admin", 1, "", false, valid.Load)
 	}))
 	defer web.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -562,7 +562,7 @@ func TestAnnonceDepuisLaConsole(t *testing.T) {
 		t.Fatal(err)
 	}
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b.server.Console(w, r, "admin", 0, "", func() bool { return true })
+		b.server.Console(w, r, "admin", 0, "", false, func() bool { return true })
 	}))
 	defer web.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

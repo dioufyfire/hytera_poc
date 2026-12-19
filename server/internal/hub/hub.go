@@ -34,6 +34,7 @@ type Session struct {
 	Priority int
 	Allowed  []uint16
 	CallAny  bool // peut appeler toutes les radios : la console
+	Desk     bool // console qui attend un appel, sans groupe
 
 	peer  Peer
 	group uint16 // 0 : aucun
