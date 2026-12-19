@@ -60,6 +60,19 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
   const heard = state.groups.find(g => g.id === listening)
   const [called, setCalled] = useState<Device | null>(null) // radio appelée en privé
   useEffect(() => { if (listening || called) setAnnouncing(false) }, [listening, called]) // une seule voix à la fois
+  // App superviseur sans écoute en arrière-plan : la voix se coupe dès qu'on quitte l'app ou qu'on verrouille le
+  // téléphone (sinon Android la laisse parfois tourner). L'écoute du groupe reprend au retour ; un appel ou une annonce non.
+  const [away, setAway] = useState(false)
+  useEffect(() => {
+    if (!app) return
+    const check = () => {
+      const off = document.hidden && !app?.backgroundListening()
+      setAway(off)
+      if (off) { setCalled(null); setAnnouncing(false) }
+    }
+    document.addEventListener('visibilitychange', check)
+    return () => document.removeEventListener('visibilitychange', check)
+  }, [])
   const [messages, setMessages] = useState<Message[]>([])
   const [writeTo, setWriteTo] = useState('') // radio à qui écrire
   const [seen, setSeen] = useState(() => Number(localStorage.getItem(SEEN)))
@@ -149,7 +162,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
       <Alarms alarms={state.alarms} groups={state.groups} devices={state.devices} refresh={refresh} onLocate={locate}
         listening={listening} onListen={setListening} />
       <AutoAlerts alerts={state.alerts} devices={state.devices} refresh={refresh} onLocate={locate} />
-      {called ? (
+      {away ? null : called ? (
         <VoiceBar key={called.id} name={called.label} target={{ call: called.id }} console={state.console} onStop={() => setCalled(null)} />
       ) : announcing ? (
         <VoiceBar key="annonce" name="Annonce générale" target={{ all: 1 }} console={state.console} onStop={() => setAnnouncing(false)} />
