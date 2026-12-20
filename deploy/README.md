@@ -12,11 +12,29 @@ Deux cas, choisis dans `.env` avec `COMPOSE_FILE` :
 - Un sous-domaine avec un enregistrement DNS **A** vers le serveur, sans enregistrement AAAA : la voix n'a été testée qu'en IPv4.
 - Dans le pare-feu de l'hébergeur : TCP 80 et 443, et **UDP 50001** pour la voix. Docker ouvre le port sur la machine elle-même, sans passer par `ufw`.
 
+Le dépôt est privé : le serveur le lit avec une **clé de déploiement** en lecture seule, propre à ce serveur.
+
 ```bash
-git clone https://github.com/dioufyfire/hytera_poc.git ~/pocpro
+ssh-keygen -t ed25519 -N '' -C "pocpro-$(hostname)" -f ~/.ssh/pocpro_deploy
+cat ~/.ssh/pocpro_deploy.pub
+```
+
+Coller la ligne affichée dans GitHub, **Settings > Deploy keys > Add deploy key** du dépôt, sans cocher « Allow write access ». Puis :
+
+```bash
+cat >> ~/.ssh/config <<'CONF'
+Host github-pocpro
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/pocpro_deploy
+  IdentitiesOnly yes
+CONF
+git clone github-pocpro:dioufyfire/hytera_poc.git ~/pocpro
 cd ~/pocpro/deploy
 cp .env.example .env
 ```
+
+Sur un serveur déjà installé avec l'ancienne adresse HTTPS, créer la clé et le bloc `Host` de la même façon, puis : `cd ~/pocpro && git remote set-url origin github-pocpro:dioufyfire/hytera_poc.git && git pull`.
 
 ## 2. Régler
 
