@@ -10,7 +10,7 @@ func Static(dir string) http.Handler {
 	files := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://tile.googleapis.com; connect-src 'self' https://tile.googleapis.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		h.Set("Strict-Transport-Security", "max-age=31536000") // ignoré par le navigateur en HTTP
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")

@@ -17,8 +17,12 @@ export type DeviceSettings = {
 
 export const PRIVATE_CALL = 0x8000
 
-/** Dernière position connue d'une radio ; accuracy est un rayon en mètres. */
-export type Position = { lat: number; lon: number; accuracy: number; at: string }
+/**
+ * Dernière position connue d'une radio ; accuracy est un rayon en mètres. source : absente pour le GPS, wifi pour
+ * des Wi-Fi situés par nos radios, google pour l'API Geolocation, à ne montrer que sur une carte Google.
+ * seen : dernière fois où la radio était encore au même endroit, d'après ce qu'elle capte.
+ */
+export type Position = { lat: number; lon: number; accuracy: number; at: string; source?: 'wifi' | 'google'; seen?: string }
 
 /** Point d'un trajet ; speed en km/h quand la radio la connaît. */
 export type TrackPoint = Position & { speed?: number }
@@ -134,7 +138,16 @@ export type LogLine = { id: number; at: string; level: string; text: string; fie
 export type User = { user: string; operator: boolean }
 export type AuditEntry = { at: string; user: string; action: string; target?: string; addr?: string }
 
-export type State = User & { console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; zones: Zone[]; pois: POI[]; messages: number; history: number; recording: Recording }
+export type State = User & { console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; zones: Zone[]; pois: POI[]; messages: number; history: number; recording: Recording; /** Clé de la carte Google, si la localisation sans GPS est activée. */ google_map?: string }
+
+/** Localisation sans GPS. Les clés ne reviennent jamais du serveur ; vides à l'envoi, elles ne changent pas. */
+export type Nearby = { enabled: boolean; monthly: number; reserve: number }
+export type NearbyStatus = Nearby & {
+  has_key: boolean
+  has_map_key: boolean
+  /** use : demandes payantes du mois par radio, dont sos. places : Wi-Fi appris grâce au GPS. */
+  status: { month: string; use: Record<string, { calls: number; sos?: number }>; places: number; last?: string; error?: string }
+}
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -212,6 +225,8 @@ export const api = {
   removeLogo: () => call('DELETE', '/brand/logo'),
   app: () => call<AppStatus>('GET', '/app'),
   seeAlert: (id: number) => call('POST', `/alerts/${id}/seen`),
+  nearby: () => call<NearbyStatus>('GET', '/nearby'),
+  setNearby: (n: Nearby & { key: string; map_key: string }) => call('PUT', '/nearby', n),
   setRules: (r: Rules) => call('PUT', '/rules', r),
   report: (from: string, to: string, group: number) => call<ActivityReport>('GET', `/report?from=${from}&to=${to}${group ? `&group=${group}` : ''}`),
   addPOI: (p: Omit<POI, 'id'>) => call<POI>('POST', '/pois', p),

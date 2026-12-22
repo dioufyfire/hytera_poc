@@ -110,6 +110,9 @@ func (c *Center) Check() {
 		if !d.NoLocation {
 			p = c.where.Get(d.ID)
 		}
+		if p != nil && p.Source != "" {
+			p = nil // déduite des Wi-Fi ou des antennes : trop incertaine pour lever une alerte
+		}
 		recent := false
 		if p != nil {
 			a, ok := c.anchors[d.ID]

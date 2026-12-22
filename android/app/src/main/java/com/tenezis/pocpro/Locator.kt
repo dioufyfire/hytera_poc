@@ -16,8 +16,15 @@ import org.json.JSONObject
  * satellites sans fin. Hors SOS, il ne s'allume donc que le temps d'une position, puis s'éteint jusqu'à
  * la suivante. Sans position au bout de [SEARCH_MS], il se repose [REST_MS] avant de réessayer.
  * En SOS, il reste allumé.
+ *
+ * [onFix] reçoit chaque bonne position hors SOS, [onNoFix] est appelé quand le GPS n'en trouve pas.
  */
-class Locator(context: Context, private val onPosition: () -> Unit) {
+class Locator(
+    context: Context,
+    private val onPosition: () -> Unit,
+    private val onFix: (Location) -> Unit,
+    private val onNoFix: () -> Unit,
+) {
     private val manager = context.getSystemService(LocationManager::class.java)
     private val alarm = Wakeup(context, "gps", ::step)
     private var interval = 0L
@@ -35,6 +42,7 @@ class Locator(context: Context, private val onPosition: () -> Unit) {
                 stopListening()
                 searchStart = 0
                 alarm.inMs((interval - took).coerceAtLeast(MIN_PAUSE_MS))
+                onFix(location)
             }
         }
 
@@ -54,14 +62,20 @@ class Locator(context: Context, private val onPosition: () -> Unit) {
         interval = ms
         when {
             ms == 0L -> last = null
-            ms <= CONTINUOUS_MS -> listen(ms) // SOS : chaque seconde compte
+            ms <= CONTINUOUS_MS -> if (listen(ms)) alarm.inMs(SOS_WAIT_MS) // SOS : chaque seconde compte
             else -> step()
         }
     }
 
     /** Début d'une recherche, ou fin d'une recherche sans résultat. */
     private fun step() {
-        if (interval <= CONTINUOUS_MS) return
+        if (interval == 0L) return
+        if (interval <= CONTINUOUS_MS) { // SOS : le GPS continue de chercher
+            alarm.inMs(SOS_AGAIN_MS)
+            val at = (last?.elapsedRealtimeNanos ?: 0) / 1_000_000
+            if (last == null || SystemClock.elapsedRealtime() - at > CONTINUOUS_MS) onNoFix()
+            return
+        }
         if (searchStart > 0) {
             stopListening()
             val found = (last?.elapsedRealtimeNanos ?: 0) / 1_000_000 >= searchStart // même imprécise
@@ -72,6 +86,7 @@ class Locator(context: Context, private val onPosition: () -> Unit) {
                 alarm.inMs(REST_MS)
             }
             searchStart = 0
+            if (!found) onNoFix()
             return
         }
         if (!listen(FAST_MS)) return
@@ -118,6 +133,8 @@ class Locator(context: Context, private val onPosition: () -> Unit) {
         private const val CONTINUOUS_MS = 30_000L // en dessous, le GPS reste allumé
         private const val FAST_MS = 1000L // pendant une recherche
         private const val SEARCH_MS = 45_000L
+        private const val SOS_WAIT_MS = 20_000L // sans GPS après ce délai, en SOS : chercher autrement
+        private const val SOS_AGAIN_MS = 60_000L
         private const val REST_MS = 5 * 60_000L
         private const val MIN_PAUSE_MS = 10_000L
         private const val GOOD_M = 50f

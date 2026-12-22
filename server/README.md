@@ -41,6 +41,7 @@ Avec `-sos`, la radio simulée déclenche une alerte.
 - `internal/message` : messages écrits et accusés, dans `messages.json`
 - `internal/battery` : dernier niveau de batterie de chaque radio, en mémoire
 - `internal/journal` : dernières lignes du journal, pour la console
+- `internal/nearby` : position sans GPS, par les Wi-Fi et antennes captés ; Wi-Fi appris dans `nearby-wifi.json`, demandes payantes dans `nearby-use.json`
 - `internal/position` : dernière position de chaque radio, dans `positions.json`
 - `internal/trail` : trajets des radios, une ligne par position dans `tracks/AAAA-MM-JJ.jsonl`, effacés avec l'historique
 - `internal/watch` : alertes automatiques et de zone ; les alertes finies sont ajoutées à `alerts.jsonl`, pour les rapports

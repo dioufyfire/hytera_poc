@@ -48,6 +48,7 @@ type conn struct {
 	counter  uint64
 	uplink   uplink
 	locating bool // dernière consigne de localisation envoyée à la radio
+	nearby   bool // de même pour les Wi-Fi et antennes, sans GPS
 
 	lastHeard atomic.Int64 // dernière nouvelle de la radio, en UnixNano
 }

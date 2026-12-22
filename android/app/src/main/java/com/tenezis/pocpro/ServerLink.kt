@@ -140,6 +140,10 @@ class ServerLink(
         socket?.send(JSONObject().put("type", "position").put("position", position).toString())
     }
 
+    fun sendScan(scan: JSONObject) {
+        socket?.send(JSONObject().put("type", "scan").put("scan", scan).toString())
+    }
+
     fun sendDuty(off: Boolean) {
         socket?.send(JSONObject().put("type", "duty").put("off", off).toString())
     }

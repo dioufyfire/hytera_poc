@@ -26,6 +26,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/journal"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
+	"github.com/dioufyfire/hytera_poc/server/internal/nearby"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/server"
 	"github.com/dioufyfire/hytera_poc/server/internal/stats"
@@ -234,6 +235,7 @@ func serve(args []string) error {
 	go func() {
 		for {
 			tracks.Purge()
+			positions.Purge()
 			time.Sleep(time.Hour)
 		}
 	}()
@@ -271,12 +273,21 @@ func serve(args []string) error {
 	s := server.New(st, h, alarms, positions, batteries, messages, counts, updates, udp, *publicPort, log)
 	onDuty := duty.New(st, time.Now)
 	s.Duty(onDuty)
+	around := nearby.Open(filepath.Dir(*data), st, positions, nearby.Google(nearby.GoogleGeolocation), log, time.Now)
+	defer around.Save()
+	go func() {
+		for range time.Tick(time.Minute) {
+			around.Save()
+		}
+	}()
+	s.Nearby(around)
 	go s.Run(ctx)
 	mux := http.NewServeMux()
 	s.Archive(past)
 	mux.Handle("/", s.Handler())
 	console := admin.New(st, h, alarms, positions, batteries, messages, past, lines, access, counts, updates, alerts, tracks, s.Console, *proxy, log)
 	console.Duty(onDuty)
+	console.Nearby(around)
 	mux.Handle("/api/", console.Handler())
 	if *web != "" {
 		if _, err := os.Stat(filepath.Join(*web, "index.html")); err != nil {

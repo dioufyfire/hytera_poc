@@ -27,6 +27,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
+	"github.com/dioufyfire/hytera_poc/server/internal/nearby"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/stats"
@@ -64,6 +65,7 @@ type Server struct {
 	updates *update.Center
 	past    *history.Recorder // nil : pas de messages manqués
 	duty    *duty.Tracker
+	nearby  *nearby.Center // nil : jamais de localisation sans GPS
 	udp     *net.UDPConn
 	port    int // port UDP annoncé aux radios
 	log     *slog.Logger
@@ -84,6 +86,9 @@ func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.
 
 // Duty partage le suivi du service avec la console. À appeler avant Handler.
 func (s *Server) Duty(t *duty.Tracker) { s.duty = t }
+
+// Nearby donne de quoi localiser une radio sans GPS. À appeler avant Handler.
+func (s *Server) Nearby(n *nearby.Center) { s.nearby = n }
 
 // Archive donne l'historique, d'où viennent les messages manqués. À appeler avant Handler.
 func (s *Server) Archive(past *history.Recorder) { s.past = past }
@@ -199,6 +204,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 	}
 	c.alive()
 	c.locating = s.duty.Locating(device)
+	c.nearby = c.locating && s.nearby.Enabled()
 	if !c.locating {
 		s.where.Forget(device.ID) // pas de position d'avant affichée pendant le repos
 	}
@@ -212,7 +218,7 @@ func (s *Server) radio(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		c.Control(proto.Message{
 			Type: proto.TypeWelcome, Session: c.session.ID, Label: device.Label, VoiceKey: key, UDPPort: s.port, Groups: groups,
-			Locate: c.locating, Texts: s.store.Console().Texts, LoneWorker: device.LoneWorker,
+			Locate: c.locating, Nearby: c.nearby, Texts: s.store.Console().Texts, LoneWorker: device.LoneWorker,
 			Update:    s.updates.Connected(device.ID, auth.Version, auth.VersionName),
 			Keepalive: int(keepaliveEvery / time.Second),
 		})
@@ -360,6 +366,17 @@ func (s *Server) readLoop(ctx context.Context, ws *websocket.Conn, c *conn, log 
 			if m.Position == nil || !s.where.Set(c.session.Device, *m.Position) {
 				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
 			}
+		case proto.TypeScan:
+			if m.Scan == nil {
+				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
+				continue
+			}
+			device := c.session.Device
+			allowed := func() bool { // revu après la réponse du service : l'agent a pu quitter son service
+				now, ok := s.store.Settings(device)
+				return ok && s.duty.Locating(now.Device)
+			}
+			s.nearby.Scan(device, *m.Scan, allowed)
 		case proto.TypeBattery:
 			if m.Battery == nil || !s.power.Set(c.session.Device, *m.Battery) {
 				c.Control(proto.Message{Type: proto.TypeError, Code: proto.ErrBadMessage})
@@ -466,15 +483,17 @@ func (s *Server) checkLocate(c *conn) {
 		return
 	}
 	want := s.duty.Locating(settings.Device)
+	near := want && s.nearby.Enabled()
 	c.mu.Lock()
-	changed := want != c.locating
-	c.locating = want
+	stopped := c.locating && !want
+	changed := want != c.locating || near != c.nearby
+	c.locating, c.nearby = want, near
 	c.mu.Unlock()
 	if !changed {
 		return
 	}
-	if !want {
+	if stopped {
 		s.where.Forget(c.session.Device)
 	}
-	c.Control(proto.Message{Type: proto.TypeLocate, Locate: want})
+	c.Control(proto.Message{Type: proto.TypeLocate, Locate: want, Nearby: near})
 }

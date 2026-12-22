@@ -15,12 +15,25 @@ import (
 
 const maxAge = 24 * time.Hour // au-delà, l'âge annoncé par la radio n'est pas crédible
 
+// Origine d'une position qui ne vient pas du GPS.
+const (
+	Wifi   = "wifi"   // points d'accès situés par nos propres radios
+	Google = "google" // réponse de l'API Geolocation : à ne montrer que sur une carte Google
+)
+
+// GoogleDays est la durée de conservation des positions de Google : 30 jours au plus d'après ses
+// conditions, avec un jour de marge.
+const GoogleDays = 29
+
 type Position struct {
 	Lat      float64   `json:"lat"`
 	Lon      float64   `json:"lon"`
 	Accuracy float64   `json:"accuracy"`        // rayon en mètres
 	Speed    float64   `json:"speed,omitempty"` // km/h, si le GPS la donne
 	At       time.Time `json:"at"`              // heure du serveur : celle de la radio peut être fausse
+
+	Source string    `json:"source,omitempty"` // vide : GPS ; sinon Wifi ou Google
+	Seen   time.Time `json:"seen,omitzero"`    // la radio était encore au même endroit, d'après les Wi-Fi ou antennes captés
 }
 
 // Tracker tient les positions en mémoire et les enregistre de temps en temps, dans un fichier à part :
@@ -65,17 +78,40 @@ func (t *Tracker) Set(device string, p proto.Position) bool {
 	if p.Lat < -90 || p.Lat > 90 || p.Lon < -180 || p.Lon > 180 || p.Accuracy < 0 || p.Speed < 0 || p.Speed > 500 || p.Age < 0 || p.Age > int(maxAge/time.Second) {
 		return false
 	}
-	next := Position{p.Lat, p.Lon, p.Accuracy, p.Speed, time.Now().UTC().Add(-age).Truncate(time.Second)}
+	t.add(device, Position{Lat: p.Lat, Lon: p.Lon, Accuracy: p.Accuracy, Speed: p.Speed, At: time.Now().UTC().Add(-age).Truncate(time.Second)})
+	return true
+}
+
+// SetNearby enregistre une position déduite des Wi-Fi ou des antennes captés.
+func (t *Tracker) SetNearby(device string, lat, lon, accuracy float64, source string, at time.Time) {
+	t.add(device, Position{Lat: lat, Lon: lon, Accuracy: accuracy, Source: source, At: at.UTC().Truncate(time.Second)})
+}
+
+// Confirm note qu'à l'heure at la radio n'avait pas bougé depuis sa dernière position.
+func (t *Tracker) Confirm(device string, at time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	at = at.UTC().Truncate(time.Second)
+	if p, ok := t.last[device]; ok && at.After(p.At) && at.After(p.Seen) {
+		p.Seen = at
+		t.last[device] = p
+		t.changed = true
+	}
+}
+
+func (t *Tracker) add(device string, next Position) {
 	if t.keep != nil {
 		t.keep.Add(device, next) // même une position en retard fait partie du trajet
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if old, ok := t.last[device]; !ok || !next.At.Before(old.At) {
+		if ok && next.At.Equal(old.At) {
+			next.Seen = old.Seen // la même, renvoyée à une reconnexion
+		}
 		t.last[device] = next
 		t.changed = true
 	}
-	return true
 }
 
 // Get renvoie la dernière position d'une radio, nil si elle est inconnue.
@@ -97,6 +133,19 @@ func (t *Tracker) Forget(device string) {
 	t.mu.Unlock()
 	if known {
 		t.Save()
+	}
+}
+
+// Purge efface les positions de Google arrivées au bout de leur durée de conservation.
+func (t *Tracker) Purge() {
+	limit := time.Now().AddDate(0, 0, -GoogleDays)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for device, p := range t.last {
+		if p.Source == Google && p.At.Before(limit) {
+			delete(t.last, device)
+			t.changed = true
+		}
 	}
 }
 

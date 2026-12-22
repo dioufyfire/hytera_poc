@@ -91,6 +91,8 @@ try {
     Invoke-Adb shell pm grant $package android.permission.RECORD_AUDIO | Out-Null
     Invoke-Adb shell pm grant $package android.permission.ACCESS_FINE_LOCATION | Out-Null
     Invoke-Adb shell settings put secure location_providers_allowed +gps | Out-Null # allume le GPS
+    # Wi-Fi éteint, la radio peut quand même relever les Wi-Fi autour d'elle : localisation sans GPS.
+    Invoke-Adb shell settings put global wifi_scan_always_enabled 1 | Out-Null
     # Sans cette exemption, Android coupe le réseau de l'app pendant les longues veilles.
     Invoke-Adb shell dumpsys deviceidle whitelist "+$package" | Out-Null
     # Le contrôle Play Protect du Play Store plante sur la PNC360S et bloque les mises à jour à distance.

@@ -62,3 +62,25 @@ func TestEffacerLesVieuxJours(t *testing.T) {
 		t.Fatalf("fichiers restants : %v", files)
 	}
 }
+
+func TestEffacerLesPositionsDeGoogle(t *testing.T) {
+	l := open(t, 90)
+	old, late := time.Now().UTC().AddDate(0, 0, -40), time.Now().UTC().AddDate(0, 0, -10)
+	for _, at := range []time.Time{old, late} {
+		l.Add("A", position.Position{Lat: 1, Lon: 1, Accuracy: 5, At: at})
+		l.Add("A", position.Position{Lat: 2, Lon: 1, Accuracy: 5, Source: position.Google, At: at.Add(time.Second)})
+	}
+	l.Purge()
+	for _, c := range []struct {
+		at   time.Time
+		want int
+	}{{old, 1}, {late, 2}} {
+		got, err := l.Points("A", c.at.Add(-time.Minute), c.at.Add(time.Minute))
+		if err != nil || len(got) != c.want || got[0].Source != "" {
+			t.Errorf("%v : %+v %v", c.at, got, err)
+		}
+		if d := Distance(got); d != 0 {
+			t.Errorf("distance comptée avec une position de Google : %.0f m", d)
+		}
+	}
+}

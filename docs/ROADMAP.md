@@ -26,7 +26,7 @@ Objectif : lever les risques avant d'écrire le produit.
 - [x] Messagerie texte (groupe/privé, hors-ligne, accusés).
 - [x] GPS : remontée périodique, carte en direct.
 - [ ] GPS : historique de trajets.
-- [ ] Position approximative par le réseau quand le GPS ne capte pas, avec un service gratuit.
+- [x] Position par les Wi-Fi et les antennes quand le GPS ne capte pas, avec Google (payant au-delà d'une part gratuite, désactivé par défaut).
 - [x] Alarmes SOS : touche d'urgence, alerte console sonore, acquittement.
 - [ ] Micro ouvert automatique après un SOS, en option.
 - [x] Historique des appels avec enregistrement et réécoute.
