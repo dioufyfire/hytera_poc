@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.SystemClock
@@ -117,10 +118,16 @@ class Surroundings(private val context: Context, private val main: Handler) {
     /** Pour les radios dont le modem ne remplit pas la liste des antennes. */
     @Suppress("DEPRECATION")
     private fun currentCell(): SeenCell? {
-        val cell = phone.cellLocation as? GsmCellLocation ?: return null
+        val cell = try {
+            phone.cellLocation as? GsmCellLocation
+        } catch (e: SecurityException) {
+            null
+        } ?: return null
         val operator = phone.networkOperator.orEmpty()
         if (operator.length < 5) return null
-        val radio = when (phone.networkType) {
+        // TelephonyManager.networkType demanderait une autorisation de plus (READ_PHONE_STATE).
+        val mobile = context.getSystemService(ConnectivityManager::class.java).getNetworkInfo(ConnectivityManager.TYPE_MOBILE)
+        val radio = when (mobile?.subtype ?: TelephonyManager.NETWORK_TYPE_UNKNOWN) {
             TelephonyManager.NETWORK_TYPE_LTE -> "lte"
             TelephonyManager.NETWORK_TYPE_GPRS, TelephonyManager.NETWORK_TYPE_EDGE, TelephonyManager.NETWORK_TYPE_GSM -> "gsm"
             TelephonyManager.NETWORK_TYPE_UNKNOWN -> return null
