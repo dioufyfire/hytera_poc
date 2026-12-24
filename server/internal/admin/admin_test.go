@@ -142,7 +142,7 @@ func TestToutExigeUneConnexion(t *testing.T) {
 		"GET /api/state", "POST /api/password", "POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A",
 		"POST /api/devices/A/token", "POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1",
 		"GET /api/voice", "PUT /api/console", "GET /api/messages", "POST /api/messages", "GET /api/history", "GET /api/history/1/audio", "PUT /api/recording", "GET /api/events", "GET /api/alarms", "POST /api/alarms/1/ack", "POST /api/alerts/1/seen", "GET /api/devices/A/track", "GET /api/report",
-		"PUT /api/rules", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "POST /api/pois", "PUT /api/pois/1", "DELETE /api/pois/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/audit", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
+		"PUT /api/rules", "GET /api/nearby", "PUT /api/nearby", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "POST /api/pois", "PUT /api/pois/1", "DELETE /api/pois/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/audit", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/a", "DELETE /api/users/a", "POST /api/users/a/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 401, nil)
@@ -207,7 +207,7 @@ func TestComptes(t *testing.T) {
 	for _, c := range []string{
 		"POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A", "POST /api/devices/A/token",
 		"POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1", "PUT /api/console", "PUT /api/recording",
-		"PUT /api/rules", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "POST /api/pois", "PUT /api/pois/1", "DELETE /api/pois/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/audit", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password",
+		"PUT /api/rules", "GET /api/nearby", "PUT /api/nearby", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "POST /api/pois", "PUT /api/pois/1", "DELETE /api/pois/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/audit", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 403, nil)
@@ -459,6 +459,39 @@ func TestPositionDansLaConsole(t *testing.T) {
 	b.call("GET", "/api/state", "", 200, &got)
 	if got.Devices[0].Position != nil || !got.Devices[0].NoLocation || b.where.Get("A") != nil {
 		t.Error("couper le suivi doit effacer la position")
+	}
+}
+
+func TestLocalisationSansGPSReglages(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	b.call("PUT", "/api/nearby", `{"enabled":true,"key":"secret-42","monthly":100,"reserve":10}`, 400, nil) // sans clé de carte
+	b.call("PUT", "/api/nearby", `{"enabled":true,"key":"secret-42","map_key":"carte-7","monthly":-1}`, 400, nil)
+	b.call("PUT", "/api/nearby", `{"enabled":true,"key":"secret-42","map_key":"carte-7","monthly":100,"reserve":10}`, 204, nil)
+	b.call("PUT", "/api/nearby", `{"enabled":true,"key":"","monthly":150,"reserve":10}`, 204, nil) // garde la clé
+	if n := b.store.Nearby(); n.Key != "secret-42" || n.Monthly != 150 {
+		t.Errorf("réglages : %+v", n)
+	}
+	var got nearbyReply
+	w := b.call("GET", "/api/nearby", "", 200, &got)
+	if !got.Enabled || !got.HasKey || !got.HasMap || got.Monthly != 150 || got.Status.Use == nil {
+		t.Errorf("réponse : %+v", got)
+	}
+	for _, body := range []string{w.Body.String(), b.call("GET", "/api/state", "", 200, nil).Body.String(), b.call("GET", "/api/audit?from="+time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)+"&to="+time.Now().Add(time.Hour).UTC().Format(time.RFC3339), "", 200, nil).Body.String()} {
+		if strings.Contains(body, "secret-42") {
+			t.Error("la clé ne doit jamais sortir du serveur")
+		}
+	}
+	var st state
+	b.call("GET", "/api/state", "", 200, &st)
+	if st.GoogleMap != "carte-7" {
+		t.Errorf("clé de la carte : %q", st.GoogleMap)
+	}
+	b.call("PUT", "/api/nearby", `{"monthly":150}`, 204, nil)
+	st = state{}
+	b.call("GET", "/api/state", "", 200, &st)
+	if st.GoogleMap != "" {
+		t.Error("carte Google alors que l'option est désactivée")
 	}
 }
 

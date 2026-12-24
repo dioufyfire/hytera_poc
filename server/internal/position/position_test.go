@@ -43,3 +43,16 @@ func TestPositions(t *testing.T) {
 		t.Error("un fichier abîmé doit être ignoré")
 	}
 }
+
+func TestPositionsDeGoogle(t *testing.T) {
+	p := Open(filepath.Join(t.TempDir(), "positions.json"), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	old := time.Now().AddDate(0, 0, -GoogleDays-1)
+	p.SetNearby("A", 14.7, -17.4, 40, Google, old)
+	p.SetNearby("B", 14.7, -17.4, 40, Wifi, old)
+	p.SetNearby("C", 14.7, -17.4, 40, Google, time.Now())
+	p.Confirm("A", time.Now()) // toujours au même endroit : la position n'en est pas moins ancienne
+	p.Purge()
+	if p.Get("A") != nil || p.Get("B") == nil || p.Get("C") == nil {
+		t.Error("seule la position de Google de plus de 29 jours doit être effacée")
+	}
+}

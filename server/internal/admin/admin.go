@@ -18,6 +18,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/journal"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
+	"github.com/dioufyfire/hytera_poc/server/internal/nearby"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/stats"
@@ -44,6 +45,7 @@ type API struct {
 	updates  *update.Center
 	alerts   *watch.Center
 	tracks   *trail.Log
+	nearby   *nearby.Center // nil : pas de localisation sans GPS
 	voice    Voice
 	log      *slog.Logger
 	sessions *sessions
@@ -58,6 +60,9 @@ func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.
 
 // Duty partage le suivi du service avec le serveur des radios. À appeler avant Handler.
 func (a *API) Duty(t *duty.Tracker) { a.duty = t }
+
+// Nearby donne le suivi de la localisation sans GPS. À appeler avant Handler.
+func (a *API) Nearby(n *nearby.Center) { a.nearby = n }
 
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -93,6 +98,8 @@ func (a *API) Handler() http.Handler {
 		"PUT /api/console":                a.setConsole,
 		"PUT /api/recording":              a.setRecording,
 		"PUT /api/rules":                  a.setRules,
+		"GET /api/nearby":                 a.showNearby,
+		"PUT /api/nearby":                 a.setNearby,
 		"POST /api/zones":                 a.addZone,
 		"PUT /api/zones/{id}":             a.setZone,
 		"DELETE /api/zones/{id}":          a.removeZone,
@@ -196,6 +203,8 @@ type state struct {
 	Messages  int             `json:"messages"`
 	History   int64           `json:"history"` // de même avec GET /api/history
 	Recording store.Recording `json:"recording"`
+	// Clé de la carte Google, quand la localisation sans GPS est activée. Le navigateur en a besoin.
+	GoogleMap string `json:"google_map,omitempty"`
 }
 
 func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
@@ -203,6 +212,9 @@ func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 	me, _ := a.store.User(user)
 	out := state{User: user, Operator: me.Operator, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.alarmStates(true), Alerts: a.alerts.Active(), Rules: a.store.Rules(), Zones: a.store.Zones(), POIs: a.store.POIs(), Messages: a.messages.Revision(),
 		History: a.history.Revision(), Recording: a.store.Recording()}
+	if n := a.store.Nearby(); n.Enabled {
+		out.GoogleMap = n.MapKey
+	}
 	if out.Zones == nil {
 		out.Zones = []store.Zone{}
 	}

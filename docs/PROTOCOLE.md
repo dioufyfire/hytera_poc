@@ -36,6 +36,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `text` | `key`, `text` | envoie un message écrit |
 | `text_received`, `text_read` | `text.id` | signale qu'un message est arrivé, puis lu |
 | `position` | `position` | dernière position, seulement si le dernier `welcome` ou `locate` avait `locate` à vrai |
+| `scan` | `scan` | Wi-Fi et antennes captés quand le GPS échoue, seulement si le dernier `welcome` ou `locate` avait `nearby` à vrai |
 | `duty` | `off` | l'agent se met hors service (`off` à vrai) ou reprend le service ; envoyé au changement et après `welcome` si la radio est hors service |
 | `battery` | `battery` | niveau de la batterie : `level` en pourcentage et `charging` ; envoyé à la connexion, puis avec le `keepalive` qui suit un changement |
 | `keepalive` | | signe de vie, toutes les `keepalive` secondes de `welcome` ; le serveur répond `keepalive` |
@@ -64,7 +65,7 @@ Quand un administrateur modifie une radio ou ses groupes, le serveur envoie `err
 | `sos_received` | `alarm`, `key` | le serveur a enregistré votre SOS |
 | `sos_cleared` | `alarm`, `by`, `key` pour la radio en détresse | un responsable a pris l'alerte en charge |
 | `update` | `update` | nouvelle version de l'app à installer : `version`, `name`, `size` et `sha256` ; envoyé à la publication |
-| `locate` | `locate` | la localisation reprend (`locate` à vrai) ou s'arrête : hors service, hors des heures de service, début ou fin d'un SOS |
+| `locate` | `locate`, `nearby` | la localisation reprend (`locate` à vrai) ou s'arrête : hors service, hors des heures de service, début ou fin d'un SOS |
 | `error` | `code` | `auth`, `group`, `bad_message`, `replaced`, `updated` |
 
 ### Règles de parole
@@ -118,6 +119,8 @@ Une coupure courte du réseau peut faire perdre la voix sans que personne le sac
 `position` contient `lat` et `lon` en degrés, `accuracy` en mètres, `age`, le nombre de secondes depuis la mesure, et `speed` en km/h si la radio la connaît. L'heure affichée dans la console est calculée par le serveur, car l'horloge d'une radio peut être fausse.
 
 La radio envoie sa position chaque minute, toutes les 10 secondes pendant son SOS, et à chaque reconnexion. Le serveur garde la dernière, et toutes dans le trajet de la radio pour la durée de conservation de l'historique. Quand un administrateur coupe le suivi d'une radio, sa dernière position est effacée et n'est plus demandée, même pendant un SOS.
+
+Si `nearby` est à vrai, une radio dont le GPS n'a rien trouvé envoie `scan` avec le `keepalive` suivant, ou tout de suite pendant son SOS : `wifi`, 15 au plus, chacun avec `mac` et `dbm` ; `cells`, 7 au plus, l'antenne utilisée d'abord, chacune avec `radio` (`gsm`, `umts`, `lte`), `mcc`, `mnc`, `lac` (TAC en LTE), `cid` et `dbm` ; et `age` en secondes. Toutes les 15 minutes au plus, elle en envoie aussi un avec la `position` que son GPS vient de trouver : le serveur apprend ainsi où sont ces Wi-Fi. Le serveur ignore les adresses Wi-Fi tirées au hasard, celles des téléphones, et un Wi-Fi seul. La suite est dans API_CONSOLE.md.
 
 Hors service, l'agent n'est plus localisé : la radio éteint son GPS et le serveur ignore ses positions et efface la dernière. Il en est de même en dehors des heures de service si l'organisation l'a choisi (`locate_on_duty` des alertes automatiques). Dans les deux cas, un SOS en cours est localisé : le serveur envoie `locate` à vrai, puis à faux une fois l'alerte prise en charge (au plus 30 secondes après).
 

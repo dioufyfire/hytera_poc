@@ -12,6 +12,7 @@ const (
 	TypeSOS     = "sos" // aussi du serveur vers les radios du groupe
 
 	TypePosition     = "position"
+	TypeScan         = "scan" // Wi-Fi et antennes captés, pour situer la radio sans GPS
 	TypeBattery      = "battery"
 	TypeUpdateStatus = "update_status"
 	TypeContacts     = "contacts" // aussi la réponse du serveur
@@ -100,6 +101,29 @@ type Position struct {
 	Speed    float64 `json:"speed,omitempty"` // km/h, si le GPS la donne
 }
 
+// Scan est ce que la radio capte autour d'elle. Sans Position, son GPS n'a rien trouvé ; avec, le serveur
+// apprend où sont ces Wi-Fi.
+type Scan struct {
+	Wifi     []Wifi    `json:"wifi,omitempty"`
+	Cells    []Cell    `json:"cells,omitempty"` // la première est celle qu'utilise la radio
+	Age      int       `json:"age"`             // secondes écoulées depuis le relevé
+	Position *Position `json:"position,omitempty"`
+}
+
+type Wifi struct {
+	MAC string `json:"mac"`
+	DBm int    `json:"dbm"`
+}
+
+type Cell struct {
+	Radio string `json:"radio"` // gsm, umts, lte
+	MCC   int    `json:"mcc"`
+	MNC   int    `json:"mnc"`
+	LAC   int    `json:"lac"` // TAC en LTE
+	CID   int    `json:"cid"`
+	DBm   int    `json:"dbm,omitempty"`
+}
+
 type Battery struct {
 	Level    int  `json:"level"` // pourcentage
 	Charging bool `json:"charging"`
@@ -159,12 +183,14 @@ type Message struct {
 	Groups     []Group `json:"groups,omitempty"`      // welcome
 	Locate     bool    `json:"locate,omitempty"`      // welcome, locate : la radio doit envoyer sa position
 	Off        bool    `json:"off,omitempty"`         // duty : l'agent est hors service, sa radio ne le localise plus
+	Nearby     bool    `json:"nearby,omitempty"`      // welcome, locate : sans GPS, la radio doit envoyer scan
 	LoneWorker int     `json:"lone_worker,omitempty"` // welcome : minutes entre deux appuis demandés, 0 : non
 	All        bool    `json:"all,omitempty"`         // floor_taken, floor_granted : annonce générale
 	Keepalive  int     `json:"keepalive,omitempty"`   // welcome : secondes entre deux keepalive de la radio
 
 	Position *Position `json:"position,omitempty"` // position
 	Battery  *Battery  `json:"battery,omitempty"`  // battery
+	Scan     *Scan     `json:"scan,omitempty"`     // scan
 
 	Online  []string `json:"online,omitempty"`  // presence
 	Speaker *Speaker `json:"speaker,omitempty"` // joined, floor_denied, floor_taken ; call_started : le correspondant

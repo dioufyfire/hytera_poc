@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type Alarm, type Device, type Group } from './api'
-import { ago } from './Map'
+import { ago, lastAt, origin } from './Map'
 import { setSiren, soundReady, unlockSound } from './siren'
 import { useAction } from './ui'
 
@@ -66,7 +66,7 @@ function ActiveAlarm({ alarm, group, device, refresh, onLocate, listening, onLis
       <div>
         <strong>{alarm.reason === 'lone_worker' ? `Travailleur isolé sans réponse : ${alarm.label}` : `SOS de ${alarm.label}`}</strong>
         <span>{group ? `Groupe ${group}, d` : 'D'}éclenché le {when(alarm.raised_at)}</span>
-        <span>{device?.position ? `Position relevée ${ago(device.position.at)}, à ${Math.round(device.position.accuracy)} m près` : 'Position inconnue'}</span>
+        <span>{device?.position ? `Position relevée ${ago(lastAt(device.position))}, à ${Math.round(device.position.accuracy)} m près${origin(device.position)}` : 'Position inconnue'}</span>
         {error && <span>{error}</span>}
       </div>
       {group && listening !== alarm.group && <button className="second" onClick={() => onListen(alarm.group)}>Écouter le groupe</button>}

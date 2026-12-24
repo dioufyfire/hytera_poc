@@ -27,6 +27,7 @@ import (
 	"github.com/dioufyfire/hytera_poc/server/internal/history"
 	"github.com/dioufyfire/hytera_poc/server/internal/hub"
 	"github.com/dioufyfire/hytera_poc/server/internal/message"
+	"github.com/dioufyfire/hytera_poc/server/internal/nearby"
 	"github.com/dioufyfire/hytera_poc/server/internal/position"
 	"github.com/dioufyfire/hytera_poc/server/internal/proto"
 	"github.com/dioufyfire/hytera_poc/server/internal/server"
@@ -82,6 +83,9 @@ func newBench(t *testing.T) *bench {
 	}
 	s := server.New(st, h, alarms, positions, batteries, messages, counts, updates, udp, 0, log)
 	s.Archive(past)
+	s.Nearby(nearby.Open(t.TempDir(), st, positions, func(context.Context, string, proto.Scan) (nearby.Fix, error) {
+		return nearby.Fix{Lat: 14.6, Lon: -17.4, Accuracy: 40}, nil
+	}, log, time.Now))
 	ctx, cancel := context.WithCancel(context.Background())
 	go s.Run(ctx)
 	b := &bench{t, st, s, alarms, positions, batteries, updates, counts, httptest.NewTLSServer(s.Handler())}
@@ -749,6 +753,45 @@ func TestHorsService(t *testing.T) {
 	a.send(proto.Message{Type: proto.TypeDuty})
 	if m := a.wait(proto.TypeLocate); !m.Locate {
 		t.Fatal("localisation non reprise")
+	}
+}
+
+func TestLocalisationSansGPS(t *testing.T) {
+	b := newBench(t)
+	token, err := b.store.AddDevice(store.Device{ID: "A", Label: "A", Groups: []uint16{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan := proto.Message{Type: proto.TypeScan, Scan: &proto.Scan{Wifi: []proto.Wifi{{MAC: "00:11:22:33:44:01", DBm: -50}, {MAC: "00:11:22:33:44:02", DBm: -60}}}}
+	a := b.connect("A", token, false)
+	if a.Welcome.Nearby {
+		t.Fatal("relevés demandés alors que l'option est désactivée")
+	}
+	a.send(scan)
+	a.send(proto.Message{Type: proto.TypeScan})
+	a.wait(proto.TypeError) // le premier relevé a donc été traité
+	if b.where.Get("A") != nil {
+		t.Fatal("position sans l'option")
+	}
+	if err := b.store.SetNearby(store.Nearby{Enabled: true, Key: "cle", MapKey: "carte", Monthly: 10}); err != nil {
+		t.Fatal(err)
+	}
+	a.send(proto.Message{Type: proto.TypeDuty}) // fait revoir la consigne sans attendre
+	if m := a.wait(proto.TypeLocate); !m.Locate || !m.Nearby {
+		t.Fatalf("consigne : %+v", m)
+	}
+	a.send(scan)
+	for range 200 {
+		if b.where.Get("A") != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if p := b.where.Get("A"); p == nil || p.Source != position.Google || p.Lat != 14.6 {
+		t.Fatalf("position : %+v", p)
+	}
+	if a = b.connect("A", token, false); !a.Welcome.Nearby {
+		t.Error("consigne absente de welcome")
 	}
 }
 

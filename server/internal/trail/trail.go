@@ -4,6 +4,7 @@ package trail
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -32,6 +33,7 @@ type line struct {
 	Lon      float64 `json:"lo"`
 	Accuracy float64 `json:"a"`
 	Speed    float64 `json:"s,omitempty"`
+	Source   string  `json:"o,omitempty"`
 }
 
 // Point est une position d'un trajet.
@@ -41,6 +43,7 @@ type Point struct {
 	Accuracy float64   `json:"accuracy"`
 	Speed    float64   `json:"speed,omitempty"`
 	At       time.Time `json:"at"`
+	Source   string    `json:"source,omitempty"` // vide : GPS
 }
 
 // Log implémente position.Recorder.
@@ -48,7 +51,8 @@ type Log struct {
 	dir  string
 	days func() int // durée de conservation, celle de l'historique
 	log  *slog.Logger
-	mu   sync.Mutex // une écriture à la fois : les lignes ne se mélangent pas
+	done map[string]bool // jours dont les positions de Google sont déjà effacées
+	mu   sync.Mutex      // une écriture à la fois : les lignes ne se mélangent pas
 }
 
 var _ position.Recorder = (*Log)(nil)
@@ -57,14 +61,14 @@ func Open(dir string, days func() int, log *slog.Logger) (*Log, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &Log{dir: dir, days: days, log: log}, nil
+	return &Log{dir: dir, days: days, log: log, done: map[string]bool{}}, nil
 }
 
 func round(v float64, n float64) float64 { return math.Round(v*n) / n }
 
 // Add ajoute une position au jour où elle a été mesurée.
 func (l *Log) Add(device string, p position.Position) {
-	raw, _ := json.Marshal(line{device, p.At.Unix(), round(p.Lat, 1e6), round(p.Lon, 1e6), math.Round(p.Accuracy), math.Round(p.Speed)})
+	raw, _ := json.Marshal(line{device, p.At.Unix(), round(p.Lat, 1e6), round(p.Lon, 1e6), math.Round(p.Accuracy), math.Round(p.Speed), p.Source})
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	f, err := os.OpenFile(l.path(p.At), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -115,7 +119,7 @@ func (l *Log) Points(device string, from, to time.Time) ([]Point, error) {
 			if at.Before(from) || at.After(to) {
 				continue
 			}
-			out = append(out, Point{p.Lat, p.Lon, p.Accuracy, p.Speed, at})
+			out = append(out, Point{p.Lat, p.Lon, p.Accuracy, p.Speed, at, p.Source})
 		}
 		err = scan.Err()
 		f.Close()
@@ -141,9 +145,11 @@ func quote(s string) string {
 	return string(raw)
 }
 
-// Purge efface les jours plus anciens que la durée de conservation.
+// Purge efface les jours plus anciens que la durée de conservation, et dans les autres les positions de
+// Google arrivées au bout de la leur.
 func (l *Log) Purge() {
 	limit := time.Now().UTC().AddDate(0, 0, -l.days()).Format(dayFormat)
+	google := time.Now().UTC().AddDate(0, 0, -position.GoogleDays).Format(dayFormat)
 	entries, err := os.ReadDir(l.dir)
 	if err != nil {
 		l.log.Error("trajets illisibles", "err", err)
@@ -151,7 +157,17 @@ func (l *Log) Purge() {
 	}
 	for _, e := range entries {
 		day, ok := strings.CutSuffix(e.Name(), ".jsonl")
-		if !ok || len(day) != len(dayFormat) || day >= limit {
+		if !ok || len(day) != len(dayFormat) {
+			continue
+		}
+		if day >= limit {
+			if day <= google && !l.done[day] {
+				if err := l.dropGoogle(filepath.Join(l.dir, e.Name())); err != nil {
+					l.log.Error("positions de Google non effacées", "jour", day, "err", err)
+				} else {
+					l.done[day] = true
+				}
+			}
 			continue
 		}
 		if err := os.Remove(filepath.Join(l.dir, e.Name())); err != nil {
@@ -160,6 +176,31 @@ func (l *Log) Purge() {
 		}
 		l.log.Info("trajets effacés", "jour", day)
 	}
+}
+
+// dropGoogle réécrit un jour sans les positions de Google, s'il y en a.
+func (l *Log) dropGoogle(path string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var keep []byte
+	for text := range bytes.Lines(raw) {
+		var p line
+		if json.Unmarshal(text, &p) == nil && p.Source == position.Google {
+			continue
+		}
+		keep = append(keep, text...)
+	}
+	if len(keep) == len(raw) {
+		return nil
+	}
+	if err := os.WriteFile(path+".tmp", keep, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }
 
 // Distances renvoie le chemin parcouru par chaque radio, en mètres, jour par jour de from à to compris
@@ -179,7 +220,7 @@ func (l *Log) Distances(from, to time.Time) (map[string]float64, error) {
 		for scan.Scan() {
 			var p line
 			if json.Unmarshal(scan.Bytes(), &p) == nil {
-				trips[p.Device] = append(trips[p.Device], Point{p.Lat, p.Lon, p.Accuracy, p.Speed, time.Unix(p.At, 0)})
+				trips[p.Device] = append(trips[p.Device], Point{p.Lat, p.Lon, p.Accuracy, p.Speed, time.Unix(p.At, 0), p.Source})
 			}
 		}
 		err = scan.Err()
@@ -195,13 +236,14 @@ func (l *Log) Distances(from, to time.Time) (map[string]float64, error) {
 	return out, nil
 }
 
-// Distance renvoie la longueur d'un trajet en mètres, sans les points trop imprécis qui le feraient zigzaguer.
+// Distance renvoie la longueur d'un trajet en mètres, sans les points trop imprécis, ou déduits des Wi-Fi
+// et des antennes, qui le feraient zigzaguer.
 func Distance(points []Point) float64 {
 	var total float64
 	var last *Point
 	for i := range points {
 		p := &points[i]
-		if p.Accuracy > 100 {
+		if p.Accuracy > 100 || p.Source != "" {
 			continue
 		}
 		if last != nil {

@@ -156,6 +156,10 @@ aside .heading { justify-content: space-between; }
 
 /* isolation : les boutons de la carte restent sous les fenêtres. */
 .map { height: max(22rem, calc(100vh - 15rem)); border: 1px solid var(--line); border-radius: 8px; isolation: isolate; font: inherit; }
+.google-credit { display: flex; align-items: baseline; gap: .5rem; padding: .1rem .4rem; background: rgb(255 255 255 / .85); color: #3c4043; font-size: .75rem; }
+.google-credit b { font-size: 1rem; font-weight: 500; }
+.usage { width: 100%; margin-top: .6rem; border-collapse: collapse; }
+.usage th, .usage td { padding: .25rem .4rem; text-align: left; border-bottom: 1px solid var(--line); }
 .map-note { display: flex; align-items: center; gap: .8rem; }
 .point { fill-opacity: 1; stroke: #fff; stroke-width: 2; fill: #55666e; }
 .point.fresh { fill: #1c7a45; }

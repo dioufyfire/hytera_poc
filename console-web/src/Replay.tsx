@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import { api, type Device, type TrackPoint } from './api'
-import { baseMap } from './Map'
+import { shown, useMap } from './ground'
+import { origin } from './Map'
 import { useAction } from './ui'
 
 const SPEEDS = [10, 60, 300, 1800] // fois plus vite que la réalité
@@ -18,7 +19,7 @@ function meters(a: TrackPoint, b: TrackPoint) {
 }
 
 function summary(points: TrackPoint[]) {
-  const precise = points.filter(p => p.accuracy <= PRECISE)
+  const precise = points.filter(p => p.accuracy <= PRECISE && !p.source)
   let distance = 0
   for (let i = 1; i < precise.length; i++) distance += meters(precise[i - 1]!, precise[i]!)
   const minutes = points.length > 1 ? Math.round((Date.parse(points.at(-1)!.at) - Date.parse(points[0]!.at)) / 60_000) : 0
@@ -26,38 +27,31 @@ function summary(points: TrackPoint[]) {
   return { distance, minutes, fastest }
 }
 
-type Props = { devices: Device[]; /** Radio choisie à l'ouverture. */ device?: string; onClose: () => void }
+type Props = { /** Clé de la carte Google ; absente : OpenStreetMap. */ googleKey?: string; devices: Device[]; /** Radio choisie à l'ouverture. */ device?: string; onClose: () => void }
 
 /** Rejeu du trajet d'une radio sur une journée, avec la carte et une lecture accélérée. */
-export function Replay({ devices, device: chosen, onClose }: Props) {
+export function Replay({ googleKey, devices, device: chosen, onClose }: Props) {
   const sorted = useMemo(() => [...devices].sort((a, b) => a.label.localeCompare(b.label, 'fr', { numeric: true })), [devices])
   const [device, setDevice] = useState(chosen ?? sorted[0]?.id ?? '')
   const [day, setDay] = useState(today)
   const [from, setFrom] = useState('00:00')
   const [to, setTo] = useState('23:59')
-  const [points, setPoints] = useState<TrackPoint[] | null>(null)
+  const [found, setFound] = useState<TrackPoint[] | null>(null)
   const [index, setIndex] = useState(0)
   const [speed, setSpeed] = useState(60)
   const [playing, setPlaying] = useState(false)
   const { busy, error, run } = useAction()
 
   const box = useRef<HTMLDivElement>(null)
-  const map = useRef<L.Map | null>(null)
-  const layer = useRef<L.LayerGroup | null>(null)
+  const { map, layer, ground } = useMap(box, googleKey)
+  const points = useMemo(() => found && found.filter(p => shown(p, ground)), [found, ground])
+  const secret = (found?.length ?? 0) - (points?.length ?? 0)
+  useEffect(() => { setIndex(0); setPlaying(false) }, [points])
   const cursor = useRef<L.CircleMarker | null>(null)
-
-  useEffect(() => {
-    const m = baseMap(box.current!)
-    map.current = m
-    layer.current = L.layerGroup().addTo(m)
-    return () => { m.remove() }
-  }, [])
 
   const load = () => run(async () => {
     setPlaying(false)
-    const found = await api.track(device, new Date(`${day}T${from}:00`), new Date(`${day}T${to}:59`))
-    setPoints(found)
-    setIndex(0)
+    setFound(await api.track(device, new Date(`${day}T${from}:00`), new Date(`${day}T${to}:59`)))
   })
 
   useEffect(() => { // le trajet entier
@@ -65,7 +59,7 @@ export function Replay({ devices, device: chosen, onClose }: Props) {
     group.clearLayers()
     cursor.current = null
     if (!points || points.length === 0) return
-    const line = points.filter(p => p.accuracy <= PRECISE).map(p => [p.lat, p.lon] as L.LatLngTuple)
+    const line = points.filter(p => p.accuracy <= PRECISE && !p.source).map(p => [p.lat, p.lon] as L.LatLngTuple)
     if (line.length > 1) L.polyline(line, { className: 'track', interactive: false }).addTo(group)
     const first = points[0]!, last = points.at(-1)!
     L.circleMarker([first.lat, first.lon], { radius: 7, className: 'point start' }).bindTooltip(`Départ, ${clock(first.at)}`).addTo(group)
@@ -79,7 +73,7 @@ export function Replay({ devices, device: chosen, onClose }: Props) {
     const p = points?.[index]
     if (!p || !cursor.current) return
     cursor.current.setLatLng([p.lat, p.lon])
-    cursor.current.setTooltipContent(`${clock(p.at)}${p.speed ? `, ${p.speed} km/h` : ''}`)
+    cursor.current.setTooltipContent(`${clock(p.at)}${p.speed ? `, ${p.speed} km/h` : ''}${p.source ? `, à ${Math.round(p.accuracy)} m près${origin(p)}` : ''}`)
   }, [points, index])
 
   useEffect(() => { // lecture : l'horloge du rejeu avance de speed secondes par seconde
@@ -114,6 +108,7 @@ export function Replay({ devices, device: chosen, onClose }: Props) {
       </form>
       {error && <p className="error" role="alert">{error}</p>}
       {points && points.length === 0 && <p className="note">Aucune position enregistrée pour cette radio sur cette période.</p>}
+      {secret > 0 && ground === 'osm' && <p className="note">{secret} {secret > 1 ? 'positions données par Google sont cachées' : 'position donnée par Google est cachée'} : la carte Google n'est pas affichée.</p>}
       {facts && points && (
         <div className="replay-controls">
           <button className="primary" onClick={() => {

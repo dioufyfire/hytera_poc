@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.location.Location
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.wifi.WifiManager
@@ -69,7 +70,11 @@ class PttService : Service(), ServerLink.Listener {
     private val sos by lazy { Sos(preferences) }
     private var sosHeld = false
     private var locate = false // demandé par le serveur
-    private val locator by lazy { Locator(this, ::positionChanged) }
+    private var nearby = false // de même : sans GPS, envoyer les Wi-Fi et antennes captés
+    private val locator by lazy { Locator(this, ::positionChanged, onFix = ::learnSurroundings, onNoFix = { scanSurroundings(null) }) }
+    private val surroundings by lazy { Surroundings(this, main) }
+    private var scanDue: Scan? = null // à envoyer avec le prochain keepalive
+    private var learnedAt = 0L
     private val batteryWatch by lazy { BatteryWatch(this) { batteryDue = true } }
     private val led by lazy { Led(this) }
     private val readTexts = mutableSetOf<Long>() // lus ici, même si le serveur ne le sait pas encore
@@ -191,6 +196,7 @@ class PttService : Service(), ServerLink.Listener {
         main.removeCallbacksAndMessages(null)
         talker?.stop()
         locator.close()
+        surroundings.close()
         tick.close()
         loneWorkerAlarm.close()
         link?.close()
@@ -301,6 +307,7 @@ class PttService : Service(), ServerLink.Listener {
                 val wanted = preferences.getInt(EXTRA_GROUP, 0)
                 (groups.firstOrNull { it.id == wanted } ?: groups.firstOrNull())?.let { link.send("join", it.id) }
                 locate = message.optBoolean("locate")
+                nearby = message.optBoolean("nearby")
                 val minutes = message.optInt("lone_worker")
                 preferences.edit().putInt(LONE_WORKER, minutes).apply()
                 updateLoneWorker()
@@ -318,6 +325,7 @@ class PttService : Service(), ServerLink.Listener {
             "update" -> message.optJSONObject("update")?.let { updater?.offer(it) }
             "locate" -> { // heures de service, SOS en cours
                 locate = message.optBoolean("locate")
+                nearby = message.optBoolean("nearby")
                 Log.i(TAG, "localisation ${if (locate) "demandee" else "coupee"} par le serveur")
                 updateLocator()
                 sendPosition()
@@ -526,6 +534,7 @@ class PttService : Service(), ServerLink.Listener {
         val link = link ?: return
         if (state.connection != Connection.CONNECTED) return
         if (positionDue) sendPosition()
+        sendScan()
         if (batteryDue) sendBattery()
         if (keepaliveMs == 0L) return // serveur ancien : il ne connaît pas keepalive, et ses pings gardent la connexion
         awake.briefly(KEEPALIVE_REPLY_MS + TRAFFIC_MS)
@@ -702,7 +711,7 @@ class PttService : Service(), ServerLink.Listener {
         if (state.connection == Connection.CONNECTED) link?.sendDuty(off)
         updateLoneWorker()
         updateLocator()
-        if (!off) sendPosition()
+        if (off) scanDue = null else sendPosition()
     }
 
     private fun updateLoneWorker() {
@@ -719,6 +728,32 @@ class PttService : Service(), ServerLink.Listener {
             locator.position()?.let { link?.sendPosition(it) }
             positionDue = false
         }
+    }
+
+    /** Le GPS n'a rien trouvé, ou [position] vient de lui : relève ce que la radio capte. */
+    private fun scanSurroundings(position: JSONObject?) {
+        if (!locate || !nearby) return
+        awake.briefly(Surroundings.WAIT_MS + TRAFFIC_MS)
+        surroundings.scan(position) {
+            scanDue = it
+            if (state.sos != SosState.NONE) sendScan()
+        }
+    }
+
+    /** De temps en temps, dit au serveur quels Wi-Fi entourent une position sûre : il les reconnaîtra sans GPS. */
+    private fun learnSurroundings(location: Location) {
+        val now = SystemClock.elapsedRealtime()
+        if (location.accuracy > LEARN_M || learnedAt != 0L && now - learnedAt < LEARN_MS || !nearby) return
+        learnedAt = now
+        scanSurroundings(locator.position())
+    }
+
+    private fun sendScan() {
+        val scan = scanDue ?: return
+        if (state.connection != Connection.CONNECTED) return // gardé pour la reconnexion
+        scanDue = null
+        val now = SystemClock.elapsedRealtime()
+        if (locate && nearby && now - scan.takenAt < SCAN_MAX_MS) link?.sendScan(scan.json(now))
     }
 
     private fun sendBattery() {
@@ -834,6 +869,9 @@ class PttService : Service(), ServerLink.Listener {
         private const val SCREEN_MS = 15_000L
         private const val HOT_MS = 120_000L // après la dernière parole : la suite de la conversation reste instantanée
         private const val TRAFFIC_MS = 3000L // éveillée après une réception, le temps de la traiter
+        private const val LEARN_M = 30f
+        private const val LEARN_MS = 15 * 60_000L
+        private const val SCAN_MAX_MS = 4 * 60_000L // plus ancien : le serveur n'en veut plus
         private const val HISTORY = 20 // messages lus que l'on peut relire depuis le menu
         private const val KEEPALIVE_REPLY_MS = 10_000L
         private const val LEGACY_KEEPALIVE_MS = 20_000L // serveur ancien : la radio ne dort pas

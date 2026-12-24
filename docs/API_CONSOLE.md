@@ -33,6 +33,8 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `PUT /api/zones/{id}` | les mêmes champs | remplace une zone (admin) |
 | `DELETE /api/zones/{id}` | | supprime une zone et ses alertes (admin) |
 | `PUT /api/rules` | `battery`, `offline`, `stop`, `speed`, `start`, `end`, `locate_on_duty` | seuils des alertes automatiques et heures de service (admin), voir plus bas |
+| `GET /api/nearby` | | localisation sans GPS : `enabled`, `monthly`, `reserve`, `has_key` et `has_map_key` (les clés ne sont jamais renvoyées), et `status` : demandes du mois `use` par radio, Wi-Fi appris `places`, heure `last` et erreur `error` de la dernière demande (admin) |
+| `PUT /api/nearby` | `enabled`, `key`, `map_key`, `monthly`, `reserve` | change ces réglages ; une clé vide garde la précédente (admin), voir « Localisation sans GPS » |
 | `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location`, `lone_worker` | ajoute une radio et renvoie son `token` (admin) |
 | `PUT /api/devices/{id}` | les mêmes champs, `id` ignoré | remplace les réglages d'une radio (admin) |
 | `POST /api/devices/{id}/token` | | renvoie un nouveau `token`, l'ancien est refusé (admin) |
@@ -59,7 +61,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 
 Personne ne peut changer ses propres droits ni supprimer son compte, et il reste toujours un administrateur. `operator` dans `state` donne les droits du compte connecté.
 
-Dans `state`, une radio dont la position est connue porte `position` : `lat`, `lon`, `accuracy` en mètres et `at`. `no_location` coupe le suivi de la radio et efface sa dernière position ; son trajet déjà enregistré reste jusqu'à la fin de la durée de conservation. `battery` donne de même `level` en pourcentage, `charging` et `at` ; ce niveau est oublié au redémarrage du serveur et revient quand la radio se reconnecte.
+Dans `state`, une radio dont la position est connue porte `position` : `lat`, `lon`, `accuracy` en mètres et `at`. Une position qui ne vient pas du GPS porte `source` : `wifi` (Wi-Fi situés par nos radios) ou `google`. `seen` est la dernière heure où la radio captait toujours la même chose, donc n'avait pas bougé. `no_location` coupe le suivi de la radio et efface sa dernière position ; son trajet déjà enregistré reste jusqu'à la fin de la durée de conservation. `battery` donne de même `level` en pourcentage, `charging` et `at` ; ce niveau est oublié au redémarrage du serveur et revient quand la radio se reconnecte.
 
 La console redemande `state` toutes les 2 secondes, et tout de suite après un message de `events`. Un changement s'applique tout de suite : les radios concernées sont coupées et se reconnectent avec leurs nouveaux réglages.
 
@@ -110,5 +112,28 @@ Dans `GET /api/history`, `id` est l'heure de début en millisecondes ; le donner
 - Chaque écoute d'un enregistrement est inscrite dans le journal du serveur.
 - Le jeton d'une radio n'est montré qu'à sa création. Le serveur n'en garde qu'une empreinte.
 - Chaque modification est inscrite dans le journal du serveur avec le nom de l'administrateur.
-- La page ne charge rien d'un autre site, sauf les images de la carte, demandées à `tile.openstreetmap.org`.
+- La page ne charge rien d'un autre site, sauf les images de la carte, demandées à `tile.openstreetmap.org`, ou à `tile.googleapis.com` quand la localisation sans GPS est activée.
 - Derrière un proxy, celui-ci doit remplir `X-Forwarded-For`, ce que Caddy fait par défaut.
+
+## Localisation sans GPS
+
+Désactivée par défaut. Une fois activée par un administrateur, une radio dont le GPS échoue envoie les Wi-Fi et antennes qu'elle capte (`scan`, voir PROTOCOLE.md). Le serveur cherche, dans l'ordre :
+
+1. la radio capte la même chose qu'avant : elle n'a pas bougé, sa position est seulement confirmée (`seen`) ;
+2. deux Wi-Fi au moins ont déjà été vus par une radio dont le GPS marchait : position `wifi`, gratuite ;
+3. sinon, une demande à l'API Geolocation de Google : position `google`.
+
+`monthly` borne les demandes par radio et par mois (temps universel), `reserve` en ajoute pendant un SOS. Une demande refusée ou sans réponse n'est pas comptée. Après un refus de la clé, le serveur attend une heure, ou un changement des réglages.
+
+Les conditions de Google imposent deux choses. Ses positions ne se montrent que sur une carte Google : `state.google_map` porte alors la clé de cette carte, et la console cache les positions `google` si la carte Google ne s'affiche pas. Et elles se gardent 30 jours au plus : le serveur les efface après 29 jours, des dernières positions comme des trajets, même si l'historique est gardé plus longtemps. Les copies de sauvegarde ne doivent donc pas être gardées plus de 30 jours, ou doivent exclure `tracks/` et `positions.json`.
+
+Les positions `wifi` et `google` ne lèvent pas d'alerte automatique et ne comptent pas dans le chemin parcouru.
+
+### Préparer les clés Google
+
+Dans un projet Google Cloud avec la facturation activée, activer « Geolocation API » et « Map Tiles API », puis créer deux clés :
+
+- clé du serveur : limitée à Geolocation API et à l'adresse IP du serveur ;
+- clé de la carte : limitée à Map Tiles API et au site de la console (`https://pocpro.exemple.com/*`). Elle est visible dans le navigateur, d'où cette limite.
+
+Fixer aussi un quota par jour sur chaque API : c'est la seule limite que Google applique lui-même. Tarifs relevés en décembre 2026 : Geolocation, 10 000 demandes gratuites par mois puis 5 $ les 1 000 ; images de carte (2D Map Tiles), 100 000 gratuites par mois puis 0,60 $ les 1 000. La part gratuite vaut par compte de facturation, pas par client.

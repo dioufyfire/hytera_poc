@@ -76,7 +76,11 @@ adb shell pm grant com.tenezis.pocpro android.permission.ACCESS_FINE_LOCATION
 adb shell settings put secure location_providers_allowed +gps
 ```
 
-Le GPS a besoin du ciel : à l'intérieur, la console garde la dernière position connue, avec son heure.
+Le GPS a besoin du ciel : à l'intérieur, la console garde la dernière position connue, avec son heure. Si l'administrateur a activé la localisation sans GPS, la radio relève alors les Wi-Fi et antennes autour d'elle. Pour qu'elle voie les Wi-Fi même quand son Wi-Fi est éteint, ce que fait aussi `provision.sh` :
+
+```bash
+adb shell settings put global wifi_scan_always_enabled 1
+```
 
 ## Code
 
@@ -87,6 +91,7 @@ Le GPS a besoin du ciel : à l'intérieur, la console garde la dernière positio
 - `BatteryWatch` : niveau de la batterie, envoyé à la console
 - `Led` : LED rouge clignotante hors connexion, verte pendant une communication
 - `Locator` : position GPS
+- `Surroundings` : Wi-Fi et antennes captés, quand le GPS échoue
 - `Updater` et `Owner` : mise à jour à distance
 - `MainActivity` et `PttState` : écran
 - `HardwareKeys` : touches de la PNC360S

@@ -6,6 +6,7 @@ import { Access } from './Access'
 import { AutoAlerts, RulesDialog } from './AutoAlerts'
 import { BatteryLevel } from './Batteries'
 import { logoUrl } from './brand'
+import { NearbyDialog } from './NearbyDialog'
 import { BrandDialog } from './BrandDialog'
 import { ConsoleDialog } from './ConsoleDialog'
 import { Dashboard } from './Dashboard'
@@ -37,7 +38,7 @@ type Open =
   | { kind: 'token'; id: string; token: string }
   | { kind: 'group'; group?: Group }
   | { kind: 'remove-group'; group: Group }
-  | { kind: 'password' | 'console' | 'texts' | 'recording' | 'brand' | 'rules' | 'background' }
+  | { kind: 'password' | 'console' | 'texts' | 'recording' | 'brand' | 'rules' | 'nearby' | 'background' }
 
 const SEEN = 'messages-vus' // dernier message vu, gardé par le navigateur
 
@@ -152,6 +153,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             {admin && <button onClick={() => setOpen({ kind: 'brand' })}>Personnalisation</button>}
             {admin && <button onClick={() => setOpen({ kind: 'console' })}>Voix de la console</button>}
             {admin && <button onClick={() => setOpen({ kind: 'rules' })}>Alertes automatiques</button>}
+            {admin && <button onClick={() => setOpen({ kind: 'nearby' })}>Localisation sans GPS</button>}
             {app && <button onClick={() => setOpen({ kind: 'background' })}>Écoute en arrière-plan</button>}
             <button onClick={() => setOpen({ kind: 'password' })}>Mot de passe</button>
             <button onClick={logout}>Se déconnecter</button>
@@ -249,10 +251,10 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             )}
           </div>
           {shownView === 'map' ? (
-            replay !== false ? <Replay devices={state.devices} device={replay || undefined} onClose={() => setReplay(false)} /> : (
+            replay !== false ? <Replay googleKey={state.google_map} devices={state.devices} device={replay || undefined} onClose={() => setReplay(false)} /> : (
               <>
                 {zoneDraft && <ZoneDrawBar draft={zoneDraft} groups={state.groups} refresh={refresh} onDraft={setZoneDraft} />}
-                <Map devices={mapDevices} zones={state.zones.filter(z => !hiddenZones.has(z.id) && z.id !== zoneDraft?.zone?.id)}
+                <Map googleKey={state.google_map} devices={mapDevices} zones={state.zones.filter(z => !hiddenZones.has(z.id) && z.id !== zoneDraft?.zone?.id)}
                   pois={state.pois.filter(p => !hiddenPois.has(p.id))} sos={sos} focus={focus} onReplay={() => { setZoneFrame(null); setReplay('') }}
                   draft={zoneDraft?.points} frame={zoneFrame}
                   onPick={zoneDraft ? (lat, lon) => setZoneDraft(d => d && addPoint(d, lat, lon))
@@ -333,6 +335,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
       {open?.kind === 'console' && <ConsoleDialog console={state.console} refresh={refresh} onClose={close} />}
       {newPoi && <POIDialog poi={{ name: '', ...newPoi }} refresh={refresh} onClose={() => setNewPoi(null)} />}
       {open?.kind === 'rules' && <RulesDialog rules={state.rules} refresh={refresh} onClose={close} />}
+      {open?.kind === 'nearby' && <NearbyDialog devices={state.devices} refresh={refresh} onClose={close} />}
       {open?.kind === 'recording' && <RecordingDialog recording={state.recording} refresh={refresh} onClose={close} />}
       {open?.kind === 'texts' && <TextsDialog console={state.console} refresh={refresh} onClose={close} />}
       {open?.kind === 'password' && <PasswordDialog onClose={close} />}

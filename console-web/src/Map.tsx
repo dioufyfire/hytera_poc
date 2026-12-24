@@ -1,13 +1,8 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-import type { Device, POI, Zone } from './api'
+import type { Device, POI, Position, Zone } from './api'
+import { shown, useMap } from './ground'
 
-// Les images de la carte viennent des serveurs d'OpenStreetMap, prévus pour un usage modéré. Avec beaucoup
-// d'utilisateurs, prendre un autre fournisseur ici et dans la politique de sécurité de static.go.
-const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
-const CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'
-const START: L.LatLngTuple = [14.7, -17.3] // Dakar, tant qu'aucune position n'est connue
 const STALE_MS = 5 * 60_000
 
 /** Âge d'une position, en mots. */
@@ -19,14 +14,11 @@ export function ago(at: string) {
   return `il y a ${Math.floor(minutes / 1440)} jours`
 }
 
-/** Carte vide avec le fond d'OpenStreetMap. */
-export function baseMap(box: HTMLElement) {
-  const m = L.map(box).setView(START, 11)
-  m.attributionControl.setPrefix(false)
-  // OpenStreetMap exige de savoir quel site affiche ses images : seul le domaine est transmis.
-  L.tileLayer(TILES, { maxZoom: 19, attribution: CREDIT, referrerPolicy: 'strict-origin-when-cross-origin' }).addTo(m)
-  return m
-}
+/** Dernière heure à laquelle la radio était à cette position. */
+export const lastAt = (p: Position) => p.seen ?? p.at
+
+/** D'où vient une position, si ce n'est pas du GPS. */
+export const origin = (p: Position) => p.source === 'google' ? ', d\'après Google Maps' : p.source === 'wifi' ? ', d\'après les Wi-Fi' : ''
 
 /** Dessine les zones sur une carte, avec leur nom. */
 export function drawZones(layer: L.LayerGroup, zones: Zone[]) {
@@ -39,6 +31,8 @@ export function drawZones(layer: L.LayerGroup, zones: Zone[]) {
 }
 
 type Props = {
+  /** Clé de la carte Google ; absente : OpenStreetMap. */
+  googleKey?: string
   devices: Device[]
   zones: Zone[]
   pois: POI[]
@@ -67,12 +61,11 @@ export function drawPOIs(layer: L.LayerGroup, pois: POI[]) {
 }
 
 /** Carte des dernières positions connues. */
-export function Map({ devices, zones, pois, onPick, sos, focus, onReplay, draft, frame }: Props) {
+export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onReplay, draft, frame }: Props) {
   const box = useRef<HTMLDivElement>(null)
-  const map = useRef<L.Map | null>(null)
-  const layer = useRef<L.LayerGroup | null>(null)
+  const { map, layer, ground } = useMap(box, googleKey)
   const framed = useRef(false)
-  const placed = devices.filter(d => d.position)
+  const placed = devices.filter(d => shown(d.position, ground))
 
   const showAll = () => {
     if (placed.length === 0) return
@@ -80,13 +73,9 @@ export function Map({ devices, zones, pois, onPick, sos, focus, onReplay, draft,
   }
 
   useEffect(() => {
-    const m = baseMap(box.current!)
-    map.current = m
-    layer.current = L.layerGroup().addTo(m)
     framed.current = false
-    m.on('click', e => pick.current?.(e.latlng.lat, e.latlng.lng))
-    return () => { m.remove() }
-  }, [])
+    map.current!.on('click', e => pick.current?.(e.latlng.lat, e.latlng.lng))
+  }, [googleKey])
   const pick = useRef(onPick)
   pick.current = onPick
   useEffect(() => { box.current!.classList.toggle('drawing', !!onPick) }, [onPick])
@@ -97,9 +86,9 @@ export function Map({ devices, zones, pois, onPick, sos, focus, onReplay, draft,
     drawPOIs(layer.current!, pois)
     for (const d of placed) {
       const p = d.position!
-      const kind = sos.has(d.id) ? 'sos' : d.online && Date.now() - Date.parse(p.at) < STALE_MS ? 'fresh' : 'stale'
+      const kind = sos.has(d.id) ? 'sos' : d.online && Date.now() - Date.parse(lastAt(p)) < STALE_MS ? 'fresh' : 'stale'
       const label = document.createElement('span') // un élément, pas du HTML : le nom est saisi à la main
-      label.textContent = `${d.label}, ${ago(p.at)}`
+      label.textContent = `${d.label}, ${ago(lastAt(p))}${origin(p)}`
       if (kind === 'sos' || p.accuracy > 30) {
         L.circle([p.lat, p.lon], { radius: p.accuracy, className: `zone ${kind}`, interactive: false }).addTo(layer.current!)
       }
@@ -115,7 +104,7 @@ export function Map({ devices, zones, pois, onPick, sos, focus, onReplay, draft,
       framed.current = true
       if (!focus) showAll()
     }
-  }, [devices, zones, pois, sos, draft])
+  }, [devices, zones, pois, sos, draft, ground, googleKey])
 
   useEffect(() => {
     if (frame && frame.points.length > 0) map.current!.fitBounds(L.latLngBounds(frame.points).pad(0.3), { maxZoom: 18 })
@@ -123,10 +112,11 @@ export function Map({ devices, zones, pois, onPick, sos, focus, onReplay, draft,
 
   useEffect(() => {
     const p = focus && devices.find(d => d.id === focus.id)?.position
-    if (p) map.current!.setView([p.lat, p.lon], 17)
-  }, [focus])
+    if (p && shown(p, ground)) map.current!.setView([p.lat, p.lon], p.accuracy > 200 ? 14 : 17)
+  }, [focus, ground])
 
-  const missing = devices.length - placed.length
+  const secret = ground === 'osm' ? devices.filter(d => d.position && !shown(d.position, ground)).length : 0
+  const missing = devices.filter(d => !d.position).length
   return (
     <>
       <div className="map" ref={box} aria-label="Carte des radios" />
@@ -134,6 +124,7 @@ export function Map({ devices, zones, pois, onPick, sos, focus, onReplay, draft,
         <button onClick={showAll} disabled={placed.length === 0}>Tout voir</button>
         <button onClick={onReplay}>Rejouer un trajet</button>
         {missing > 0 && `${missing} ${missing > 1 ? 'radios sans position connue' : 'radio sans position connue'}`}
+        {googleKey && ground === 'osm' && ` Carte Google indisponible${secret > 0 ? ` : ${secret} ${secret > 1 ? 'positions données' : 'position donnée'} par Google ${secret > 1 ? 'sont cachées' : 'est cachée'}` : ''}.`}
       </p>
     </>
   )
