@@ -97,6 +97,7 @@ export function useMap(box: RefObject<HTMLDivElement | null>, googleKey = '') {
     let over = false
     const m = L.map(box.current!).setView(START, 11)
     m.attributionControl.setPrefix(false)
+    m.createPane('names').style.zIndex = '590' // noms des lieux, sous les icônes des radios (600)
     map.current = m
     layer.current = L.layerGroup().addTo(m)
     const osm = () => {
