@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type Device, type DeviceSettings, type Group } from './api'
 import { Dialog } from './ui'
+import { USAGES, UsageIcon } from './Usage'
 
 type Common = { refresh: () => Promise<void>; onClose: () => void }
 type WithToken = Common & { onToken: (id: string, token: string) => void }
@@ -19,6 +20,7 @@ export function DeviceDialog({ device, groups, defaultGroup, refresh, onClose, o
     disabled: device?.disabled ?? false,
     no_location: device?.no_location ?? false,
     lone_worker: device?.lone_worker ?? 0,
+    usage: device?.usage ?? '',
   }))
   const set = (change: Partial<DeviceSettings>) => setForm(f => ({ ...f, ...change }))
 
@@ -42,6 +44,18 @@ export function DeviceDialog({ device, groups, defaultGroup, refresh, onClose, o
         Nom affiché
         <input value={form.label} onChange={e => set({ label: e.target.value })} required maxLength={40} autoComplete="off" />
       </label>
+      <fieldset>
+        <legend>Icône sur la carte</legend>
+        <div className="usages">
+          {Object.entries(USAGES).map(([usage, { name }]) => (
+            <label key={usage}>
+              <input type="radio" name="usage" checked={form.usage === usage} onChange={() => set({ usage })} />
+              <UsageIcon usage={usage} />
+              {name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <fieldset>
         <legend>Groupes autorisés</legend>
         {groups.map(g => (

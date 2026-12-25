@@ -13,6 +13,8 @@ export type DeviceSettings = {
   no_location: boolean
   /** Travailleur isolé : minutes entre deux appuis demandés, 0 : non. */
   lone_worker: number
+  /** Icône sur la carte, voir Usage.tsx ; vide : agent à pied. */
+  usage: string
 }
 
 export const PRIVATE_CALL = 0x8000

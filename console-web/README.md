@@ -36,6 +36,7 @@ Le serveur sert ensuite le résultat avec `ptt-server serve -console ../console-
 - `src/Logs.tsx` : journal du serveur en direct, pour les administrateurs
 - `src/Users.tsx` : comptes et droits, pour les administrateurs
 - `src/Map.tsx` : carte des positions, avec Leaflet
+- `src/Usage.tsx` : usages des radios et leurs icônes sur la carte
 - `src/ground.ts` : fond des cartes, OpenStreetMap ou Google
 - `src/NearbyDialog.tsx` : réglages de la localisation sans GPS
 - `src/voice.ts`, `src/VoiceBar.tsx`, `src/capture.worklet.js` : écoute et parole dans un groupe, avec WebCodecs

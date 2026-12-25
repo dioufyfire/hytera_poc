@@ -35,7 +35,7 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `PUT /api/rules` | `battery`, `offline`, `stop`, `speed`, `start`, `end`, `locate_on_duty` | seuils des alertes automatiques et heures de service (admin), voir plus bas |
 | `GET /api/nearby` | | localisation sans GPS : `enabled`, `monthly`, `reserve`, `has_key` et `has_map_key` (les clés ne sont jamais renvoyées), et `status` : demandes du mois `use` par radio, Wi-Fi appris `places`, heure `last` et erreur `error` de la dernière demande (admin) |
 | `PUT /api/nearby` | `enabled`, `key`, `map_key`, `monthly`, `reserve` | change ces réglages ; une clé vide garde la précédente (admin), voir « Localisation sans GPS » |
-| `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location`, `lone_worker` | ajoute une radio et renvoie son `token` (admin) |
+| `POST /api/devices` | `id`, `label`, `priority`, `groups`, `disabled`, `no_location`, `lone_worker`, `usage` | ajoute une radio et renvoie son `token` (admin) ; `usage` choisit son icône sur la carte : vide (agent), `car`, `moto`, `truck`, `bus`, `boat` ou `post` |
 | `PUT /api/devices/{id}` | les mêmes champs, `id` ignoré | remplace les réglages d'une radio (admin) |
 | `POST /api/devices/{id}/token` | | renvoie un nouveau `token`, l'ancien est refusé (admin) |
 | `DELETE /api/devices/{id}` | | supprime la radio (admin) |

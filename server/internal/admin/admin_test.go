@@ -779,3 +779,18 @@ func TestJournalDesAcces(t *testing.T) {
 	}
 	b.call("GET", "/api/audit?from=hier&to="+to, "", 400, nil)
 }
+
+// Changer l'icône d'une radio ne concerne que la console : la radio reste connectée.
+func TestUsageSansReconnexion(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	b.call("POST", "/api/devices", `{"id":"A","label":"Awa","groups":[1],"usage":"fusée"}`, 400, nil)
+	b.call("POST", "/api/devices", `{"id":"A","label":"Awa","groups":[1]}`, 201, nil)
+	p := b.connect("A")
+	b.call("PUT", "/api/devices/A", `{"label":"Awa","groups":[1],"usage":"moto"}`, 204, nil)
+	var got state
+	b.call("GET", "/api/state", "", 200, &got)
+	if got.Devices[0].Usage != "moto" || p.closed != "" {
+		t.Errorf("usage : %+v, coupée : %q", got.Devices[0], p.closed)
+	}
+}

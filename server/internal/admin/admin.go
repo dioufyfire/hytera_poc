@@ -184,6 +184,7 @@ type deviceState struct {
 	OffDuty    bool               `json:"off_duty"` // l'agent s'est mis hors service sur sa radio
 	Locating   bool               `json:"locating"` // localisation active maintenant (sinon : coupée, hors service ou hors des heures)
 	LoneWorker int                `json:"lone_worker"`
+	Usage      string             `json:"usage"`
 	Position   *position.Position `json:"position,omitempty"` // dernière connue
 	Battery    *battery.State     `json:"battery,omitempty"`  // dernier niveau annoncé
 }
@@ -228,7 +229,7 @@ func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 		}
 		v := deviceState{
 			ID: d.ID, Label: d.Label, Priority: d.Priority, Groups: d.Groups, Disabled: d.Disabled,
-			Online: ok, Group: s.Group, Talking: s.Talking, NoLocation: d.NoLocation, LoneWorker: d.LoneWorker, Battery: a.power.Get(d.ID),
+			Online: ok, Group: s.Group, Talking: s.Talking, NoLocation: d.NoLocation, LoneWorker: d.LoneWorker, Usage: d.Usage, Battery: a.power.Get(d.ID),
 			OffDuty: a.duty.Off(d.ID), Locating: a.duty.Locating(d),
 		}
 		if v.Locating {
@@ -251,6 +252,8 @@ type deviceInput struct {
 
 	NoLocation bool `json:"no_location"`
 	LoneWorker int  `json:"lone_worker"`
+
+	Usage string `json:"usage"`
 }
 
 type tokenReply struct {
@@ -264,7 +267,7 @@ func (a *API) addDevice(w http.ResponseWriter, r *http.Request, user string) err
 	}
 	token, err := a.store.AddDevice(store.Device{
 		ID: in.ID, Label: in.Label, Priority: in.Priority, Groups: in.Groups, Disabled: in.Disabled,
-		NoLocation: in.NoLocation, LoneWorker: in.LoneWorker,
+		NoLocation: in.NoLocation, LoneWorker: in.LoneWorker, Usage: in.Usage,
 	})
 	if err != nil {
 		return err
@@ -283,7 +286,7 @@ func (a *API) setDevice(w http.ResponseWriter, r *http.Request, user string) err
 	before, active := a.store.Settings(id)
 	err := a.store.SetDevice(store.Device{
 		ID: id, Label: in.Label, Priority: in.Priority, Groups: in.Groups, Disabled: in.Disabled,
-		NoLocation: in.NoLocation, LoneWorker: in.LoneWorker,
+		NoLocation: in.NoLocation, LoneWorker: in.LoneWorker, Usage: in.Usage,
 	})
 	if err != nil {
 		return err

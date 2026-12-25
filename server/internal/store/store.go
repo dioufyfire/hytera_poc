@@ -61,7 +61,12 @@ type Device struct {
 
 	NoLocation bool `json:"no_location,omitempty"` // position jamais demandée, même pendant un SOS
 	LoneWorker int  `json:"lone_worker,omitempty"` // travailleur isolé : minutes entre deux appuis demandés, 0 : non
+
+	Usage string `json:"usage,omitempty"` // icône sur la carte de la console, vide : agent à pied
 }
+
+// usages sont les icônes connues de la console, voir Usage.tsx. L'agent à pied est gardé vide.
+var usages = []string{"", "car", "moto", "truck", "bus", "boat", "post"}
 
 type Admin struct {
 	User     string `json:"user"`
@@ -209,6 +214,9 @@ func (d *Device) clean() error {
 	if d.LoneWorker != 0 && (d.LoneWorker < MinLoneWorker || d.LoneWorker > MaxLoneWorker) {
 		return InvalidError(fmt.Sprintf("travailleur isolé : de %d à %d minutes", MinLoneWorker, MaxLoneWorker))
 	}
+	if !slices.Contains(usages, d.Usage) {
+		return InvalidError("usage de la radio inconnu")
+	}
 	d.Groups = slices.Compact(slices.Sorted(slices.Values(d.Groups)))
 	if d.Groups == nil {
 		d.Groups = []uint16{}
@@ -306,7 +314,11 @@ func (s *Store) Settings(id string) (out Settings, ok bool) {
 	return out, true
 }
 
-func (s Settings) Equal(o Settings) bool { return reflect.DeepEqual(s, o) }
+// Equal dit si la radio peut garder ses réglages. L'usage ne sert qu'à la console : le changer ne la reconnecte pas.
+func (s Settings) Equal(o Settings) bool {
+	s.Device.Usage, o.Device.Usage = "", ""
+	return reflect.DeepEqual(s, o)
+}
 
 // --- Groupes ---
 
