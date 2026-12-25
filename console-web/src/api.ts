@@ -21,8 +21,9 @@ export const PRIVATE_CALL = 0x8000
  * Dernière position connue d'une radio ; accuracy est un rayon en mètres. source : absente pour le GPS, wifi pour
  * des Wi-Fi situés par nos radios, google pour l'API Geolocation, à ne montrer que sur une carte Google.
  * seen : dernière fois où la radio était encore au même endroit, d'après ce qu'elle capte.
+ * backup : avec google seulement, la dernière position d'une autre source, à montrer sans carte Google.
  */
-export type Position = { lat: number; lon: number; accuracy: number; at: string; source?: 'wifi' | 'google'; seen?: string }
+export type Position = { lat: number; lon: number; accuracy: number; at: string; source?: 'wifi' | 'google'; seen?: string; backup?: Position }
 
 /** Point d'un trajet ; speed en km/h quand la radio la connaît. */
 export type TrackPoint = Position & { speed?: number }
