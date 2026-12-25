@@ -70,7 +70,7 @@ export function NearbyDialog({ devices, refresh, onClose }: Props) {
           </table>
         )}
       </details>
-      <p className="note">Google reçoit les identifiants des Wi-Fi et des antennes, sans le nom ni le numéro de la radio. Prévenez les agents. Tant que l'option est active, la carte de la console est celle de Google ; ses positions sont effacées après 30 jours et ne déclenchent pas d'alerte de zone.</p>
+      <p className="note">Google reçoit les identifiants des Wi-Fi et des antennes, sans le nom ni le numéro de la radio. Prévenez les agents. Tant que l'option est active, la carte de la console est celle de Google ; ses positions sont effacées après 30 jours et ne déclenchent pas d'alerte de zone. Celles des Wi-Fi connus en déclenchent, après deux relevés de suite.</p>
     </Dialog>
   )
 }

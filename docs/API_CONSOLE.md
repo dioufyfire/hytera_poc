@@ -78,7 +78,7 @@ Le serveur les vérifie toutes les 15 secondes et les met dans `state.alerts`. U
 | `zone_in` | radio en ligne dans une zone interdite ; `zone` donne son nom | 0 |
 | `zone_out` | radio en ligne hors d'un site ; `zone` donne son nom | 0 |
 
-Les zones sont dans `state.zones` : `id`, `name`, `kind` (`forbidden` pour une zone interdite, `site` pour un site), `points`, la liste des coins `[latitude, longitude]` (de 3 à 50), et les radios surveillées, toutes si `all` est vrai, sinon celles autorisées dans un des `groups`. Une zone n'est vérifiée qu'avec une position de moins de 5 minutes, précise à 100 m ; sinon ses alertes restent comme elles sont. Supprimer un groupe le retire des zones, qui peuvent alors ne plus surveiller personne.
+Les zones sont dans `state.zones` : `id`, `name`, `kind` (`forbidden` pour une zone interdite, `site` pour un site), `points`, la liste des coins `[latitude, longitude]` (de 3 à 50), et les radios surveillées, toutes si `all` est vrai, sinon celles autorisées dans un des `groups`. Une zone n'est vérifiée qu'avec une position de moins de 5 minutes, précise à 100 m ; sinon ses alertes restent comme elles sont. Sans GPS, la règle est plus stricte : voir la localisation sans GPS. Supprimer un groupe le retire des zones, qui peuvent alors ne plus surveiller personne.
 
 `state.rules` donne les réglages. Un seuil à 0 coupe l'alerte. `start` et `end` (format `07:30`) limitent les alertes aux heures de service, et passent minuit si `end` est avant `start` ; vides, les alertes sont actives à toute heure. Par défaut, batterie à 15 % et hors ligne après 15 minutes. `locate_on_duty` à vrai coupe aussi la localisation en dehors des heures de service, sauf pendant un SOS.
 
@@ -127,7 +127,11 @@ Désactivée par défaut. Une fois activée par un administrateur, une radio don
 
 Les conditions de Google imposent deux choses. Ses positions ne se montrent que sur une carte Google : `state.google_map` porte alors la clé de cette carte, et la console cache les positions `google` si la carte Google ne s'affiche pas. Et elles se gardent 30 jours au plus : le serveur les efface après 29 jours, des dernières positions comme des trajets, même si l'historique est gardé plus longtemps. Les copies de sauvegarde ne doivent donc pas être gardées plus de 30 jours, ou doivent exclure `tracks/` et `positions.json`.
 
-Les positions `wifi` et `google` ne lèvent pas d'alerte automatique et ne comptent pas dans le chemin parcouru.
+Les positions `wifi` et `google` ne lèvent pas d'alerte d'arrêt ou de vitesse et ne comptent pas dans le chemin parcouru.
+
+Une position `wifi` précise à 100 m peut lever une alerte de zone, si deux relevés de suite (20 minutes d'écart au plus) placent tout le cercle d'incertitude du mauvais côté de la limite. L'alerte finit de même, avec tout le cercle du bon côté ; pour le retour sur un site, son centre suffit. Ces positions étant précises à 50 m au mieux, une zone interdite de moins de 100 m de large n'est donc surveillée que par le GPS.
+
+Une position `google` ne lève aucune alerte. Les [conditions de Google](https://cloud.google.com/maps-platform/terms) (3.2.3 c, copie du 27/10/2026) interdisent de créer un contenu à partir de ses réponses, et citent comme exemple le test d'un point dans un polygone avec l'API Places. L'API Geolocation n'est pas nommée : à faire confirmer par Google avant de changer cette règle.
 
 ### Préparer les clés Google
 

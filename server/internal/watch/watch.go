@@ -35,9 +35,10 @@ const (
 )
 
 const (
-	moveRadius = 100             // mètres : en deçà, la radio n'a pas bougé (précision du GPS)
-	fresh      = 5 * time.Minute // une position plus ancienne ne dit rien de la vitesse ni de l'arrêt
-	vague      = 100             // mètres : une position moins précise ne place pas la radio dans une zone
+	moveRadius = 100              // mètres : en deçà, la radio n'a pas bougé (précision du GPS)
+	fresh      = 5 * time.Minute  // une position plus ancienne ne dit rien de la vitesse ni de l'arrêt
+	vague      = 100              // mètres : une position moins précise ne place pas la radio dans une zone
+	follow     = 20 * time.Minute // au-delà, deux relevés de Wi-Fi ne se suivent plus ; sans GPS il en vient un toutes les 6 minutes
 )
 
 type Alert struct {
@@ -60,6 +61,12 @@ type anchor struct {
 	got      time.Time // et quand Check l'a vue pour la première fois
 }
 
+// around garde les deux derniers relevés d'une radio située par les Wi-Fi que nos radios ont appris.
+type around struct {
+	last, before *position.Position
+	got          time.Time // quand Check a vu le dernier
+}
+
 type Center struct {
 	store *store.Store
 	hub   *hub.Hub
@@ -73,6 +80,7 @@ type Center struct {
 	next     uint32
 	online   map[string]time.Time // dernière fois vue en ligne
 	anchors  map[string]anchor
+	arounds  map[string]around
 	watchers map[chan struct{}]bool
 	past     string // fichier des alertes finies, vide : aucun
 }
@@ -83,7 +91,7 @@ func (c *Center) Record(path string) { c.past = path }
 func New(st *store.Store, h *hub.Hub, where *position.Tracker, power *battery.Tracker, log *slog.Logger, now func() time.Time) *Center {
 	return &Center{
 		store: st, hub: h, where: where, power: power, log: log, now: now,
-		alerts: map[string]*Alert{}, online: map[string]time.Time{}, anchors: map[string]anchor{}, watchers: map[chan struct{}]bool{},
+		alerts: map[string]*Alert{}, online: map[string]time.Time{}, anchors: map[string]anchor{}, arounds: map[string]around{}, watchers: map[chan struct{}]bool{},
 	}
 }
 
@@ -110,8 +118,11 @@ func (c *Center) Check() {
 		if !d.NoLocation {
 			p = c.where.Get(d.ID)
 		}
+		wifi, wifiRecent := c.around(d.ID, p, now)
 		if p != nil && p.Source != "" {
-			p = nil // déduite des Wi-Fi ou des antennes : trop incertaine pour lever une alerte
+			// Trop incertaine pour la vitesse et l'arrêt. Une position de Google ne sert pas non plus aux zones :
+			// ses conditions interdisent de tirer un contenu de ses réponses, sans dire si une alerte en est un.
+			p = nil
 		}
 		recent := false
 		if p != nil {
@@ -154,17 +165,24 @@ func (c *Center) Check() {
 		if recent && rules.Speed > 0 {
 			check(Speed, on && p.Speed >= float64(rules.Speed), int(math.Round(p.Speed)))
 		}
-		if recent && on && p.Accuracy <= vague {
+		precise := recent && p.Accuracy <= vague
+		if on && (precise || wifiRecent) {
 			for _, z := range zones {
 				if !z.Concerns(d) {
 					continue
 				}
-				in := z.Contains(p.Lat, p.Lon)
 				kind := ZoneIn
 				if z.Kind == store.Site {
 					kind = ZoneOut
 				}
-				raise(fmt.Sprintf("%s/%s/%d", d.ID, kind, z.ID), kind, z.Name, in == (kind == ZoneIn), 0)
+				key := fmt.Sprintf("%s/%s/%d", d.ID, kind, z.ID)
+				if precise {
+					raise(key, kind, z.Name, z.Contains(p.Lat, p.Lon) == (kind == ZoneIn), 0)
+				} else if active, sure := wifi.breaks(z); sure {
+					raise(key, kind, z.Name, active, 0)
+				} else if c.alerts[key] != nil {
+					keep[key] = true
+				}
 			}
 		} else if on { // position douteuse un moment : les alertes de zone restent comme elles sont
 			for key, a := range c.alerts {
@@ -187,6 +205,49 @@ func (c *Center) Check() {
 	if changed {
 		c.publish()
 	}
+}
+
+// around ajoute aux relevés de la radio sa position p, si elle vient des Wi-Fi appris et qu'elle est nouvelle.
+// Renvoie faux si le dernier relevé est ancien. Toute autre position fait repartir de zéro.
+func (c *Center) around(device string, p *position.Position, now time.Time) (around, bool) {
+	if p == nil || p.Source != position.Wifi || p.Accuracy > vague {
+		delete(c.arounds, device)
+		return around{}, false
+	}
+	a := c.arounds[device]
+	if a.last == nil || latest(p).After(latest(a.last)) {
+		a = around{last: p, before: a.last, got: now}
+		if a.before != nil && latest(p).Sub(latest(a.before)) > follow {
+			a.before = nil
+		}
+		c.arounds[device] = a
+	}
+	return a, now.Sub(a.got) < fresh
+}
+
+// latest est la dernière heure à laquelle la radio était à la position p.
+func latest(p *position.Position) time.Time {
+	if p.Seen.After(p.At) {
+		return p.Seen
+	}
+	return p.At
+}
+
+// breaks dit si la radio enfreint la zone. sure est faux tant que les deux derniers relevés ne le disent pas
+// tous les deux : tout le cercle d'incertitude doit être du même côté de la limite. Seule exception, pour le
+// retour sur un site : son centre suffit, sinon l'alerte d'un site plus petit que le cercle ne finirait jamais.
+func (a around) breaks(z store.Zone) (active, sure bool) {
+	if a.last == nil || a.before == nil {
+		return false, false
+	}
+	in := z.Contains(a.last.Lat, a.last.Lon)
+	for _, p := range []*position.Position{a.last, a.before} {
+		clear := z.Edge(p.Lat, p.Lon) >= p.Accuracy
+		if z.Contains(p.Lat, p.Lon) != in || !clear && !(z.Kind == store.Site && in) {
+			return false, false
+		}
+	}
+	return in == (z.Kind == store.Forbidden), true
 }
 
 func (c *Center) write(a Alert) {
