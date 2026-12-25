@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"math"
 	"slices"
 )
 
@@ -48,6 +49,26 @@ func (z Zone) Contains(lat, lon float64) bool {
 		}
 	}
 	return in
+}
+
+// Edge est la distance en mètres d'un point à la limite de la zone, qu'il soit dedans ou dehors.
+func (z Zone) Edge(lat, lon float64) float64 {
+	const degree = 6371e3 * math.Pi / 180       // mètres par degré de latitude
+	flat := func(p [2]float64) (x, y float64) { // le point est l'origine ; la Terre est plate à cette échelle
+		return (p[1] - lon) * degree * math.Cos(lat*math.Pi/180), (p[0] - lat) * degree
+	}
+	nearest := math.Inf(1)
+	for i, j := 0, len(z.Points)-1; i < len(z.Points); j, i = i, i+1 {
+		ax, ay := flat(z.Points[j])
+		bx, by := flat(z.Points[i])
+		dx, dy := bx-ax, by-ay
+		t := 0.0
+		if length := dx*dx + dy*dy; length > 0 {
+			t = min(1, max(0, -(ax*dx+ay*dy)/length))
+		}
+		nearest = min(nearest, math.Hypot(ax+t*dx, ay+t*dy))
+	}
+	return nearest
 }
 
 func (d *data) checkZone(z *Zone) error {

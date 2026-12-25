@@ -189,3 +189,59 @@ func TestZones(t *testing.T) {
 		}
 	}
 }
+
+func TestZonesParWifi(t *testing.T) {
+	b := newBench(t, store.Rules{Stop: 5})
+	square := func(lat, lon, side float64) [][2]float64 {
+		return [][2]float64{{lat, lon}, {lat + side, lon}, {lat + side, lon + side}, {lat, lon + side}}
+	}
+	for _, z := range []store.Zone{
+		{Name: "Dépôt", Kind: store.Forbidden, Points: square(14.70, -17.45, 0.01), All: true}, // environ 1 km de côté
+		{Name: "Guérite", Kind: store.Site, Points: square(14.70, -17.45, 0.0005), All: true},  // environ 55 m
+	} {
+		if _, err := b.st.AddZone(z); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.connect()
+	see := func(source string, lat, lon, accuracy float64) {
+		b.clock = b.clock.Add(6 * time.Minute)
+		b.where.SetNearby("A", lat, lon, accuracy, source, b.clock)
+		b.Check()
+	}
+	wifi := func(lat, lon, accuracy float64) { see(position.Wifi, lat, lon, accuracy) }
+	const depotLat, depotLon = 14.705, -17.445
+	const siteLat, siteLon = 14.70025, -17.44975 // au milieu de la guérite, au bord du dépôt
+
+	for range 3 {
+		see(position.Google, depotLat, depotLon, 20) // jamais avec Google
+	}
+	b.expect()
+	wifi(depotLat, depotLon, 60)
+	b.expect() // un seul relevé
+	b.after(time.Minute)
+	b.expect() // le même, revu
+	b.clock = b.clock.Add(5 * time.Minute)
+	b.where.Confirm("A", b.clock) // deuxième relevé, au même endroit
+	b.Check()
+	b.expect(ZoneOut, ZoneIn) // la plus récente d'abord
+	b.after(10 * time.Minute) // plus rien de récent : les alertes restent
+	b.expect(ZoneOut, ZoneIn) // la plus récente d'abord
+
+	wifi(siteLat, siteLon, 60)
+	b.expect(ZoneOut, ZoneIn)  // la plus récente d'abord
+	wifi(siteLat, siteLon, 60) // revenue sur le site ; toujours peut-être dans le dépôt
+	b.expect(ZoneIn)
+	wifi(14.75, -17.40, 60)
+	see(position.Google, 14.75, -17.40, 20) // coupe la suite de relevés
+	wifi(14.75, -17.40, 60)
+	b.expect(ZoneIn)
+	wifi(14.75, -17.40, 150) // trop vague, de même
+	wifi(14.75, -17.40, 60)
+	b.expect(ZoneIn)
+	b.clock = b.clock.Add(time.Hour)
+	wifi(14.75, -17.40, 60) // trop longtemps après
+	b.expect(ZoneIn)
+	wifi(14.75, -17.40, 60)
+	b.expect(ZoneOut)
+}
