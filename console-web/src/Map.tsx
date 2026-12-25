@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import type { Device, POI, Position, Zone } from './api'
+import { gather } from './gather'
 import { shown, useMap, visible } from './ground'
 import { usageSvg } from './Usage'
 
@@ -27,7 +28,7 @@ export function drawZones(layer: L.LayerGroup, zones: Zone[]) {
     const name = document.createElement('span') // un élément, pas du HTML : le nom est saisi à la main
     name.textContent = z.name
     L.polygon(z.points, { className: `area ${z.kind}`, interactive: false }).addTo(layer)
-      .bindTooltip(name, { permanent: true, direction: 'center', className: `area-name ${z.kind}` })
+      .bindTooltip(name, { permanent: true, pane: 'names', direction: 'center', className: `area-name ${z.kind}` })
   }
 }
 
@@ -57,16 +58,50 @@ export function drawPOIs(layer: L.LayerGroup, pois: POI[]) {
     const name = document.createElement('span')
     name.textContent = p.name
     L.marker([p.lat, p.lon], { icon: L.divIcon({ className: 'poi-marker', html: '<i class="poi-pin"></i>', iconSize: [14, 14] }), interactive: false, keyboard: false })
-      .bindTooltip(name, { permanent: true, direction: 'right', offset: [8, 0], className: 'poi-name' }).addTo(layer)
+      .bindTooltip(name, { permanent: true, pane: 'names', direction: 'right', offset: [8, 0], className: 'poi-name' }).addTo(layer)
   }
 }
 
-type Pin = { marker: L.Marker; look: string }
+type Placed = Device & { position: Position }
+/** Icône posée sur la carte : une radio, ou un groupe de radios superposées. */
+type Pin = { marker: L.Marker; look: string; members: Placed[] }
 
-/** Icône d'une radio : son usage, sur un rond qui prend la couleur de son état. */
-const pinIcon = (kind: string, usage: string) => {
-  const size = kind === 'sos' ? 38 : 30
-  return L.divIcon({ className: `radio-pin ${kind}`, html: usageSvg(usage), iconSize: [size, size] })
+const SLOT = 34 // pixels entre deux icônes au même endroit
+const LISTED = 12 // radios nommées dans la bulle d'un groupe
+
+const kindOf = (d: Placed, sos: Set<string>) =>
+  sos.has(d.id) ? 'sos' : d.online && Date.now() - Date.parse(lastAt(d.position)) < STALE_MS ? 'fresh' : 'stale'
+
+const describe = (d: Placed) => `${d.label}, ${ago(lastAt(d.position))}${origin(d.position)}`
+
+/** Rond qui prend la couleur de l'état, avec l'usage de la radio ou le nombre de radios. */
+const pinIcon = (kind: string, inside: string, group: boolean, slot: number) => {
+  const size = kind === 'sos' ? 38 : group ? 36 : 30
+  return L.divIcon({
+    className: `radio-pin ${kind}${group ? ' group' : ''}`, html: inside,
+    iconSize: [size, size], iconAnchor: [size / 2 - SLOT * slot, size / 2],
+  })
+}
+
+/** Texte de la bulle : des éléments, pas du HTML, car les noms sont saisis à la main. */
+function bubble(members: Placed[], sos: Set<string>) {
+  const box = document.createElement('div')
+  if (members.length === 1) {
+    box.textContent = describe(members[0]!)
+    return box
+  }
+  const title = document.createElement('b')
+  title.textContent = `${members.length} radios`
+  const list = document.createElement('ul')
+  for (const d of members.slice(0, LISTED)) {
+    const line = document.createElement('li')
+    line.className = kindOf(d, sos)
+    line.textContent = describe(d)
+    list.append(line)
+  }
+  box.append(title, list)
+  if (members.length > LISTED) box.append(`et ${members.length - LISTED} de plus`)
+  return box
 }
 
 /** Carte des dernières positions connues. */
@@ -76,16 +111,12 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
   const framed = useRef(false)
   // Les radios gardent leur point d'une mise à jour à l'autre, sinon la bulle ouverte au survol se fermerait.
   const pins = useRef<Record<string, Pin>>({})
-  // Radio dont la bulle reste ouverte sans survol, jusqu'à un appui ailleurs : il n'y a pas de survol sur un écran tactile.
-  const held = useRef('')
-  const hold = (id: string) => {
-    held.current = id
-    for (const [other, { marker }] of Object.entries(pins.current)) {
-      if (other === id) marker.openTooltip()
-      else if (!marker.getTooltip()?.options.permanent) marker.closeTooltip()
-    }
-  }
-  const placed = devices.flatMap(d => {
+  // Icône dont la bulle reste ouverte sans survol, jusqu'à un appui ailleurs : il n'y a pas de survol sur un écran tactile.
+  const [held, setHeld] = useState('')
+  const holding = useRef(held)
+  holding.current = held
+  const [zoom, setZoom] = useState(0) // les groupes dépendent du zoom
+  const placed: Placed[] = devices.flatMap(d => {
     const position = visible(d.position, ground)
     return position ? [{ ...d, position }] : []
   })
@@ -98,7 +129,11 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
   useEffect(() => {
     framed.current = false
     pins.current = {} // la carte vient d'être refaite
-    map.current!.on('click', e => { if (!(e.originalEvent.target as Element).closest('.radio-pin')) hold('') })
+    map.current!.on('click', e => { if (!(e.originalEvent.target as Element).closest('.radio-pin')) setHeld('') })
+    map.current!.on('zoomend', () => {
+      setZoom(map.current!.getZoom())
+      setHeld(h => h.startsWith('+') ? '' : h) // les groupes ont changé
+    })
     map.current!.on('click', e => pick.current?.(e.latlng.lat, e.latlng.lng))
   }, [googleKey])
   const pick = useRef(onPick)
@@ -109,39 +144,58 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
     layer.current!.clearLayers()
     drawZones(layer.current!, zones)
     drawPOIs(layer.current!, pois)
-    for (const [id, { marker }] of Object.entries(pins.current)) {
-      if (placed.some(d => d.id === id)) continue
+    const m = map.current!
+    const pixel = (z: number) => (d: Placed) => m.project([d.position.lat, d.position.lon], z)
+    const spots = gather(placed, pixel(m.getZoom()), [d => sos.has(d.id), d => d.id === held])
+    const keyOf = (members: Placed[]) => (members.length > 1 ? '+' : '') + members[0]!.id
+    const keys = new Set(spots.map(s => keyOf(s.members)))
+    for (const [key, { marker }] of Object.entries(pins.current)) {
+      if (keys.has(key)) continue
       marker.remove()
-      delete pins.current[id]
+      delete pins.current[key]
     }
-    for (const d of placed) {
-      const p = d.position
-      const kind = sos.has(d.id) ? 'sos' : d.online && Date.now() - Date.parse(lastAt(p)) < STALE_MS ? 'fresh' : 'stale'
-      const label = document.createElement('span') // un élément, pas du HTML : le nom est saisi à la main
-      label.textContent = `${d.label}, ${ago(lastAt(p))}${origin(p)}`
-      if (kind === 'sos' || p.accuracy > 30) {
-        L.circle([p.lat, p.lon], { radius: p.accuracy, className: `zone ${kind}`, interactive: false }).addTo(layer.current!)
+    for (const { members, slot } of spots) {
+      const d = members[0]!, p = d.position, key = keyOf(members), group = members.length > 1
+      const kinds = members.map(d => kindOf(d, sos))
+      const kind = kinds.find(k => k !== 'stale') ?? 'stale' // un groupe est vert dès qu'une de ses radios l'est
+      // Dans un groupe, seul le plus grand cercle : superposés, ils cacheraient la carte.
+      const vague = members.reduce((a, b) => b.position.accuracy > a.position.accuracy ? b : a).position
+      if (kind === 'sos' || vague.accuracy > 30) {
+        L.circle([vague.lat, vague.lon], { radius: vague.accuracy, className: `zone ${kind}`, interactive: false }).addTo(layer.current!)
       }
-      const look = `${kind} ${d.usage}`
-      let pin = pins.current[d.id]
+      const inside = group ? String(members.length) : usageSvg(d.usage)
+      const look = `${kind} ${slot} ${inside}`
+      let pin = pins.current[key]
       if (!pin) {
         // bubblingMouseEvents : pendant le dessin d'une zone, un clic sur une radio place aussi un coin.
-        const marker = L.marker([p.lat, p.lon], { icon: pinIcon(kind, d.usage), riseOnHover: true, bubblingMouseEvents: true }).addTo(map.current!)
+        const marker = L.marker([p.lat, p.lon], { icon: pinIcon(kind, inside, group, slot), riseOnHover: true, bubblingMouseEvents: true }).addTo(m)
+        marker.on('click', () => {
+          const inGroup = pins.current[key]?.members ?? []
+          const deepest = Math.min(m.getMaxZoom(), 20) // sans fond, la carte n'a pas de limite
+          const apart = inGroup.length > 1 && gather(inGroup, pixel(deepest)).length > 1
+          if (!apart) setHeld(key) // une radio, ou des radios que le zoom ne séparera pas : la bulle les nomme
+          else if (!pick.current) m.fitBounds(L.latLngBounds(inGroup.map(d => [d.position.lat, d.position.lon])).pad(0.3), { maxZoom: deepest })
+        })
         // Un appui peut être suivi d'un mouseout, qui ferme la bulle.
-        marker.on('click', () => hold(d.id)).on('mouseout', () => setTimeout(() => { if (held.current === d.id) marker.openTooltip() }))
-        pin = pins.current[d.id] = { marker, look: '' }
+        marker.on('mouseout', () => setTimeout(() => { if (holding.current === key) marker.openTooltip() }))
+        pin = pins.current[key] = { marker, look: '', members }
       }
+      pin.members = members
       const { marker } = pin
+      const label = bubble(members, sos)
       marker.setLatLng([p.lat, p.lon])
       if (pin.look !== look) {
         pin.look = look
         const open = marker.getTooltip()?.isOpen()
-        marker.unbindTooltip().setIcon(pinIcon(kind, d.usage)).setZIndexOffset(kind === 'sos' ? 20_000 : 1000)
+        marker.unbindTooltip().setIcon(pinIcon(kind, inside, group, slot)).setZIndexOffset(kind === 'sos' ? 20_000 : 1000)
         // Le texte d'une radio en détresse reste affiché ; les autres se lisent au survol, au clavier ou d'un appui.
-        marker.bindTooltip(label, { permanent: kind === 'sos', direction: 'top', offset: [0, kind === 'sos' ? -18 : -14], className: kind })
+        // Deux détresses au même endroit : un texte au-dessus, l'autre en dessous.
+        const below = kind === 'sos' && slot % 2 === 1
+        const away = kind === 'sos' ? 18 : group ? 17 : 14
+        marker.bindTooltip(label, { permanent: kind === 'sos', direction: below ? 'bottom' : 'top', offset: [SLOT * slot, below ? away : -away], className: kind })
         if (open) marker.openTooltip()
       } else marker.setTooltipContent(label)
-      marker.getElement()?.setAttribute('aria-label', label.textContent)
+      marker.getElement()?.setAttribute('aria-label', group ? `${members.length} radios : ${members.map(d => d.label).join(', ')}` : describe(d))
     }
     if (draft && draft.length > 0) {
       L.polygon(draft, { className: 'area draft', interactive: false }).addTo(layer.current!)
@@ -151,7 +205,14 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
       framed.current = true
       if (!focus) showAll()
     }
-  }, [devices, zones, pois, sos, draft, ground, googleKey])
+  }, [devices, zones, pois, sos, draft, ground, googleKey, zoom, held])
+
+  useEffect(() => { // après le dessin : la radio choisie vient peut-être de sortir d'un groupe
+    for (const [key, { marker }] of Object.entries(pins.current)) {
+      if (key === held) marker.openTooltip()
+      else if (!marker.getTooltip()?.options.permanent) marker.closeTooltip()
+    }
+  }, [held])
 
   useEffect(() => {
     if (frame && frame.points.length > 0) map.current!.fitBounds(L.latLngBounds(frame.points).pad(0.3), { maxZoom: 18 })
@@ -161,7 +222,7 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
     const p = focus && visible(devices.find(d => d.id === focus.id)?.position, ground)
     if (!p) return
     map.current!.setView([p.lat, p.lon], p.accuracy > 200 ? 14 : 17)
-    hold(focus!.id)
+    setHeld(focus!.id)
   }, [focus, ground])
 
   const secret = ground === 'osm' ? devices.filter(d => d.position && !shown(d.position, ground)) : []
