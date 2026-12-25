@@ -56,3 +56,33 @@ func TestPositionsDeGoogle(t *testing.T) {
 		t.Error("seule la position de Google de plus de 29 jours doit être effacée")
 	}
 }
+
+func TestPositionDeSecours(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	path := filepath.Join(t.TempDir(), "positions.json")
+	p := Open(path, log)
+	old := time.Now().AddDate(0, 0, -GoogleDays-1)
+	p.Set("A", proto.Position{Lat: 1, Age: 3600})
+	p.SetNearby("A", 2, 0, 40, Google, time.Now().Add(-30*time.Minute))
+	p.SetNearby("A", 3, 0, 40, Google, time.Now().Add(-20*time.Minute))
+	p.Save()
+	p = Open(path, log)
+	if got := p.Get("A"); got.Lat != 3 || got.Backup == nil || got.Backup.Lat != 1 || got.Backup.Backup != nil {
+		t.Fatalf("la dernière position GPS doit rester en secours : %+v", got)
+	}
+	p.Set("A", proto.Position{Lat: 4, Age: 1500}) // GPS arrivé en retard, mais plus récent que le secours
+	if got := p.Get("A"); got.Lat != 3 || got.Backup.Lat != 4 {
+		t.Errorf("secours non mis à jour : %+v", got)
+	}
+	p.Set("A", proto.Position{Lat: 5})
+	if got := p.Get("A"); got.Lat != 5 || got.Backup != nil {
+		t.Errorf("une position GPS récente n'a pas besoin de secours : %+v", got)
+	}
+
+	p.SetNearby("B", 6, 0, 10, Wifi, old.Add(-time.Hour))
+	p.SetNearby("B", 7, 0, 40, Google, old)
+	p.Purge()
+	if got := p.Get("B"); got == nil || got.Lat != 6 || got.Source != Wifi {
+		t.Errorf("le secours doit remplacer la position de Google effacée : %+v", got)
+	}
+}

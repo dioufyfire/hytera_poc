@@ -34,6 +34,10 @@ type Position struct {
 
 	Source string    `json:"source,omitempty"` // vide : GPS ; sinon Wifi ou Google
 	Seen   time.Time `json:"seen,omitzero"`    // la radio était encore au même endroit, d'après les Wi-Fi ou antennes captés
+
+	// Backup est la dernière position qui ne vient pas de Google, gardée tant que celle-ci en vient : la console
+	// la montre quand elle ne peut pas afficher de carte Google.
+	Backup *Position `json:"backup,omitempty"`
 }
 
 // Tracker tient les positions en mémoire et les enregistre de temps en temps, dans un fichier à part :
@@ -105,13 +109,26 @@ func (t *Tracker) add(device string, next Position) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if old, ok := t.last[device]; !ok || !next.At.Before(old.At) {
-		if ok && next.At.Equal(old.At) {
-			next.Seen = old.Seen // la même, renvoyée à une reconnexion
+	old, ok := t.last[device]
+	if ok && next.At.Before(old.At) {
+		if old.Source == Google && next.Source != Google && (old.Backup == nil || !next.At.Before(old.Backup.At)) {
+			old.Backup = &next
+			t.last[device] = old
+			t.changed = true
 		}
-		t.last[device] = next
-		t.changed = true
+		return
 	}
+	if ok && next.At.Equal(old.At) {
+		next.Seen = old.Seen // la même, renvoyée à une reconnexion
+	}
+	if ok && next.Source == Google {
+		next.Backup = old.Backup
+		if old.Source != Google {
+			next.Backup = &old
+		}
+	}
+	t.last[device] = next
+	t.changed = true
 }
 
 // Get renvoie la dernière position d'une radio, nil si elle est inconnue.
@@ -136,14 +153,19 @@ func (t *Tracker) Forget(device string) {
 	}
 }
 
-// Purge efface les positions de Google arrivées au bout de leur durée de conservation.
+// Purge efface les positions de Google arrivées au bout de leur durée de conservation. La position de secours,
+// s'il y en a une, reprend la place.
 func (t *Tracker) Purge() {
 	limit := time.Now().AddDate(0, 0, -GoogleDays)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for device, p := range t.last {
 		if p.Source == Google && p.At.Before(limit) {
-			delete(t.last, device)
+			if p.Backup != nil {
+				t.last[device] = *p.Backup
+			} else {
+				delete(t.last, device)
+			}
 			t.changed = true
 		}
 	}

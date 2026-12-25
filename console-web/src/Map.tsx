@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import type { Device, POI, Position, Zone } from './api'
-import { shown, useMap } from './ground'
+import { shown, useMap, visible } from './ground'
 
 const STALE_MS = 5 * 60_000
 
@@ -65,11 +65,14 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
   const box = useRef<HTMLDivElement>(null)
   const { map, layer, ground } = useMap(box, googleKey)
   const framed = useRef(false)
-  const placed = devices.filter(d => shown(d.position, ground))
+  const placed = devices.flatMap(d => {
+    const position = visible(d.position, ground)
+    return position ? [{ ...d, position }] : []
+  })
 
   const showAll = () => {
     if (placed.length === 0) return
-    map.current?.fitBounds(L.latLngBounds(placed.map(d => [d.position!.lat, d.position!.lon])).pad(0.2), { maxZoom: 16 })
+    map.current?.fitBounds(L.latLngBounds(placed.map(d => [d.position.lat, d.position.lon])).pad(0.2), { maxZoom: 16 })
   }
 
   useEffect(() => {
@@ -85,7 +88,7 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
     drawZones(layer.current!, zones)
     drawPOIs(layer.current!, pois)
     for (const d of placed) {
-      const p = d.position!
+      const p = d.position
       const kind = sos.has(d.id) ? 'sos' : d.online && Date.now() - Date.parse(lastAt(p)) < STALE_MS ? 'fresh' : 'stale'
       const label = document.createElement('span') // un élément, pas du HTML : le nom est saisi à la main
       label.textContent = `${d.label}, ${ago(lastAt(p))}${origin(p)}`
@@ -100,7 +103,7 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
       L.polygon(draft, { className: 'area draft', interactive: false }).addTo(layer.current!)
       for (const p of draft) L.circleMarker(p, { radius: 4, className: 'vertex', interactive: false }).addTo(layer.current!)
     }
-    if (!framed.current && placed.length > 0) {
+    if (!framed.current && placed.length > 0 && ground !== 'wait') { // sinon, les positions de Google resteraient hors du cadre
       framed.current = true
       if (!focus) showAll()
     }
@@ -111,11 +114,13 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
   }, [frame])
 
   useEffect(() => {
-    const p = focus && devices.find(d => d.id === focus.id)?.position
-    if (p && shown(p, ground)) map.current!.setView([p.lat, p.lon], p.accuracy > 200 ? 14 : 17)
+    const p = focus && visible(devices.find(d => d.id === focus.id)?.position, ground)
+    if (p) map.current!.setView([p.lat, p.lon], p.accuracy > 200 ? 14 : 17)
   }, [focus, ground])
 
-  const secret = ground === 'osm' ? devices.filter(d => d.position && !shown(d.position, ground)).length : 0
+  const secret = ground === 'osm' ? devices.filter(d => d.position && !shown(d.position, ground)) : []
+  const older = secret.filter(d => d.position!.backup), absent = secret.filter(d => !d.position!.backup)
+  const names = (list: Device[]) => list.map(d => d.label).join(', ')
   const missing = devices.filter(d => !d.position).length
   return (
     <>
@@ -123,8 +128,11 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
       <p className="note map-note">
         <button onClick={showAll} disabled={placed.length === 0}>Tout voir</button>
         <button onClick={onReplay}>Rejouer un trajet</button>
-        {missing > 0 && `${missing} ${missing > 1 ? 'radios sans position connue' : 'radio sans position connue'}`}
-        {googleKey && ground === 'osm' && ` Carte Google indisponible${secret > 0 ? ` : ${secret} ${secret > 1 ? 'positions données' : 'position donnée'} par Google ${secret > 1 ? 'sont cachées' : 'est cachée'}` : ''}.`}
+        {missing > 0 && `${missing} ${missing > 1 ? 'radios sans position connue' : 'radio sans position connue'}.`}
+        {googleKey && ground === 'osm' && ' Carte Google indisponible.'}
+        {secret.length > 0 && ' La dernière position donnée par Google ne peut être montrée que sur sa carte.'}
+        {older.length > 0 && ` À leur position précédente : ${names(older)}.`}
+        {absent.length > 0 && ` Sans point : ${names(absent)}.`}
       </p>
     </>
   )

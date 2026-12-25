@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import type { Position } from './api'
 
 // Les images de la carte viennent des serveurs d'OpenStreetMap, prévus pour un usage modéré. Avec beaucoup
 // d'utilisateurs, prendre un autre fournisseur ici et dans la politique de sécurité de static.go.
@@ -86,7 +87,7 @@ async function googleLayer(m: L.Map, key: string, stopped: () => boolean, failed
 
 /**
  * Prépare une carte vide dans box, avec son fond. googleKey vide : OpenStreetMap. Si Google ne répond pas, la carte
- * revient à OpenStreetMap ; les positions données par Google doivent alors être cachées : voir shown.
+ * revient à OpenStreetMap ; les positions données par Google doivent alors être cachées : voir shown et visible.
  */
 export function useMap(box: RefObject<HTMLDivElement | null>, googleKey = '') {
   const map = useRef<L.Map | null>(null)
@@ -115,3 +116,6 @@ export function useMap(box: RefObject<HTMLDivElement | null>, googleKey = '') {
 
 /** Une position donnée par Google ne se montre que sur une carte Google : ce sont ses conditions. */
 export const shown = (p: { source?: string } | undefined, ground: Ground) => !!p && (p.source !== 'google' || ground === 'google')
+
+/** La position à montrer sur ce fond : la dernière, ou celle de secours si la dernière vient de Google. */
+export const visible = (p: Position | undefined, ground: Ground) => shown(p, ground) ? p : p?.backup
