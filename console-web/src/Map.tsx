@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import type { Device, POI, Position, Zone } from './api'
 import { shown, useMap, visible } from './ground'
+import { usageSvg } from './Usage'
 
 const STALE_MS = 5 * 60_000
 
@@ -60,11 +61,30 @@ export function drawPOIs(layer: L.LayerGroup, pois: POI[]) {
   }
 }
 
+type Pin = { marker: L.Marker; look: string }
+
+/** Icône d'une radio : son usage, sur un rond qui prend la couleur de son état. */
+const pinIcon = (kind: string, usage: string) => {
+  const size = kind === 'sos' ? 38 : 30
+  return L.divIcon({ className: `radio-pin ${kind}`, html: usageSvg(usage), iconSize: [size, size] })
+}
+
 /** Carte des dernières positions connues. */
 export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onReplay, draft, frame }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const { map, layer, ground } = useMap(box, googleKey)
   const framed = useRef(false)
+  // Les radios gardent leur point d'une mise à jour à l'autre, sinon la bulle ouverte au survol se fermerait.
+  const pins = useRef<Record<string, Pin>>({})
+  // Radio dont la bulle reste ouverte sans survol, jusqu'à un appui ailleurs : il n'y a pas de survol sur un écran tactile.
+  const held = useRef('')
+  const hold = (id: string) => {
+    held.current = id
+    for (const [other, { marker }] of Object.entries(pins.current)) {
+      if (other === id) marker.openTooltip()
+      else if (!marker.getTooltip()?.options.permanent) marker.closeTooltip()
+    }
+  }
   const placed = devices.flatMap(d => {
     const position = visible(d.position, ground)
     return position ? [{ ...d, position }] : []
@@ -77,6 +97,8 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
 
   useEffect(() => {
     framed.current = false
+    pins.current = {} // la carte vient d'être refaite
+    map.current!.on('click', e => { if (!(e.originalEvent.target as Element).closest('.radio-pin')) hold('') })
     map.current!.on('click', e => pick.current?.(e.latlng.lat, e.latlng.lng))
   }, [googleKey])
   const pick = useRef(onPick)
@@ -87,6 +109,11 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
     layer.current!.clearLayers()
     drawZones(layer.current!, zones)
     drawPOIs(layer.current!, pois)
+    for (const [id, { marker }] of Object.entries(pins.current)) {
+      if (placed.some(d => d.id === id)) continue
+      marker.remove()
+      delete pins.current[id]
+    }
     for (const d of placed) {
       const p = d.position
       const kind = sos.has(d.id) ? 'sos' : d.online && Date.now() - Date.parse(lastAt(p)) < STALE_MS ? 'fresh' : 'stale'
@@ -95,9 +122,26 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
       if (kind === 'sos' || p.accuracy > 30) {
         L.circle([p.lat, p.lon], { radius: p.accuracy, className: `zone ${kind}`, interactive: false }).addTo(layer.current!)
       }
-      L.circleMarker([p.lat, p.lon], { radius: kind === 'sos' ? 11 : 8, className: `point ${kind}` })
-        .bindTooltip(label, { permanent: true, direction: 'top', offset: [0, -8], className: kind })
-        .addTo(layer.current!)
+      const look = `${kind} ${d.usage}`
+      let pin = pins.current[d.id]
+      if (!pin) {
+        // bubblingMouseEvents : pendant le dessin d'une zone, un clic sur une radio place aussi un coin.
+        const marker = L.marker([p.lat, p.lon], { icon: pinIcon(kind, d.usage), riseOnHover: true, bubblingMouseEvents: true }).addTo(map.current!)
+        // Un appui peut être suivi d'un mouseout, qui ferme la bulle.
+        marker.on('click', () => hold(d.id)).on('mouseout', () => setTimeout(() => { if (held.current === d.id) marker.openTooltip() }))
+        pin = pins.current[d.id] = { marker, look: '' }
+      }
+      const { marker } = pin
+      marker.setLatLng([p.lat, p.lon])
+      if (pin.look !== look) {
+        pin.look = look
+        const open = marker.getTooltip()?.isOpen()
+        marker.unbindTooltip().setIcon(pinIcon(kind, d.usage)).setZIndexOffset(kind === 'sos' ? 20_000 : 1000)
+        // Le texte d'une radio en détresse reste affiché ; les autres se lisent au survol, au clavier ou d'un appui.
+        marker.bindTooltip(label, { permanent: kind === 'sos', direction: 'top', offset: [0, kind === 'sos' ? -18 : -14], className: kind })
+        if (open) marker.openTooltip()
+      } else marker.setTooltipContent(label)
+      marker.getElement()?.setAttribute('aria-label', label.textContent)
     }
     if (draft && draft.length > 0) {
       L.polygon(draft, { className: 'area draft', interactive: false }).addTo(layer.current!)
@@ -115,7 +159,9 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
 
   useEffect(() => {
     const p = focus && visible(devices.find(d => d.id === focus.id)?.position, ground)
-    if (p) map.current!.setView([p.lat, p.lon], p.accuracy > 200 ? 14 : 17)
+    if (!p) return
+    map.current!.setView([p.lat, p.lon], p.accuracy > 200 ? 14 : 17)
+    hold(focus!.id)
   }, [focus, ground])
 
   const secret = ground === 'osm' ? devices.filter(d => d.position && !shown(d.position, ground)) : []
