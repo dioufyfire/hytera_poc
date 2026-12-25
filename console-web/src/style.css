@@ -180,6 +180,8 @@ form .usages label:not(.check):has(:checked) { border-color: var(--accent); back
 .usages label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .usages input { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; }
 .usages svg { flex: none; width: 1.4rem; height: 1.4rem; }
+.leaflet-tooltip.folded { display: none; }
+.fan { stroke: #1f2a2e; stroke-width: 2; stroke-opacity: .6; }
 .zone { fill-opacity: .12; stroke: none; fill: #55666e; }
 .point.start { fill: #1c7a45; }
 .point.end { fill: #55666e; }
