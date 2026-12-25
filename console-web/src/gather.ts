@@ -37,3 +37,23 @@ export function gather<T>(items: T[], at: (item: T) => Point, alone: ((item: T) 
   }
   return spots
 }
+
+const SPACING = 36 // pixels entre deux icônes de l'éventail
+
+/**
+ * Places de n icônes écartées autour d'un point, en pixels, sur un ou plusieurs cercles. beside : quelque chose se
+ * trouve juste à gauche, l'éventail s'ouvre alors en bas à droite.
+ */
+export function fanOut(n: number, beside: boolean): Point[] {
+  const out: Point[] = []
+  const arc = beside ? Math.PI * 0.6 : 2 * Math.PI
+  for (let radius = 48; out.length < n; radius += SPACING) {
+    const room = Math.floor(arc * radius / SPACING) + (beside ? 1 : 0)
+    const count = Math.min(room, n - out.length)
+    for (let i = 0; i < count; i++) {
+      const angle = beside ? arc * i / Math.max(count - 1, 1) : arc * i / count - Math.PI / 2
+      out.push({ x: radius * Math.cos(angle), y: radius * Math.sin(angle) })
+    }
+  }
+  return out
+}

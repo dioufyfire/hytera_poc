@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import type { Device, POI, Position, Zone } from './api'
-import { gather } from './gather'
+import { fanOut, gather } from './gather'
 import { shown, useMap, visible } from './ground'
 import { usageSvg } from './Usage'
 
@@ -113,6 +113,7 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
   const pins = useRef<Record<string, Pin>>({})
   // Icône dont la bulle reste ouverte sans survol, jusqu'à un appui ailleurs : il n'y a pas de survol sur un écran tactile.
   const [held, setHeld] = useState('')
+  const [fan, setFan] = useState<string[]>([]) // radios d'un groupe écartées en éventail
   const holding = useRef(held)
   holding.current = held
   const [zoom, setZoom] = useState(0) // les groupes dépendent du zoom
@@ -129,10 +130,10 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
   useEffect(() => {
     framed.current = false
     pins.current = {} // la carte vient d'être refaite
-    map.current!.on('click', e => { if (!(e.originalEvent.target as Element).closest('.radio-pin')) setHeld('') })
+    map.current!.on('click', e => { if (!(e.originalEvent.target as Element).closest('.radio-pin')) { setHeld(''); setFan([]) } })
     map.current!.on('zoomend', () => {
       setZoom(map.current!.getZoom())
-      setHeld(h => h.startsWith('+') ? '' : h) // les groupes ont changé
+      setFan([]) // les groupes ont changé
     })
     map.current!.on('click', e => pick.current?.(e.latlng.lat, e.latlng.lng))
   }, [googleKey])
@@ -146,35 +147,51 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
     drawPOIs(layer.current!, pois)
     const m = map.current!
     const pixel = (z: number) => (d: Placed) => m.project([d.position.lat, d.position.lon], z)
-    const spots = gather(placed, pixel(m.getZoom()), [d => sos.has(d.id), d => d.id === held])
+    const spots = gather(placed, pixel(m.getZoom()), [d => sos.has(d.id), d => d.id === held && !fan.includes(d.id)])
     const keyOf = (members: Placed[]) => (members.length > 1 ? '+' : '') + members[0]!.id
-    const keys = new Set(spots.map(s => keyOf(s.members)))
+    // Ce qui se dessine : les radios seules, les groupes, et les radios du groupe ouvert en éventail autour de lui.
+    const drawn = spots.flatMap(({ members, slot }) => {
+      const p = members[0]!.position
+      const spot = { members, slot, at: L.latLng(p.lat, p.lon), open: false, from: null as L.LatLng | null }
+      if (members.length === 1 || !members.some(d => d.id === fan[0])) return [spot]
+      const center = m.project(spot.at).add([SLOT * slot, 0])
+      const around = fanOut(members.length, slot > 0).map(o => m.unproject(center.add([o.x, o.y])))
+      return [{ ...spot, open: true }, ...members.map((d, i) => ({ members: [d], slot: 0, at: around[i]!, open: false, from: m.unproject(center) }))]
+    })
+    const keys = new Set(drawn.map(s => keyOf(s.members)))
     for (const [key, { marker }] of Object.entries(pins.current)) {
       if (keys.has(key)) continue
       marker.remove()
       delete pins.current[key]
     }
-    for (const { members, slot } of spots) {
-      const d = members[0]!, p = d.position, key = keyOf(members), group = members.length > 1
+    for (const { members, slot, at, open, from } of drawn) {
+      const d = members[0]!, key = keyOf(members), group = members.length > 1
       const kinds = members.map(d => kindOf(d, sos))
       const kind = kinds.find(k => k !== 'stale') ?? 'stale' // un groupe est vert dès qu'une de ses radios l'est
       // Dans un groupe, seul le plus grand cercle : superposés, ils cacheraient la carte.
       const vague = members.reduce((a, b) => b.position.accuracy > a.position.accuracy ? b : a).position
-      if (kind === 'sos' || vague.accuracy > 30) {
+      if (from) { // relie la radio écartée à son groupe
+        L.polyline([from, at], { className: 'fan', interactive: false }).addTo(layer.current!)
+      } else if (kind === 'sos' || vague.accuracy > 30) {
         L.circle([vague.lat, vague.lon], { radius: vague.accuracy, className: `zone ${kind}`, interactive: false }).addTo(layer.current!)
       }
       const inside = group ? String(members.length) : usageSvg(d.usage)
-      const look = `${kind} ${slot} ${inside}`
+      const look = `${kind} ${slot} ${open} ${!!from} ${inside}`
       let pin = pins.current[key]
       if (!pin) {
         // bubblingMouseEvents : pendant le dessin d'une zone, un clic sur une radio place aussi un coin.
-        const marker = L.marker([p.lat, p.lon], { icon: pinIcon(kind, inside, group, slot), riseOnHover: true, bubblingMouseEvents: true }).addTo(m)
+        const marker = L.marker(at, { icon: pinIcon(kind, inside, group, slot), riseOnHover: true, bubblingMouseEvents: true }).addTo(m)
         marker.on('click', () => {
-          const inGroup = pins.current[key]?.members ?? []
+          const inGroup = pins.current[key]!.members
+          if (inGroup.length === 1) return setHeld(key)
+          if (pick.current) return
           const deepest = Math.min(m.getMaxZoom(), 20) // sans fond, la carte n'a pas de limite
-          const apart = inGroup.length > 1 && gather(inGroup, pixel(deepest)).length > 1
-          if (!apart) setHeld(key) // une radio, ou des radios que le zoom ne séparera pas : la bulle les nomme
-          else if (!pick.current) m.fitBounds(L.latLngBounds(inGroup.map(d => [d.position.lat, d.position.lon])).pad(0.3), { maxZoom: deepest })
+          if (gather(inGroup, pixel(deepest)).length > 1) {
+            m.fitBounds(L.latLngBounds(inGroup.map(d => [d.position.lat, d.position.lon])).pad(0.3), { maxZoom: deepest })
+          } else { // au même endroit, le zoom ne les séparera pas
+            setHeld('')
+            setFan(f => inGroup.some(d => d.id === f[0]) ? [] : inGroup.map(d => d.id))
+          }
         })
         // Un appui peut être suivi d'un mouseout, qui ferme la bulle.
         marker.on('mouseout', () => setTimeout(() => { if (holding.current === key) marker.openTooltip() }))
@@ -183,17 +200,18 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
       pin.members = members
       const { marker } = pin
       const label = bubble(members, sos)
-      marker.setLatLng([p.lat, p.lon])
+      marker.setLatLng(at)
       if (pin.look !== look) {
         pin.look = look
-        const open = marker.getTooltip()?.isOpen()
-        marker.unbindTooltip().setIcon(pinIcon(kind, inside, group, slot)).setZIndexOffset(kind === 'sos' ? 20_000 : 1000)
+        const wasOpen = marker.getTooltip()?.isOpen()
+        marker.unbindTooltip().setIcon(pinIcon(kind, inside, group, slot)).setZIndexOffset(kind === 'sos' ? 20_000 : open || from ? 10_000 : 1000)
         // Le texte d'une radio en détresse reste affiché ; les autres se lisent au survol, au clavier ou d'un appui.
+        // La bulle d'un groupe ouvert est cachée : elle couvrirait l'éventail.
         // Deux détresses au même endroit : un texte au-dessus, l'autre en dessous.
         const below = kind === 'sos' && slot % 2 === 1
         const away = kind === 'sos' ? 18 : group ? 17 : 14
-        marker.bindTooltip(label, { permanent: kind === 'sos', direction: below ? 'bottom' : 'top', offset: [SLOT * slot, below ? away : -away], className: kind })
-        if (open) marker.openTooltip()
+        marker.bindTooltip(label, { permanent: kind === 'sos', direction: below ? 'bottom' : 'top', offset: [SLOT * slot, below ? away : -away], className: open ? 'folded' : kind })
+        if (wasOpen) marker.openTooltip()
       } else marker.setTooltipContent(label)
       marker.getElement()?.setAttribute('aria-label', group ? `${members.length} radios : ${members.map(d => d.label).join(', ')}` : describe(d))
     }
@@ -205,7 +223,7 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
       framed.current = true
       if (!focus) showAll()
     }
-  }, [devices, zones, pois, sos, draft, ground, googleKey, zoom, held])
+  }, [devices, zones, pois, sos, draft, ground, googleKey, zoom, held, fan])
 
   useEffect(() => { // après le dessin : la radio choisie vient peut-être de sortir d'un groupe
     for (const [key, { marker }] of Object.entries(pins.current)) {
@@ -222,6 +240,7 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
     const p = focus && visible(devices.find(d => d.id === focus.id)?.position, ground)
     if (!p) return
     map.current!.setView([p.lat, p.lon], p.accuracy > 200 ? 14 : 17)
+    setFan([])
     setHeld(focus!.id)
   }, [focus, ground])
 
