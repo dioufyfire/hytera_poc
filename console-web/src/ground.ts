@@ -1,4 +1,4 @@
-// Fond des cartes : OpenStreetMap, ou Google quand la localisation sans GPS est activée.
+// Fond des cartes : OpenStreetMap, ou Google quand il faut montrer une position donnée par Google.
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -17,22 +17,38 @@ export type Ground = 'osm' | 'google' | 'wait'
 type Session = { session: string; expiry: number }
 const sessions: Record<string, Promise<Session> | undefined> = {} // par clé, commune à toutes les cartes de la page
 
+// La session (deux semaines environ) fait partie de l'adresse des images, qui sont payantes. Le navigateur la garde
+// d'une visite à l'autre : il retrouve ainsi les images que Google lui permet de garder.
+const SAVED = 'carte-google'
+const sharp = () => devicePixelRatio > 1
+function savedSession(): Session | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVED) ?? 'null')
+    return s && s.sharp === sharp() && typeof s.session === 'string' && s.expiry - Date.now() > 60_000 ? { session: s.session, expiry: s.expiry } : null
+  } catch { return null }
+}
+function save(s: Session) {
+  try { localStorage.setItem(SAVED, JSON.stringify({ ...s, sharp: sharp() })) } catch { /* navigation privée */ }
+}
+
 // La clé est limitée au site de la console : Google doit savoir quel site demande. Seul le domaine est transmis.
 const site: RequestInit = { referrerPolicy: 'strict-origin-when-cross-origin' }
 
 async function createSession(key: string): Promise<Session> {
-  const sharp = devicePixelRatio > 1
   const response = await fetch(`${GOOGLE}/v1/createSession?key=${encodeURIComponent(key)}`, {
     ...site, method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10_000),
-    body: JSON.stringify({ mapType: 'roadmap', language: 'fr-FR', region: 'SN', ...(sharp && { scale: 'scaleFactor2x', highDpi: true }) }),
+    body: JSON.stringify({ mapType: 'roadmap', language: 'fr-FR', region: 'SN', ...(sharp() && { scale: 'scaleFactor2x', highDpi: true }) }),
   })
   if (!response.ok) throw new Error(`carte Google : ${response.status}`)
   const reply = await response.json()
-  return { session: reply.session, expiry: Number(reply.expiry) * 1000 }
+  const session = { session: reply.session, expiry: Number(reply.expiry) * 1000 }
+  save(session)
+  return session
 }
 
-async function openSession(key: string): Promise<Session> {
-  const known = await sessions[key]?.catch(() => null)
+/** fresh : ne pas reprendre la session gardée, que Google a refusée. */
+async function openSession(key: string, fresh = false): Promise<Session> {
+  const known = fresh ? null : await sessions[key]?.catch(() => null) ?? savedSession()
   if (known && known.expiry - Date.now() > 60_000) return known
   const next = createSession(key)
   sessions[key] = next
@@ -46,19 +62,22 @@ async function googleLayer(m: L.Map, key: string, stopped: () => boolean, failed
   if (stopped()) return
   const address = () => `${GOOGLE}/v1/2dtiles/{z}/{x}/{y}?${query(session)}`
   const tiles = L.tileLayer(address(), { maxZoom: 20, referrerPolicy: 'strict-origin-when-cross-origin' }).addTo(m)
-  let loaded = false, renewing = false
+  let loaded = false, renewing = false, retried = false
   tiles.on('tileload', () => { loaded = true })
   tiles.on('tileerror', async () => {
     if (stopped() || renewing) return
-    if (session.expiry - Date.now() > 60_000) { // pas une session finie : clé retirée ou quota atteint
-      if (!loaded) { tiles.remove(); credits.remove(); failed() }
-      return
-    }
+    const over = session.expiry - Date.now() <= 60_000
+    if (!over && loaded) return // une image manquée, ou le quota atteint
+    const giveUp = () => { if (!stopped()) { tiles.remove(); credits.remove(); failed() } }
+    if (!over && retried) return giveUp() // clé retirée ou quota atteint
     renewing = true
     try {
-      session = await openSession(key)
+      if (!over) retried = true // la session gardée ne vaut peut-être plus rien : clé changée
+      session = await openSession(key, !over)
       if (!stopped()) tiles.setUrl(address())
-    } catch { /* nouvel essai à la prochaine image */ }
+    } catch {
+      if (!over) giveUp() // sinon, nouvel essai à la prochaine image
+    }
     renewing = false
   })
 
@@ -86,16 +105,28 @@ async function googleLayer(m: L.Map, key: string, stopped: () => boolean, failed
 }
 
 /**
+ * La clé Google, seulement s'il y a une position de Google à montrer : le reste du temps, la carte est celle
+ * d'OpenStreetMap, gratuite. Une fois chargée, la carte Google reste jusqu'à la fermeture de l'onglet : en changer à
+ * chaque position gênerait la lecture.
+ */
+export function useGoogleKey(key: string | undefined, needed: boolean) {
+  const [used, setUsed] = useState(needed)
+  if (needed && !used) setUsed(true)
+  return used || needed ? key : undefined
+}
+
+/**
  * Prépare une carte vide dans box, avec son fond. googleKey vide : OpenStreetMap. Si Google ne répond pas, la carte
  * revient à OpenStreetMap ; les positions données par Google doivent alors être cachées : voir shown et visible.
  */
 export function useMap(box: RefObject<HTMLDivElement | null>, googleKey = '') {
   const map = useRef<L.Map | null>(null)
   const layer = useRef<L.LayerGroup | null>(null)
+  const view = useRef<{ center: L.LatLng; zoom: number } | null>(null) // gardée quand le fond change
   const [ground, setGround] = useState<Ground>(googleKey ? 'wait' : 'osm')
   useEffect(() => {
     let over = false
-    const m = L.map(box.current!).setView(START, 11)
+    const m = L.map(box.current!).setView(view.current?.center ?? START, view.current?.zoom ?? 11)
     m.attributionControl.setPrefix(false)
     m.createPane('names').style.zIndex = '590' // noms des lieux, sous les icônes des radios (600)
     map.current = m
@@ -110,7 +141,11 @@ export function useMap(box: RefObject<HTMLDivElement | null>, googleKey = '') {
       setGround('wait')
       googleLayer(m, googleKey, () => over, osm).then(() => { if (!over) setGround(g => g === 'wait' ? 'google' : g) }, osm)
     } else osm()
-    return () => { over = true; m.remove() }
+    return () => {
+      over = true
+      view.current = { center: m.getCenter(), zoom: m.getZoom() }
+      m.remove()
+    }
   }, [googleKey])
   return { map, layer, ground }
 }

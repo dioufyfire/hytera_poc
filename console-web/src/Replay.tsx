@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import { api, type Device, type TrackPoint } from './api'
-import { shown, useMap } from './ground'
+import { shown, useGoogleKey, useMap } from './ground'
 import { origin } from './Map'
 import { useAction } from './ui'
 
@@ -30,7 +30,7 @@ function summary(points: TrackPoint[]) {
 type Props = { /** Clé de la carte Google ; absente : OpenStreetMap. */ googleKey?: string; devices: Device[]; /** Radio choisie à l'ouverture. */ device?: string; onClose: () => void }
 
 /** Rejeu du trajet d'une radio sur une journée, avec la carte et une lecture accélérée. */
-export function Replay({ googleKey, devices, device: chosen, onClose }: Props) {
+export function Replay({ googleKey: mapKey, devices, device: chosen, onClose }: Props) {
   const sorted = useMemo(() => [...devices].sort((a, b) => a.label.localeCompare(b.label, 'fr', { numeric: true })), [devices])
   const [device, setDevice] = useState(chosen ?? sorted[0]?.id ?? '')
   const [day, setDay] = useState(today)
@@ -43,6 +43,7 @@ export function Replay({ googleKey, devices, device: chosen, onClose }: Props) {
   const { busy, error, run } = useAction()
 
   const box = useRef<HTMLDivElement>(null)
+  const googleKey = useGoogleKey(mapKey, !!found?.some(p => p.source === 'google'))
   const { map, layer, ground } = useMap(box, googleKey)
   const points = useMemo(() => found && found.filter(p => shown(p, ground)), [found, ground])
   const secret = (found?.length ?? 0) - (points?.length ?? 0)
