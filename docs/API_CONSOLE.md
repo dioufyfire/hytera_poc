@@ -125,7 +125,7 @@ Désactivée par défaut. Une fois activée par un administrateur, une radio don
 
 `monthly` borne les demandes par radio et par mois (temps universel), `reserve` en ajoute pendant un SOS. Une demande refusée ou sans réponse n'est pas comptée. Après un refus de la clé, le serveur attend une heure, ou un changement des réglages.
 
-Les conditions de Google imposent deux choses. Ses positions ne se montrent que sur une carte Google : `state.google_map` porte alors la clé de cette carte, et la console cache les positions `google` si la carte Google ne s'affiche pas. Et elles se gardent 30 jours au plus : le serveur les efface après 29 jours, des dernières positions comme des trajets, même si l'historique est gardé plus longtemps. Les copies de sauvegarde ne doivent donc pas être gardées plus de 30 jours, ou doivent exclure `tracks/` et `positions.json`.
+Les conditions de Google imposent deux choses. Ses positions ne se montrent que sur une carte Google : `state.google_map` porte alors la clé de cette carte, et la console cache les positions `google` si la carte Google ne s'affiche pas. Comme les images de cette carte sont payantes, la console ne la charge que si une radio a une position `google` ; sinon elle garde OpenStreetMap. Et elles se gardent 30 jours au plus : le serveur les efface après 29 jours, des dernières positions comme des trajets, même si l'historique est gardé plus longtemps. Les copies de sauvegarde ne doivent donc pas être gardées plus de 30 jours, ou doivent exclure `tracks/` et `positions.json`.
 
 Les positions `wifi` et `google` ne lèvent pas d'alerte d'arrêt ou de vitesse et ne comptent pas dans le chemin parcouru.
 

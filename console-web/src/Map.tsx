@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import type { Device, POI, Position, Zone } from './api'
 import { fanOut, gather } from './gather'
-import { shown, useMap, visible } from './ground'
+import { shown, useGoogleKey, useMap, visible } from './ground'
 import { usageSvg } from './Usage'
 
 const STALE_MS = 5 * 60_000
@@ -35,6 +35,8 @@ export function drawZones(layer: L.LayerGroup, zones: Zone[]) {
 type Props = {
   /** Clé de la carte Google ; absente : OpenStreetMap. */
   googleKey?: string
+  /** Une radio, même cachée, a une position donnée par Google : sans cela, la carte Google ne sert pas. */
+  google: boolean
   devices: Device[]
   zones: Zone[]
   pois: POI[]
@@ -105,10 +107,12 @@ function bubble(members: Placed[], sos: Set<string>) {
 }
 
 /** Carte des dernières positions connues. */
-export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onReplay, draft, frame }: Props) {
+export function Map({ googleKey: mapKey, google, devices, zones, pois, onPick, sos, focus, onReplay, draft, frame }: Props) {
   const box = useRef<HTMLDivElement>(null)
+  const googleKey = useGoogleKey(mapKey, google)
   const { map, layer, ground } = useMap(box, googleKey)
   const framed = useRef(false)
+  const centered = useRef<{ focus: Props['focus']; google: boolean } | null>(null)
   // Les radios gardent leur point d'une mise à jour à l'autre, sinon la bulle ouverte au survol se fermerait.
   const pins = useRef<Record<string, Pin>>({})
   // Icône dont la bulle reste ouverte sans survol, jusqu'à un appui ailleurs : il n'y a pas de survol sur un écran tactile.
@@ -122,13 +126,12 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
     return position ? [{ ...d, position }] : []
   })
 
-  const showAll = () => {
-    if (placed.length === 0) return
-    map.current?.fitBounds(L.latLngBounds(placed.map(d => [d.position.lat, d.position.lon])).pad(0.2), { maxZoom: 16 })
+  const showAll = () => fit(placed.map(d => d.position))
+  const fit = (list: Position[], animate = true) => {
+    if (list.length > 0) map.current?.fitBounds(L.latLngBounds(list.map(p => [p.lat, p.lon])).pad(0.2), { maxZoom: 16, animate })
   }
 
   useEffect(() => {
-    framed.current = false
     pins.current = {} // la carte vient d'être refaite
     map.current!.on('click', e => { if (!(e.originalEvent.target as Element).closest('.radio-pin')) { setHeld(''); setFan([]) } })
     map.current!.on('zoomend', () => {
@@ -219,9 +222,11 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
       L.polygon(draft, { className: 'area draft', interactive: false }).addTo(layer.current!)
       for (const p of draft) L.circleMarker(p, { radius: 4, className: 'vertex', interactive: false }).addTo(layer.current!)
     }
-    if (!framed.current && placed.length > 0 && ground !== 'wait') { // sinon, les positions de Google resteraient hors du cadre
+    // Cadrée avant de charger le fond Google, positions de Google comprises : ses images sont payantes.
+    const known = ground === 'wait' ? devices.flatMap(d => d.position ?? []) : placed.map(d => d.position)
+    if (!framed.current && known.length > 0) {
       framed.current = true
-      if (!focus) showAll()
+      if (!focus) fit(known, false) // sans animation : elle chargerait aussi les images du départ
     }
   }, [devices, zones, pois, sos, draft, ground, googleKey, zoom, held, fan])
 
@@ -237,9 +242,13 @@ export function Map({ googleKey, devices, zones, pois, onPick, sos, focus, onRep
   }, [frame])
 
   useEffect(() => {
-    const p = focus && visible(devices.find(d => d.id === focus.id)?.position, ground)
+    const last = focus && devices.find(d => d.id === focus.id)?.position
+    const p = last && (ground === 'wait' ? last : visible(last, ground))
     if (!p) return
-    map.current!.setView([p.lat, p.lon], p.accuracy > 200 ? 14 : 17)
+    // Si seul le fond a changé, la vue reste, sauf si elle montrait une position de Google désormais cachée.
+    if (centered.current?.focus === focus && !(centered.current?.google && ground === 'osm')) return
+    centered.current = { focus, google: p.source === 'google' }
+    map.current!.setView([p.lat, p.lon], p.accuracy > 200 ? 14 : 17, ground === 'wait' ? { animate: false } : {})
     setFan([])
     setHeld(focus!.id)
   }, [focus, ground])

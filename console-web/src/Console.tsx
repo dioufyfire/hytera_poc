@@ -254,7 +254,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             replay !== false ? <Replay googleKey={state.google_map} devices={state.devices} device={replay || undefined} onClose={() => setReplay(false)} /> : (
               <>
                 {zoneDraft && <ZoneDrawBar draft={zoneDraft} groups={state.groups} refresh={refresh} onDraft={setZoneDraft} />}
-                <Map googleKey={state.google_map} devices={mapDevices} zones={state.zones.filter(z => !hiddenZones.has(z.id) && z.id !== zoneDraft?.zone?.id)}
+                <Map googleKey={state.google_map} google={state.devices.some(d => d.position?.source === 'google')} devices={mapDevices} zones={state.zones.filter(z => !hiddenZones.has(z.id) && z.id !== zoneDraft?.zone?.id)}
                   pois={state.pois.filter(p => !hiddenPois.has(p.id))} sos={sos} focus={focus} onReplay={() => { setZoneFrame(null); setReplay('') }}
                   draft={zoneDraft?.points} frame={zoneFrame}
                   onPick={zoneDraft ? (lat, lon) => setZoneDraft(d => d && addPoint(d, lat, lon))
