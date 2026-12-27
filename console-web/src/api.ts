@@ -138,10 +138,10 @@ export type Brand = { name: string; color: string; logo: string }
 export type LogLine = { id: number; at: string; level: string; text: string; fields: { name: string; value: string }[] }
 
 /** Compte de la console. Un opérateur a des droits réduits. */
-export type User = { user: string; operator: boolean }
+export type User = { user: string; operator: boolean; /** Double authentification active. */ second_factor?: boolean }
 export type AuditEntry = { at: string; user: string; action: string; target?: string; addr?: string }
 
-export type State = User & { console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; zones: Zone[]; pois: POI[]; messages: number; history: number; recording: Recording; /** Clé de la carte Google, si la localisation sans GPS est activée. */ google_map?: string }
+export type State = User & { /** Double authentification jamais proposée à ce compte. */ ask_second_factor: boolean; /** Codes de secours restants. */ recovery_left: number; console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; zones: Zone[]; pois: POI[]; messages: number; history: number; recording: Recording; /** Clé de la carte Google, si la localisation sans GPS est activée. */ google_map?: string }
 
 /** Localisation sans GPS. Les clés ne reviennent jamais du serveur ; vides à l'envoi, elles ne changent pas. */
 export type Nearby = { enabled: boolean; monthly: number; reserve: number }
@@ -193,7 +193,12 @@ const account = (name: string) => '/users/' + encodeURIComponent(name)
 const at = (id: string) => '/devices/' + encodeURIComponent(id)
 
 export const api = {
-  login: (user: string, password: string) => call('POST', '/login', { user, password }),
+  /** Répond second_factor si le mot de passe est bon mais qu'il manque le code. */
+  login: (user: string, password: string, code: string) => call<{ second_factor: true } | undefined>('POST', '/login', { user, password, code }),
+  setupSecondFactor: () => call<{ secret: string; uri: string }>('POST', '/second-factor/setup'),
+  enableSecondFactor: (password: string, code: string) => call<{ recovery: string[] }>('POST', '/second-factor', { password, code }),
+  disableSecondFactor: (password: string, code: string) => call('POST', '/second-factor/disable', { password, code }),
+  skipSecondFactor: () => call('POST', '/second-factor/later'),
   logout: () => call('POST', '/logout'),
   changePassword: (current: string, next: string) => call('POST', '/password', { current, new: next }),
   state: () => call<State>('GET', '/state'),
@@ -248,6 +253,7 @@ export const api = {
   addUser: (user: User) => call<{ password: string }>('POST', '/users', user),
   setUser: (user: User) => call('PUT', account(user.user), user),
   removeUser: (name: string) => call('DELETE', account(name)),
+  removeSecondFactor: (name: string) => call('DELETE', account(name) + '/second-factor'),
   resetPassword: (name: string) => call<{ password: string }>('POST', account(name) + '/password'),
 
   alarms: () => call<Alarm[]>('GET', '/alarms'),

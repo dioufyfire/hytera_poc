@@ -19,6 +19,7 @@ import { Messages } from './Messages'
 import { PasswordDialog } from './PasswordDialog'
 import { BackgroundDialog } from './BackgroundDialog'
 import { app, appVersion } from './app'
+import { SecondFactorDialog, SecondFactorOffer } from './SecondFactorDialog'
 import { Replay } from './Replay'
 import { addPoint, ZoneDrawBar, ZoneSide, type ZoneDraft } from './Zones'
 import { Clock } from './Clock'
@@ -38,7 +39,7 @@ type Open =
   | { kind: 'token'; id: string; token: string }
   | { kind: 'group'; group?: Group }
   | { kind: 'remove-group'; group: Group }
-  | { kind: 'password' | 'console' | 'texts' | 'recording' | 'brand' | 'rules' | 'nearby' | 'background' }
+  | { kind: 'password' | 'console' | 'texts' | 'recording' | 'brand' | 'rules' | 'nearby' | 'background' | 'second-factor' | 'second-factor-offer' }
 
 const SEEN = 'messages-vus' // dernier message vu, gardé par le navigateur
 
@@ -47,7 +48,7 @@ type Props = { brand: Brand; onBrand: (b: Brand) => void; state: State; offline:
 export function Console({ brand, onBrand, state, offline, pulse, refresh, logout }: Props) {
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
-  const [open, setOpen] = useState<Open | null>(null)
+  const [open, setOpen] = useState<Open | null>(() => state.ask_second_factor ? { kind: 'second-factor-offer' } : null)
   const [view, setView] = useState<'list' | 'map' | 'reports' | 'messages' | 'history' | 'users' | 'logs' | 'access' | 'dashboard' | 'app'>('list')
   const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
   const [announcing, setAnnouncing] = useState(false) // annonce générale ouverte
@@ -156,6 +157,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             {admin && <button onClick={() => setOpen({ kind: 'nearby' })}>Localisation sans GPS</button>}
             {app && <button onClick={() => setOpen({ kind: 'background' })}>Écoute en arrière-plan</button>}
             <button onClick={() => setOpen({ kind: 'password' })}>Mot de passe</button>
+            <button onClick={() => setOpen({ kind: 'second-factor' })}>Double authentification<small>{state.second_factor ? 'Active' : 'Désactivée'}</small></button>
             <button onClick={logout}>Se déconnecter</button>
             <small className="version">Console {__CONSOLE_VERSION__}{appVersion && <><br />App superviseur {appVersion}</>}</small>
           </div>
@@ -339,6 +341,10 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
       {open?.kind === 'recording' && <RecordingDialog recording={state.recording} refresh={refresh} onClose={close} />}
       {open?.kind === 'texts' && <TextsDialog console={state.console} refresh={refresh} onClose={close} />}
       {open?.kind === 'password' && <PasswordDialog onClose={close} />}
+      {open?.kind === 'second-factor-offer' && <SecondFactorOffer onAccept={() => setOpen({ kind: 'second-factor' })} onClose={close} />}
+      {open?.kind === 'second-factor' && (
+        <SecondFactorDialog active={!!state.second_factor} left={state.recovery_left} refresh={refresh} onClose={close} />
+      )}
       {open?.kind === 'background' && <BackgroundDialog onClose={close} />}
       {open?.kind === 'brand' && <BrandDialog brand={brand} onSaved={onBrand} onClose={close} />}
     </>

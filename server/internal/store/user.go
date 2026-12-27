@@ -10,12 +10,24 @@ import (
 type User struct {
 	User     string `json:"user"`
 	Operator bool   `json:"operator"` // sinon administrateur
+
+	SecondFactor bool `json:"second_factor"` // double authentification active ; ignoré à la création et à la modification
+	AskSecond    bool `json:"-"`             // jamais proposée à ce compte
+	Recovery     int  `json:"-"`             // codes de secours restants
+}
+
+func (a Admin) user() User {
+	u := User{User: a.User, Operator: a.Operator, AskSecond: !a.SecondFactorAsked}
+	if a.SecondFactor != nil {
+		u.SecondFactor, u.Recovery = true, len(a.SecondFactor.Recovery)
+	}
+	return u
 }
 
 func (s *Store) Users() []User {
 	out := []User{}
 	for _, a := range s.read().Admins {
-		out = append(out, User{a.User, a.Operator})
+		out = append(out, a.user())
 	}
 	return out
 }
@@ -27,7 +39,7 @@ func (s *Store) User(name string) (u User, ok bool) {
 	if i < 0 {
 		return u, false
 	}
-	return User{name, d.Admins[i].Operator}, true
+	return d.Admins[i].user(), true
 }
 
 func (d *data) admin(user string) int {

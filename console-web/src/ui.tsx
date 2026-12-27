@@ -25,12 +25,14 @@ type DialogProps = {
   /** Sans onSubmit, la fenêtre n'a qu'un bouton de fermeture. */
   onSubmit?: () => Promise<unknown>
   submit?: string
+  /** Texte du bouton qui ferme sans rien faire. */
+  cancel?: string
   danger?: boolean
   children: ReactNode
 }
 
 /** Fenêtre avec un formulaire. Se ferme quand onSubmit réussit, sinon montre l'erreur. */
-export function Dialog({ title, onClose, onSubmit, submit, danger, children }: DialogProps) {
+export function Dialog({ title, onClose, onSubmit, submit, cancel, danger, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const { busy, error, run } = useAction()
   useEffect(() => ref.current?.showModal(), [])
@@ -48,7 +50,7 @@ export function Dialog({ title, onClose, onSubmit, submit, danger, children }: D
         {children}
         {error && <p className="error" role="alert">{error}</p>}
         <footer>
-          {onSubmit && <button type="button" onClick={onClose}>Annuler</button>}
+          {onSubmit && <button type="button" onClick={onClose}>{cancel ?? 'Annuler'}</button>}
           <button className={danger ? 'danger' : 'primary'} disabled={busy}>{submit ?? 'Fermer'}</button>
         </footer>
       </form>

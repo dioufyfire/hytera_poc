@@ -279,7 +279,15 @@ code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
 .login form h2 { font-size: 1.5rem; }
 .login input { font-size: 1rem; padding: .6rem .8rem; }
 .login button.primary { padding: .65rem; font-size: 1rem; }
+.login-other { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
+.login-other button { border: 0; padding: .2rem 0; background: none; color: var(--accent); }
 .powered { text-align: center; }
+
+.qr { width: 13rem; max-width: 100%; justify-self: center; border-radius: 8px; }
+.by-hand summary { border: 0; padding: 0; background: none; color: var(--accent); cursor: pointer; }
+.by-hand p { margin: .6rem 0; }
+.by-hand code { display: block; }
+.recovery { white-space: pre; columns: 2; text-align: center; font-size: 1.05rem; line-height: 1.7; }
 
 .color-field { display: flex; align-items: center; gap: .6rem; font-weight: normal; }
 .color-field input { width: 3.5rem; height: 2.4rem; padding: .15rem; }

@@ -6,9 +6,13 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 
 | Demande | Corps | Effet |
 |---|---|---|
-| `POST /api/login` | `user`, `password` | ouvre une connexion de 12 heures, gardée dans un cookie |
+| `POST /api/login` | `user`, `password`, `code` facultatif | ouvre une connexion de 12 heures, gardée dans un cookie ; sans ouvrir, répond `{"second_factor":true}` si le mot de passe est bon et qu'il manque le `code` de la double authentification |
 | `POST /api/logout` | | ferme la connexion |
 | `POST /api/password` | `current`, `new` | change le mot de passe et ferme les autres connexions |
+| `POST /api/second-factor/setup` | | prépare la double authentification du compte : clé `secret` et adresse `uri` du QR code |
+| `POST /api/second-factor` | `password`, `code` | l'active, renvoie les codes de secours `recovery` et ferme les autres connexions du compte |
+| `POST /api/second-factor/disable` | `password`, `code` | la désactive ; `code` peut être un code de secours |
+| `POST /api/second-factor/later` | | ne plus la proposer à la connexion |
 | `GET /api/state` | | groupes, radios et leur activité en direct, alertes SOS en cours |
 | `GET /api/voice?group={id}` | | WebSocket : écoute un groupe et y parle, voir plus bas |
 | `GET /api/voice?call={id}` | | WebSocket : appelle une radio en privé |
@@ -53,13 +57,25 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `GET /api/audit` | `?from=&to=` (RFC 3339), `user`, `q` facultatifs | journal des accès : `entries` (`at`, `user`, `action`, `target`, `addr`), de la plus récente à la plus ancienne, 500 au plus ; `more` à vrai s'il y en a d'autres (admin) |
 | `GET /api/logs` | `?after=`, facultatif | 2000 dernières lignes du journal au plus, après la ligne `after` ; les 5000 dernières sont gardées en mémoire (admin) |
 | `GET /api/stats` | `?days=`, ou `from=` et `to=` (jours compris, `2026-12-15`), et `group=` facultatif | données et communications des derniers jours ou de la période, par jour et par radio et groupe, voir plus bas (admin) |
-| `GET /api/users` | | comptes de la console : `user` et `operator` (admin) |
+| `GET /api/users` | | comptes de la console : `user`, `operator` et `second_factor` (admin) |
 | `POST /api/users` | `user`, `operator` | ajoute un compte et renvoie son `password` (admin) |
 | `PUT /api/users/{user}` | `operator` | change les droits, tout de suite (admin) |
 | `POST /api/users/{user}/password` | | renvoie un nouveau `password` et déconnecte le compte (admin) |
+| `DELETE /api/users/{user}/second-factor` | | retire la double authentification d'un autre compte, qui a perdu son téléphone (admin) |
 | `DELETE /api/users/{user}` | | supprime le compte (admin) |
 
 Personne ne peut changer ses propres droits ni supprimer son compte, et il reste toujours un administrateur. `operator` dans `state` donne les droits du compte connecté.
+
+## Double authentification
+
+Facultative, par compte, pour les administrateurs comme pour les opérateurs. Dans `state`, `second_factor` dit si elle est active, `ask_second_factor` si elle reste à proposer (une seule fois par compte) et `recovery_left` combien de codes de secours restent.
+
+- Codes TOTP (RFC 6238 : SHA-1, 6 chiffres, 30 secondes), acceptés avec une période d'écart et une seule fois chacun. Le serveur et les téléphones doivent être à l'heure.
+- 10 codes de secours à usage unique ; seules leurs empreintes sont gardées.
+- 10 codes faux en 5 minutes bloquent les essais de code sur ce compte, quelle que soit l'adresse.
+- Activer ou désactiver demande le mot de passe. La clé est gardée dans `ptt.json`, avec les comptes.
+- Tout est noté dans le journal des accès : activation, arrêt, code refusé, code de secours utilisé.
+- Téléphone et codes de secours perdus : un autre administrateur la retire dans « Comptes ». Sans autre administrateur, la commande `ptt-server admin` donne un nouveau mot de passe et la retire.
 
 Dans `state`, une radio dont la position est connue porte `position` : `lat`, `lon`, `accuracy` en mètres et `at`. Une position qui ne vient pas du GPS porte `source` : `wifi` (Wi-Fi situés par nos radios) ou `google`. `seen` est la dernière heure où la radio captait toujours la même chose, donc n'avait pas bougé. Une position `google` porte aussi `backup`, la dernière position d'une autre source : c'est elle que montre la console quand la carte Google n'est pas affichée. `no_location` coupe le suivi de la radio et efface sa dernière position ; son trajet déjà enregistré reste jusqu'à la fin de la durée de conservation. `battery` donne de même `level` en pourcentage, `charging` et `at` ; ce niveau est oublié au redémarrage du serveur et revient quand la radio se reconnecte.
 
