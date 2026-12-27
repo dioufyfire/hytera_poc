@@ -175,7 +175,11 @@ func serve(args []string) error {
 	key := f.String("key", "", "clé privée TLS")
 	proxy := f.Bool("behind-proxy", false, "HTTP sans TLS, uniquement derrière un proxy qui fait le TLS")
 	web := f.String("console", "", "dossier de la console web compilée (console-web/dist)")
+	historyKey := f.String("history-key", "", "fichier de clé des enregistrements vocaux, créé si besoin (par défaut history.key à côté des données)")
 	f.Parse(args)
+	if *historyKey == "" {
+		*historyKey = filepath.Join(filepath.Dir(*data), "history.key")
+	}
 	if *proxy == (*cert != "" && *key != "") {
 		return errors.New("indiquer soit -cert et -key, soit -behind-proxy")
 	}
@@ -199,7 +203,7 @@ func serve(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	h := hub.New(hub.DefaultLimits, time.Now)
-	past, err := history.Open(filepath.Join(filepath.Dir(*data), "history"), st, log)
+	past, err := history.Open(filepath.Join(filepath.Dir(*data), "history"), *historyKey, st, log)
 	if err != nil {
 		return err
 	}

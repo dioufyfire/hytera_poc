@@ -1,7 +1,10 @@
 package admin
 
 import (
+	"bytes"
+	"errors"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -40,16 +43,22 @@ func (a *API) playHistory(w http.ResponseWriter, r *http.Request, user string) e
 	if err != nil {
 		return store.ErrNotFound
 	}
-	file := a.history.Audio(id)
-	if file == "" {
+	sound, err := a.history.Audio(id)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
 		return store.ErrNotFound
+	case errors.Is(err, history.ErrUnreadable):
+		a.log.Error("écoute impossible", "id", id, "err", err)
+		return store.InvalidError(err.Error())
+	case err != nil:
+		return err
 	}
 	if part := r.Header.Get("Range"); part == "" || part == "bytes=0-" { // une fois par écoute
 		a.audit(r, user, "écoute enregistrement", time.UnixMilli(id).UTC().Format("2006-01-02 15:04:05")+" UTC (n° "+strconv.FormatInt(id, 10)+")")
 	}
 	w.Header().Set("Content-Type", "audio/ogg")
 	w.Header().Set("Cache-Control", "private, no-store")
-	http.ServeFile(w, r, file)
+	http.ServeContent(w, r, "", time.UnixMilli(id), bytes.NewReader(sound))
 	return nil
 }
 

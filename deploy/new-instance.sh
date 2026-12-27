@@ -223,6 +223,9 @@ Instance $ID créée.
 ${WEB:+  Proxy            renvoyer https://$DOMAIN vers http://127.0.0.1:$WEB (WebSocket compris)
 }  Sauvegarde       $BACKUP
 
+  À conserver hors du serveur : la clé des enregistrements vocaux, affichée par
+    ./instance.sh $ID exec -T ptt cat /keys/history.key
+
   Gérer l'instance           ./instance.sh $ID ps | logs ptt | restart
   Mettre à jour              ./instance.sh $ID up -d --build --wait
   Mettre à jour toutes       cd .. && git pull && cd deploy && ./instance.sh toutes up -d --build --wait

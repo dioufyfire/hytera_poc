@@ -13,9 +13,11 @@ services:
       - "${PTT_VOICE_PORT:-50001}:50001/udp" # voix chiffrée, en direct avec les radios
     command:
       [serve, -behind-proxy, -listen, ":8080", -voice, ":50001",
-       -voice-public-port, "${PTT_VOICE_PORT:-50001}", -console, /console]
+       -voice-public-port, "${PTT_VOICE_PORT:-50001}", -console, /console,
+       -history-key, /keys/history.key]
     volumes:
       - data:/data
+      - keys:/keys # clé des enregistrements, à part : une copie de data seule ne permet pas de les écouter
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -32,3 +34,4 @@ services:
 
 volumes:
   data:
+  keys:

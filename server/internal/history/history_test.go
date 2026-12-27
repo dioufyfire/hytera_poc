@@ -3,6 +3,7 @@ package history
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -45,7 +46,7 @@ func newBench(t *testing.T) *bench {
 }
 
 func (b *bench) reopen(t *testing.T, dir string) {
-	r, err := Open(dir, b.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r, err := Open(dir, dir+".key", b.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestPrisesDeParole(t *testing.T) {
 	if len(l) != 2 || l[0].From.Device != "CHEF" || l[1].From.Device != "A" || l[1].Ms != 300 || l[1].Group != 1 {
 		t.Fatalf("historique : %+v", l)
 	}
-	raw, err := os.ReadFile(b.Audio(l[1].ID))
+	raw, err := b.Audio(l[1].ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,7 @@ func TestPrisesDeParole(t *testing.T) {
 	if l := list(t, b.Recorder, Filter{Limit: 1, Before: l[0].ID}); len(l) != 1 || l[0].From.Device != "A" {
 		t.Errorf("suite : %+v", l)
 	}
-	if b.Audio(1) != "" {
+	if _, err := b.Audio(1); !errors.Is(err, os.ErrNotExist) {
 		t.Error("enregistrement inconnu")
 	}
 }
@@ -248,5 +249,127 @@ func TestMessagesManques(t *testing.T) {
 	}
 	if _, _, ok := b.Packets(12345); ok {
 		t.Error("numéro inconnu")
+	}
+}
+
+// record enregistre une prise de parole et rend son numéro et son fichier.
+func record(t *testing.T, b *bench) (int64, string) {
+	t.Helper()
+	a := b.radio("A", 0)
+	b.talk(a, 0, 1, 2)
+	b.hub.Release(a)
+	b.Close()
+	id := list(t, b.Recorder, Filter{})[0].ID
+	return id, b.file(id)
+}
+
+func TestChiffrement(t *testing.T) {
+	b := newBench(t)
+	id, path := record(t, b)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isSealed(raw) || bytes.Contains(raw, voice) || bytes.Contains(raw, []byte("Opus")) {
+		t.Fatalf("fichier en clair : %x", raw)
+	}
+	if info, err := os.Stat(b.dir + ".key"); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("droits de la clé : %v, %v", info, err)
+	}
+	sound, err := b.Audio(id)
+	if err != nil || !isClear(sound) {
+		t.Fatalf("relecture : %v", err)
+	}
+
+	// Modifié, tronqué ou mis à la place d'un autre : refusé.
+	if _, err := b.keys.open(id+1, raw); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("autre numéro : %v", err)
+	}
+	for _, bad := range [][]byte{nil, raw[:10], raw[:headerSize], raw[:len(raw)-1], append(bytes.Clone(raw[:len(raw)-1]), raw[len(raw)-1]^1)} {
+		if _, err := b.keys.open(id, bad); !errors.Is(err, ErrUnreadable) {
+			t.Errorf("fichier abîmé de %d octets : %v", len(bad), err)
+		}
+	}
+	// Même clé après un redémarrage.
+	b.reopen(t, b.dir)
+	defer b.Close()
+	if again, err := b.Audio(id); err != nil || !bytes.Equal(again, sound) {
+		t.Errorf("après redémarrage : %v", err)
+	}
+}
+
+func TestAnciensEnregistrements(t *testing.T) {
+	b := newBench(t)
+	id, path := record(t, b)
+	sound, err := b.Audio(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, sound, 0o600); err != nil { // comme avant le chiffrement
+		t.Fatal(err)
+	}
+	if again, err := b.Audio(id); err != nil || !bytes.Equal(again, sound) {
+		t.Errorf("ancien fichier illisible : %v", err)
+	}
+	b.reopen(t, b.dir)
+	<-b.sealed
+	raw, _ := os.ReadFile(path)
+	if !isSealed(raw) {
+		t.Error("ancien fichier resté en clair")
+	}
+	if again, err := b.Audio(id); err != nil || !bytes.Equal(again, sound) {
+		t.Errorf("ancien fichier illisible une fois chiffré : %v", err)
+	}
+	b.Close()
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".tmp-*")); len(left) != 0 {
+		t.Errorf("fichiers temporaires oubliés : %v", left)
+	}
+	b.reopen(t, b.dir) // déjà chiffré : intact
+	b.Close()
+	if again, _ := os.ReadFile(path); !bytes.Equal(again, raw) {
+		t.Error("chiffré une deuxième fois")
+	}
+}
+
+func TestClePerdue(t *testing.T) {
+	b := newBench(t)
+	id, path := record(t, b)
+	key := b.dir + ".key"
+	first, err := os.ReadFile(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	if err := os.Remove(key); err != nil {
+		t.Fatal(err)
+	}
+	b.reopen(t, b.dir) // une nouvelle clé : le serveur continue d'enregistrer
+	<-b.sealed
+	b.Close()
+	if _, err := b.Audio(id); !errors.Is(err, ErrUnreadable) {
+		t.Errorf("sans la clé : %v", err)
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
+		t.Error("fichier illisible modifié")
+	}
+	// L'ancienne clé remise devant la nouvelle : tout est relu.
+	second, _ := os.ReadFile(key)
+	if err := os.WriteFile(key, append(first, second...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.reopen(t, b.dir)
+	b.Close()
+	if _, err := b.Audio(id); err != nil {
+		t.Errorf("clé remise : %v", err)
+	}
+	if len(b.keys.keys) != 2 {
+		t.Errorf("clés : %d", len(b.keys.keys))
+	}
+	// Un fichier de clés abîmé arrête le démarrage au lieu d'écrire en clair.
+	for _, bad := range []string{"", "pas une clé\n"} {
+		os.WriteFile(key, []byte(bad), 0o600)
+		if _, err := Open(b.dir, key, b.st, b.log); err == nil {
+			t.Errorf("fichier de clés %q accepté", bad)
+		}
 	}
 }

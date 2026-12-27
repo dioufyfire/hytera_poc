@@ -19,11 +19,11 @@ COPY server/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags=-s -o /ptt-server ./cmd/ptt-server
 
 FROM alpine:3.23
-RUN adduser -D -u 10001 ptt && install -d -o ptt -g ptt -m 700 /data
+RUN adduser -D -u 10001 ptt && install -d -o ptt -g ptt -m 700 /data /keys
 COPY --from=server /ptt-server /usr/local/bin/
 COPY --from=console /src/dist /console
 USER ptt
 WORKDIR /data
-VOLUME /data
+VOLUME ["/data", "/keys"]
 ENTRYPOINT ["ptt-server"]
-CMD ["serve", "-behind-proxy", "-listen", ":8080", "-voice", ":50001", "-console", "/console"]
+CMD ["serve", "-behind-proxy", "-listen", ":8080", "-voice", ":50001", "-console", "/console", "-history-key", "/keys/history.key"]
