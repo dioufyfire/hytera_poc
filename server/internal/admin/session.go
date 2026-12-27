@@ -23,6 +23,7 @@ const (
 type session struct {
 	user    string
 	expires time.Time
+	secret  string // double authentification en cours d'activation
 }
 
 // sessions garde les connexions en mémoire : un redémarrage du serveur déconnecte les administrateurs.
@@ -41,7 +42,7 @@ func (s *sessions) open(w http.ResponseWriter, user string) {
 			delete(s.all, k)
 		}
 	}
-	s.all[sha256.Sum256([]byte(token))] = session{user, time.Now().Add(sessionTime)}
+	s.all[sha256.Sum256([]byte(token))] = session{user: user, expires: time.Now().Add(sessionTime)}
 	s.mu.Unlock()
 	setCookie(w, token, int(sessionTime.Seconds()))
 }
@@ -75,6 +76,47 @@ func (s *sessions) closeAll(user string) {
 			delete(s.all, k)
 		}
 	}
+}
+
+// closeOthers déconnecte un compte partout, sauf ici.
+func (s *sessions) closeOthers(r *http.Request, user string) {
+	c, err := r.Cookie(cookieName)
+	if err != nil {
+		return
+	}
+	here := sha256.Sum256([]byte(c.Value))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, v := range s.all {
+		if v.user == user && k != here {
+			delete(s.all, k)
+		}
+	}
+}
+
+// propose garde la clé d'une double authentification en attente de son premier code.
+func (s *sessions) propose(r *http.Request, secret string) {
+	c, err := r.Cookie(cookieName)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := sha256.Sum256([]byte(c.Value))
+	if v, ok := s.all[k]; ok {
+		v.secret = secret
+		s.all[k] = v
+	}
+}
+
+func (s *sessions) proposed(r *http.Request) string {
+	c, err := r.Cookie(cookieName)
+	if err != nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.all[sha256.Sum256([]byte(c.Value))].secret
 }
 
 func setCookie(w http.ResponseWriter, value string, maxAge int) {
@@ -151,6 +193,15 @@ func (a *API) user(r *http.Request) (u store.User, ok bool) {
 
 // verify contrôle un mot de passe et répond elle-même en cas de refus.
 func (a *API) verify(w http.ResponseWriter, r *http.Request, user, password string) bool {
+	ok := a.checkPassword(w, r, user, password)
+	if ok {
+		a.logins.succeed(a.client(r))
+	}
+	return ok
+}
+
+// checkPassword fait comme verify, sans remettre les essais à zéro : il reste peut-être un code à vérifier.
+func (a *API) checkPassword(w http.ResponseWriter, r *http.Request, user, password string) bool {
 	addr := a.client(r)
 	if !a.logins.try(addr) {
 		a.access.Add(user, "connexion bloquée", "trop d'essais", addr)
@@ -165,7 +216,6 @@ func (a *API) verify(w http.ResponseWriter, r *http.Request, user, password stri
 		fail(w, http.StatusForbidden, "nom ou mot de passe incorrect")
 		return false
 	}
-	a.logins.succeed(addr)
 	return true
 }
 
@@ -173,14 +223,25 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		User     string `json:"user"`
 		Password string `json:"password"`
+		Code     string `json:"code"` // double authentification
 	}
 	if err := read(w, r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !a.verify(w, r, in.User, in.Password) {
+	if !a.checkPassword(w, r, in.User, in.Password) {
 		return
 	}
+	if u, _ := a.store.User(in.User); u.SecondFactor {
+		if in.Code == "" {
+			reply(w, http.StatusOK, map[string]bool{"second_factor": true}) // la console demande alors le code
+			return
+		}
+		if !a.checkCode(w, r, in.User, in.Code) {
+			return
+		}
+	}
+	a.logins.succeed(a.client(r))
 	a.sessions.open(w, in.User)
 	a.audit(r, in.User, "connexion", "")
 	w.WriteHeader(http.StatusNoContent)

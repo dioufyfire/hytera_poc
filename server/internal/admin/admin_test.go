@@ -207,7 +207,7 @@ func TestComptes(t *testing.T) {
 	for _, c := range []string{
 		"POST /api/devices", "PUT /api/devices/A", "DELETE /api/devices/A", "POST /api/devices/A/token",
 		"POST /api/groups", "PUT /api/groups/1", "DELETE /api/groups/1", "PUT /api/console", "PUT /api/recording",
-		"PUT /api/rules", "GET /api/nearby", "PUT /api/nearby", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "POST /api/pois", "PUT /api/pois/1", "DELETE /api/pois/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/audit", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password",
+		"PUT /api/rules", "GET /api/nearby", "PUT /api/nearby", "POST /api/zones", "PUT /api/zones/1", "DELETE /api/zones/1", "POST /api/pois", "PUT /api/pois/1", "DELETE /api/pois/1", "GET /api/app", "PUT /api/app", "DELETE /api/app", "PUT /api/brand", "PUT /api/brand/logo", "DELETE /api/brand/logo", "GET /api/logs", "GET /api/audit", "GET /api/stats", "GET /api/users", "POST /api/users", "PUT /api/users/Awa", "DELETE /api/users/admin", "POST /api/users/admin/password", "DELETE /api/users/admin/second-factor",
 	} {
 		method, path, _ := strings.Cut(c, " ")
 		b.call(method, path, "{}", 403, nil)

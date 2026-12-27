@@ -49,12 +49,13 @@ type API struct {
 	voice    Voice
 	log      *slog.Logger
 	sessions *sessions
-	logins   *limiter
-	proxy    bool // derrière un proxy : l'adresse du client est dans X-Forwarded-For
+	logins   *limiter // par adresse
+	codes    *limiter // codes de double authentification, par compte
+	proxy    bool     // derrière un proxy : l'adresse du client est dans X-Forwarded-For
 }
 
 func New(st *store.Store, h *hub.Hub, alarms *alarm.Center, positions *position.Tracker, batteries *battery.Tracker, messages *message.Center, past *history.Recorder, lines *journal.Journal, access *audit.Log, counts *stats.Counter, updates *update.Center, alerts *watch.Center, tracks *trail.Log, voice Voice, behindProxy bool, log *slog.Logger) *API {
-	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, access: access, stats: counts, updates: updates, alerts: alerts, tracks: tracks, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), proxy: behindProxy,
+	return &API{store: st, hub: h, alarms: alarms, where: positions, power: batteries, messages: messages, history: past, journal: lines, access: access, stats: counts, updates: updates, alerts: alerts, tracks: tracks, voice: voice, log: log, sessions: newSessions(), logins: newLimiter(), codes: newLimiter(), proxy: behindProxy,
 		duty: duty.New(st, time.Now)}
 }
 
@@ -123,6 +124,11 @@ func (a *API) Handler() http.Handler {
 	} {
 		mux.HandleFunc(pattern, a.private(true, h))
 	}
+	mux.HandleFunc("POST /api/second-factor/setup", a.private(false, a.setupSecondFactor))
+	mux.HandleFunc("POST /api/second-factor", a.private(false, a.enableSecondFactor))
+	mux.HandleFunc("POST /api/second-factor/disable", a.private(false, a.disableSecondFactor))
+	mux.HandleFunc("POST /api/second-factor/later", a.private(false, a.skipSecondFactor))
+	mux.HandleFunc("DELETE /api/users/{user}/second-factor", a.private(true, a.removeSecondFactor))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		fail(w, http.StatusNotFound, "adresse inconnue")
 	})
@@ -190,16 +196,21 @@ type deviceState struct {
 }
 
 type state struct {
-	User     string        `json:"user"`
-	Operator bool          `json:"operator"` // droits réduits
-	Console  store.Console `json:"console"`
-	Groups   []store.Group `json:"groups"`
-	Devices  []deviceState `json:"devices"`
-	Alarms   []alarmState  `json:"alarms"` // en cours, la plus récente d'abord
-	Alerts   []watch.Alert `json:"alerts"` // alertes automatiques en cours, la plus récente d'abord
-	Rules    store.Rules   `json:"rules"`
-	Zones    []store.Zone  `json:"zones"`
-	POIs     []store.POI   `json:"pois"`
+	User     string `json:"user"`
+	Operator bool   `json:"operator"` // droits réduits
+	// Double authentification du compte : active, à proposer, et codes de secours restants.
+	SecondFactor bool `json:"second_factor"`
+	AskSecond    bool `json:"ask_second_factor"`
+	Recovery     int  `json:"recovery_left"`
+
+	Console store.Console `json:"console"`
+	Groups  []store.Group `json:"groups"`
+	Devices []deviceState `json:"devices"`
+	Alarms  []alarmState  `json:"alarms"` // en cours, la plus récente d'abord
+	Alerts  []watch.Alert `json:"alerts"` // alertes automatiques en cours, la plus récente d'abord
+	Rules   store.Rules   `json:"rules"`
+	Zones   []store.Zone  `json:"zones"`
+	POIs    []store.POI   `json:"pois"`
 	// Change avec chaque message : la console relit alors GET /api/messages.
 	Messages  int             `json:"messages"`
 	History   int64           `json:"history"` // de même avec GET /api/history
@@ -211,7 +222,7 @@ type state struct {
 func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 	online := a.hub.Online()
 	me, _ := a.store.User(user)
-	out := state{User: user, Operator: me.Operator, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.alarmStates(true), Alerts: a.alerts.Active(), Rules: a.store.Rules(), Zones: a.store.Zones(), POIs: a.store.POIs(), Messages: a.messages.Revision(),
+	out := state{User: user, Operator: me.Operator, SecondFactor: me.SecondFactor, AskSecond: me.AskSecond, Recovery: me.Recovery, Console: a.store.Console(), Groups: a.store.Groups(), Devices: []deviceState{}, Alarms: a.alarmStates(true), Alerts: a.alerts.Active(), Rules: a.store.Rules(), Zones: a.store.Zones(), POIs: a.store.POIs(), Messages: a.messages.Revision(),
 		History: a.history.Revision(), Recording: a.store.Recording()}
 	if n := a.store.Nearby(); n.Enabled {
 		out.GoogleMap = n.MapKey

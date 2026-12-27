@@ -56,7 +56,8 @@ func checkPassword(password string) error {
 	return nil
 }
 
-// SetAdmin crée un administrateur. Si le compte existe, il reçoit ce mot de passe et devient administrateur.
+// SetAdmin crée un administrateur. Si le compte existe, il reçoit ce mot de passe, devient administrateur
+// et perd sa double authentification : c'est le dépannage de qui a tout perdu.
 func (s *Store) SetAdmin(user, password string) error {
 	user, err := cleanName(user, maxDeviceLabel)
 	if err != nil {

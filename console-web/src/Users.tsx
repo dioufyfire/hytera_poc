@@ -5,7 +5,7 @@ import { Dialog, useAction } from './ui'
 const ROLES = { admin: 'Administrateur', operator: 'Opérateur' }
 const role = (u: User) => (u.operator ? 'operator' : 'admin')
 
-type Open = { kind: 'add' } | { kind: 'reset' | 'remove'; user: User } | { kind: 'password'; name: string; password: string }
+type Open = { kind: 'add' } | { kind: 'reset' | 'remove' | 'second-factor'; user: User } | { kind: 'password'; name: string; password: string }
 
 /** Comptes de la console et leurs droits. Réservé aux administrateurs. */
 export function Users({ me, refresh }: { me: string; refresh: () => Promise<void> }) {
@@ -33,7 +33,7 @@ export function Users({ me, refresh }: { me: string; refresh: () => Promise<void
             <tbody>
               {users.map(u => (
                 <tr key={u.user}>
-                  <td><b>{u.user}</b></td>
+                  <td><b>{u.user}</b>{u.second_factor && <small>Double authentification active</small>}</td>
                   <td>
                     {u.user === me ? <>{ROLES[role(u)]}<small>Votre compte</small></> : (
                       <select value={role(u)} disabled={busy} aria-label={`Droits de ${u.user}`}
@@ -49,6 +49,7 @@ export function Users({ me, refresh }: { me: string; refresh: () => Promise<void
                     {u.user !== me && (
                       <>
                         <button onClick={() => setOpen({ kind: 'reset', user: u })} aria-label={`Nouveau mot de passe pour ${u.user}`}>Mot de passe</button>
+                        {u.second_factor && <button onClick={() => setOpen({ kind: 'second-factor', user: u })} aria-label={`Retirer la double authentification de ${u.user}`}>Retirer le code</button>}
                         <button onClick={() => setOpen({ kind: 'remove', user: u })} aria-label={`Supprimer ${u.user}`}>Supprimer</button>
                       </>
                     )}
@@ -69,6 +70,15 @@ export function Users({ me, refresh }: { me: string; refresh: () => Promise<void
         <Dialog title={`Nouveau mot de passe pour ${open.user.user}`} submit="Créer le mot de passe" danger onClose={() => closeIf(open)}
           onSubmit={async () => setOpen({ kind: 'password', name: open.user.user, password: (await api.resetPassword(open.user.user)).password })}>
           <p>L'ancien mot de passe cesse de marcher, et ce compte est déconnecté tout de suite.</p>
+        </Dialog>
+      )}
+      {open?.kind === 'second-factor' && (
+        <Dialog title={`Retirer la double authentification de ${open.user.user}`} submit="Retirer" danger onClose={close}
+          onSubmit={async () => { await api.removeSecondFactor(open.user.user); await load() }}>
+          <p>
+            À faire si cette personne a perdu son téléphone et ses codes de secours. Vérifiez d'abord que la demande vient bien d'elle.
+            Son mot de passe suffira pour entrer, et la console lui proposera d'activer la double authentification de nouveau.
+          </p>
         </Dialog>
       )}
       {open?.kind === 'remove' && (

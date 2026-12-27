@@ -187,6 +187,8 @@ Le volume d'une autre instance s'appelle `<id>_data` (`docker volume ls`).
 | Certificat inconnu dans le navigateur | `TRAEFIK_RESOLVER`, et les journaux de Traefik |
 | Certificat refusé sur une radio | la date et l'heure de la radio |
 | Mot de passe oublié | un autre administrateur en crée un dans « Comptes » ; sinon `docker compose stop ptt`, puis la commande `admin` de l'étape 3, puis `docker compose up -d` |
+| Double authentification : téléphone et codes de secours perdus | un autre administrateur la retire dans « Comptes » ; sinon la même commande `admin`, qui la retire aussi |
+| Double authentification : code toujours refusé | l'heure du serveur (`timedatectl`) et celle du téléphone, à régler en automatique |
 | Le reste | `docker compose ps` et `docker compose logs ptt` |
 
 ### La voix arrive en retard

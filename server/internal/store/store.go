@@ -72,6 +72,9 @@ type Admin struct {
 	User     string `json:"user"`
 	Password string `json:"password"`           // dérivé, voir password.go
 	Operator bool   `json:"operator,omitempty"` // droits réduits, voir user.go
+
+	SecondFactor      *SecondFactor `json:"second_factor,omitempty"`       // nil : mot de passe seul ; jamais modifié sur place
+	SecondFactorAsked bool          `json:"second_factor_asked,omitempty"` // déjà proposée à ce compte
 }
 
 // data est le contenu du fichier.
