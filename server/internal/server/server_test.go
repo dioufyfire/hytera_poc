@@ -71,7 +71,7 @@ func newBench(t *testing.T) *bench {
 	if err != nil {
 		t.Fatal(err)
 	}
-	past, err := history.Open(filepath.Join(t.TempDir(), "history"), st, log)
+	past, err := history.Open(filepath.Join(t.TempDir(), "history"), filepath.Join(t.TempDir(), "history.key"), st, log)
 	if err != nil {
 		t.Fatal(err)
 	}

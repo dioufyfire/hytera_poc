@@ -101,7 +101,7 @@ Modules :
 - `messaging` — stockage et distribution différée (store-and-forward) des messages texte.
 - `location` — ingestion GPS, diffusion temps réel vers la console.
 - `alarm` — cycle de vie SOS : levée → notification console + membres du groupe → ouverture micro automatique optionnelle (10 s) → acquittement → clôture.
-- `history` — journal des appels : chaque prise de parole est enregistrée en un fichier **Ogg/Opus** (aucun transcodage nécessaire), avec orateur, groupe, début, durée.
+- `history` — journal des appels : chaque prise de parole est enregistrée en un fichier **Ogg/Opus** (aucun transcodage nécessaire), chiffré en AES-256-GCM sur le disque avec une clé propre à l'instance, avec orateur, groupe, début, durée.
 - `api` — REST pour la console web, WebSocket pour les mises à jour temps réel.
 
 ### 4.1 Modèle de données (simplifié)

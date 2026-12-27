@@ -68,7 +68,7 @@ func newBench(t *testing.T) *bench {
 	}
 	positions.Record(tracks)
 	messages := message.Open(filepath.Join(t.TempDir(), "messages.json"), st, h, log)
-	past, err := history.Open(filepath.Join(t.TempDir(), "history"), st, log)
+	past, err := history.Open(filepath.Join(t.TempDir(), "history"), filepath.Join(t.TempDir(), "history.key"), st, log)
 	if err != nil {
 		t.Fatal(err)
 	}

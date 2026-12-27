@@ -1,7 +1,7 @@
 // Package history garde la trace des prises de parole et des appels privés, avec leur enregistrement.
 //
 // Chaque jour a son dossier : un index avec une ligne JSON par élément, et un fichier Ogg Opus par prise
-// de parole. Effacer les jours trop anciens suffit donc à respecter la durée de conservation.
+// de parole, chiffré (voir crypt.go). Effacer les jours trop anciens suffit donc à respecter la durée de conservation.
 package history
 
 import (
@@ -10,10 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -57,10 +60,13 @@ type recording struct {
 type Recorder struct {
 	dir   string
 	store *store.Store
+	keys  *keyring
 	log   *slog.Logger
 
 	queue    chan event
 	done     chan struct{}
+	stop     chan struct{} // arrête le chiffrement des anciens fichiers
+	sealed   chan struct{} // fermé quand il est fini
 	dropped  atomic.Int64
 	revision atomic.Int64
 
@@ -71,16 +77,95 @@ type Recorder struct {
 
 var _ hub.Recorder = (*Recorder)(nil)
 
-func Open(dir string, st *store.Store, log *slog.Logger) (*Recorder, error) {
+// Open ouvre l'historique du dossier dir. keyFile contient la clé des enregistrements, créée si besoin :
+// le garder hors de dir, sinon une copie du dossier suffit à tout écouter.
+func Open(dir, keyFile string, st *store.Store, log *slog.Logger) (*Recorder, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
+	keys, err := openKeyring(keyFile)
+	if err != nil {
+		return nil, err
+	}
+	if keys.created {
+		log.Warn("clé des enregistrements créée : en garder une copie hors du serveur", "fichier", keyFile)
+	}
 	r := &Recorder{
-		dir: dir, store: st, log: log, queue: make(chan event, queueSize), done: make(chan struct{}),
+		dir: dir, store: st, keys: keys, log: log, queue: make(chan event, queueSize), done: make(chan struct{}),
+		stop: make(chan struct{}), sealed: make(chan struct{}),
 		active: map[uint64]*recording{},
 	}
 	go r.run()
+	go r.sealOld()
 	return r, nil
+}
+
+// sealOld chiffre les enregistrements d'avant le chiffrement, à part pour ne pas retarder les nouveaux.
+// Interrompu, il reprend au démarrage suivant.
+func (r *Recorder) sealOld() {
+	defer close(r.sealed)
+	files, err := filepath.Glob(filepath.Join(r.dir, "????-??-??", "*.ogg"))
+	if err != nil {
+		r.log.Error("anciens enregistrements non chiffrés", "err", err)
+		return
+	}
+	done, failed, unknown := 0, 0, 0
+	for _, path := range files {
+		select {
+		case <-r.stop:
+			return
+		default:
+		}
+		id, err := strconv.ParseInt(strings.TrimSuffix(filepath.Base(path), ".ogg"), 10, 64)
+		if err != nil {
+			continue
+		}
+		clear, known, err := r.sealFile(path, id)
+		switch {
+		case errors.Is(err, os.ErrNotExist): // effacé entre-temps, trop ancien
+		case err != nil:
+			failed++
+			r.log.Error("ancien enregistrement non chiffré", "id", id, "err", err)
+		case clear:
+			done++
+		case !known:
+			unknown++
+		}
+	}
+	if done > 0 || failed > 0 {
+		r.log.Info("anciens enregistrements chiffrés", "nombre", done, "erreurs", failed)
+	}
+	if unknown > 0 {
+		r.log.Error("enregistrements illisibles : leur clé manque dans le fichier de clés", "nombre", unknown)
+	}
+}
+
+// sealFile chiffre un fichier en clair. L'original n'est remplacé qu'après relecture du résultat.
+// known est faux si le fichier est déjà chiffré avec une clé absente.
+func (r *Recorder) sealFile(path string, id int64) (clear, known bool, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, true, err
+	}
+	defer f.Close()
+	head := make([]byte, headerSize)
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && err != io.EOF {
+		return false, true, err
+	}
+	if !isClear(head[:n]) {
+		complete := n == headerSize && isSealed(head)
+		return false, !complete || r.keys.keys[keyID(head[len(sealedMagic):])] != nil, nil
+	}
+	sound, err := os.ReadFile(path)
+	if err != nil {
+		return true, true, err
+	}
+	data := r.keys.seal(id, sound)
+	if back, err := r.keys.open(id, data); err != nil || !bytes.Equal(back, sound) {
+		return true, true, fmt.Errorf("relecture : %w", ErrUnreadable)
+	}
+	return true, true, replaceFile(path, data)
 }
 
 func (r *Recorder) run() {
@@ -109,8 +194,10 @@ func (r *Recorder) run() {
 
 // Close écrit ce qui reste en attente, y compris les prises de parole en cours.
 func (r *Recorder) Close() {
+	close(r.stop)
 	r.queue <- nil
 	<-r.done
+	<-r.sealed
 }
 
 func (r *Recorder) push(e event) {
@@ -192,7 +279,7 @@ func (r *Recorder) write(e Entry, sound []byte) {
 	err := os.MkdirAll(dir, 0o700)
 	if err == nil && sound != nil {
 		// Écrit avant l'index : une ligne annonce toujours un fichier complet.
-		if err := os.WriteFile(r.file(e.ID), sound, 0o600); err != nil {
+		if err := os.WriteFile(r.file(e.ID), r.keys.seal(e.ID, sound), 0o600); err != nil {
 			os.Remove(r.file(e.ID))
 			r.log.Error("voix non enregistrée", "err", err)
 		} else {
@@ -223,12 +310,14 @@ func (r *Recorder) day(id int64) string {
 
 func (r *Recorder) file(id int64) string { return filepath.Join(r.day(id), fmt.Sprintf("%d.ogg", id)) }
 
-// Audio donne le fichier d'un enregistrement, vide s'il n'existe pas ou plus.
-func (r *Recorder) Audio(id int64) string {
-	if _, err := os.Stat(r.file(id)); err != nil {
-		return ""
+// Audio donne un enregistrement déchiffré, en Ogg Opus. L'erreur est os.ErrNotExist s'il n'existe pas
+// ou plus, ErrUnreadable s'il ne peut pas être déchiffré.
+func (r *Recorder) Audio(id int64) ([]byte, error) {
+	data, err := os.ReadFile(r.file(id))
+	if err != nil {
+		return nil, err
 	}
-	return r.file(id)
+	return r.keys.open(id, data)
 }
 
 // Revision change à chaque nouvel élément.
@@ -345,8 +434,9 @@ func (r *Recorder) Packets(talk uint64) (uint16, [][]byte, bool) {
 	}
 	for _, e := range found {
 		if e.Talk == talk && e.Audio && e.To == nil {
-			data, err := os.ReadFile(r.file(e.ID))
+			data, err := r.Audio(e.ID)
 			if err != nil {
+				r.log.Error("enregistrement non relu", "id", e.ID, "err", err)
 				return 0, nil, false
 			}
 			return e.Group, decodeOgg(data), true

@@ -12,7 +12,7 @@
 # - sur le serveur, dans backups/[<id>/] : réglages (radios, groupes, comptes) et messages, 30 jours, pour
 #   réparer vite une erreur de manipulation ;
 # - hors du serveur, si deploy/backup.env existe : tout le volume de données (enregistrements, trajets,
-#   messages, journal des accès...), chiffré avant de partir par restic, gardé GARDER_JOURS jours. C'est
+#   messages, journal des accès...) et la clé des enregistrements, chiffré avant de partir par restic, gardé GARDER_JOURS jours. C'est
 #   celle qui sert si le serveur est perdu. Voir backup.env.example et la section Sauvegarder du README.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -35,6 +35,7 @@ fi
 [[ -f $ENV ]] || { echo "Instance $ID inconnue." >&2; exit 1; }
 PROJECT=$(sed -n 's/^PTT_INSTANCE=//p' "$ENV" | tail -1)
 VOLUME=${PROJECT:-pocpro}_data # volume « data » de compose.yaml
+KEYS=${PROJECT:-pocpro}_keys   # volume « keys » : clé des enregistrements
 
 # restic lance restic dans un conteneur, avec le dépôt chiffré de l'instance. Rien à installer sur le serveur.
 restic() {
@@ -80,12 +81,20 @@ case $ACTION in
     fi
     remote
     MOUNTS=(-v "$VOLUME:/data:ro")
+    PATHS=(/data)
+    # Sans cette clé, les enregistrements restaurés seraient illisibles.
+    if docker volume inspect "$KEYS" >/dev/null 2>&1; then
+      MOUNTS+=(-v "$KEYS:/keys:ro")
+      PATHS+=(/keys)
+    else
+      echo "Attention : volume $KEYS absent, clé des enregistrements non sauvegardée." >&2
+    fi
     if ! restic cat config >/dev/null 2>&1; then
       echo "Création du dépôt chiffré de $ID."
       restic init
     fi
-    restic backup --quiet --host "$ID" --tag pocpro /data
-    restic forget --quiet --host "$ID" --keep-within "${GARDER_JOURS:-30}d" --prune
+    restic backup --quiet --host "$ID" --tag pocpro "${PATHS[@]}"
+    restic forget --quiet --host "$ID" --group-by host --keep-within "${GARDER_JOURS:-30}d" --prune
     echo "$(date '+%F %T') sauvegarde hors du serveur faite" > "$DIR/derniere-copie-distante"
     ;;
   liste)
@@ -104,7 +113,7 @@ case $ACTION in
     TARGET=$(cd "$TARGET" && pwd)
     MOUNTS=(-v "$TARGET:/restore")
     restic restore latest --host "$ID" --target /restore
-    echo "Copie extraite dans $TARGET/data. Pour la remettre en service, voir « Restaurer » dans le README."
+    echo "Copie extraite dans $TARGET (data, et keys pour la clé des enregistrements). Pour la remettre en service, voir « Restaurer » dans le README."
     ;;
   *)
     sed -n '2,8s/^# \{0,1\}//p' "$0" >&2

@@ -118,7 +118,7 @@ cd ~/pocpro && git pull && cd deploy && docker compose up -d --build --wait
 `backup.sh` fait deux copies, chaque nuit avec cron (`new-instance.sh` le programme pour chaque nouvelle instance) :
 
 - **sur le serveur**, dans `deploy/backups` (ou `backups/<id>`) : radios, groupes, comptes et messages, 30 jours, pour réparer vite une erreur de manipulation ;
-- **hors du serveur**, chiffrée : tout le volume de données (enregistrements vocaux, trajets, messages, statistiques, journal des accès). C'est celle qui sert si le serveur est perdu. Elle est faite par [restic](https://restic.net), lancé dans un conteneur : rien à installer. Les données sont chiffrées sur le serveur avant de partir : le stockage ne voit que des fichiers illisibles.
+- **hors du serveur**, chiffrée : tout le volume de données (enregistrements vocaux, trajets, messages, statistiques, journal des accès) et la clé des enregistrements. C'est celle qui sert si le serveur est perdu. Elle est faite par [restic](https://restic.net), lancé dans un conteneur : rien à installer. Les données sont chiffrées sur le serveur avant de partir : le stockage ne voit que des fichiers illisibles.
 
 ### Mettre en place la copie hors du serveur (une fois)
 
@@ -172,11 +172,40 @@ Tout le volume, depuis la copie hors du serveur (par exemple sur un nouveau serv
 ./backup.sh restaurer /root/restauration           # ou : ./backup.sh clienta restaurer ...
 docker compose stop ptt                             # ou : ./instance.sh clienta stop ptt
 docker run --rm -v pocpro_data:/data -v /root/restauration/data:/from:ro --entrypoint sh restic/restic:0.20.0 -c 'cp -a /from/. /data/'
+docker run --rm -v pocpro_keys:/keys -v /root/restauration/keys:/from:ro --entrypoint sh restic/restic:0.20.0 -c 'cp -a /from/. /keys/'
 docker compose up -d --wait
 rm -rf /root/restauration
 ```
 
-Le volume d'une autre instance s'appelle `<id>_data` (`docker volume ls`).
+Les volumes d'une autre instance s'appellent `<id>_data` et `<id>_keys` (`docker volume ls`).
+
+## Chiffrement des enregistrements vocaux
+
+Chaque enregistrement est chiffré (AES-256-GCM) avant d'être écrit. Rien à régler : au premier démarrage, le serveur crée une clé propre à l'instance dans le volume `<id>_keys`, séparé des données, puis chiffre les enregistrements déjà présents. L'écoute dans la console et sur les radios ne change pas.
+
+**Garder une copie de la clé hors du serveur**, dans le gestionnaire de mots de passe de TENEZIS. Si elle est perdue, les enregistrements le sont aussi :
+
+```bash
+docker compose exec -T ptt cat /keys/history.key           # instance pocpro
+./instance.sh clienta exec -T ptt cat /keys/history.key    # autre instance
+```
+
+Pour remettre une clé, coller sa ligne dans un fichier `cle.txt`. Elle est ajoutée au-dessus de la clé actuelle, qui continue de chiffrer ; l'autre sert à relire :
+
+```bash
+docker compose exec -T ptt sh -c 'umask 077; cd /keys && { cat; echo; cat history.key; } > new.key && mv new.key history.key' < cle.txt
+docker compose restart ptt
+```
+
+Vérifier que les anciens enregistrements sont chiffrés, sur la ligne « anciens enregistrements chiffrés » avec `erreurs=0` (absente s'il n'y en avait aucun) :
+
+```bash
+docker compose logs ptt | grep enregistrements
+```
+
+Ce que cela protège : une copie du volume de données, ou un fichier sorti du serveur, ne permet plus d'écouter. Ce que cela ne protège pas : un administrateur du serveur, ou une copie complète de son disque, a accès à la clé. Le journal des prises de parole (qui, quand, quel groupe), les messages et les trajets GPS ne sont pas chiffrés.
+
+Après cette mise à jour, une version plus ancienne du serveur ne sait plus lire les enregistrements chiffrés.
 
 ## En cas de problème
 
