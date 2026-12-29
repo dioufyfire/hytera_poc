@@ -304,9 +304,14 @@ class MainActivity : Activity() {
 
     @Deprecated("Retour arrière simple, sans AndroidX")
     override fun onBackPressed() {
-        val v = web
-        if (v != null && v.canGoBack()) v.goBack() else moveTaskToBack(true) // la veille continue
+        val v = web ?: return leave()
+        // Une fenêtre ou le panneau d'une radio est ouvert : Retour le ferme, comme la touche Échap sur un ordinateur.
+        v.evaluateJavascript("(() => { const d = [...document.querySelectorAll('dialog[open]')].pop(); d?.dispatchEvent(new Event('cancel', { cancelable: true })); return !!d })()") { closed ->
+            if (closed != "true") { if (v.canGoBack()) v.goBack() else leave() }
+        }
     }
+
+    private fun leave() { moveTaskToBack(true) } // la veille continue
 
     override fun onDestroy() {
         web?.destroy()

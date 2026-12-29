@@ -439,6 +439,11 @@ code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
   .heading input { margin-left: 0; flex: 1 0 100%; order: 1; }
 }
 
+/* Clavier du téléphone ouvert : les onglets laissent la place au texte */
+@media (max-width: 50rem) and (max-height: 34rem) {
+  body:has(input:focus, textarea:focus) .tabs { display: none; }
+}
+
 .reports { display: flex; flex-direction: column; gap: .8rem; }
 .reports > p { margin: 0; }
 .report-sheet { background: #fff; color: #1b2328; border: 1px solid var(--line); border-radius: 8px; padding: 1.5rem; }
