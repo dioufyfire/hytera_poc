@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlarmHistory } from './AlarmHistory'
 import { api, type Alarm, type Device, type Entry, type Group, type HistoryFilter, type Party, type Recording } from './api'
+import { Named, named, nameOf } from './Holder'
 import { useAction } from './ui'
 
 const PAGE = 50 // éléments par réponse du serveur
@@ -43,7 +44,7 @@ export function History({ groups, devices, group, recording, revision, alarms, o
           Radio
           <select value={device} onChange={e => setDevice(e.target.value)}>
             <option value="">Toutes</option>
-            {devices.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}
+            {devices.map(d => <option key={d.id} value={d.id}>{nameOf(d)}</option>)}
           </select>
         </label>
         <label>
@@ -107,7 +108,7 @@ function VoiceHistory({ filter, groups, revision }: VoiceProps) {
               {entries.map(e => (
                 <tr key={e.id}>
                   <td>{when(e.id)}</td>
-                  <td><b>{who(e.from)}</b></td>
+                  <td><Named label={who(e.from)} holder={e.from_holder} /></td>
                   <td>{place(e, groups)}</td>
                   <td>{seconds(e.ms)}</td>
                   <td className="actions">
@@ -128,8 +129,8 @@ function VoiceHistory({ filter, groups, revision }: VoiceProps) {
 }
 
 function place(e: Entry, groups: Group[]) {
-  if (e.call) return `Appel privé à ${who(e.to!)}${e.answered ? '' : ', sans réponse'}`
-  if (e.to) return `En privé avec ${who(e.to)}`
+  if (e.call) return `Appel privé à ${named(who(e.to!), e.to_holder)}${e.answered ? '' : ', sans réponse'}`
+  if (e.to) return `En privé avec ${named(who(e.to), e.to_holder)}`
   return groups.find(g => g.id === e.group)?.name ?? 'Groupe supprimé'
 }
 

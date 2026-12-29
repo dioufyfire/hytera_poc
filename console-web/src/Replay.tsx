@@ -1,3 +1,4 @@
+import { nameOf } from './Holder'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import { api, type Device, type TrackPoint } from './api'
@@ -98,7 +99,7 @@ export function Replay({ googleKey: mapKey, devices, device: chosen, onClose }: 
       <form className="replay-form" onSubmit={e => { e.preventDefault(); load() }}>
         <label>Radio
           <select value={device} onChange={e => setDevice(e.target.value)} required>
-            {sorted.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}
+            {sorted.map(d => <option key={d.id} value={d.id}>{nameOf(d)}</option>)}
           </select>
         </label>
         <label>Jour<input type="date" value={day} max={today()} required onChange={e => setDay(e.target.value)} /></label>

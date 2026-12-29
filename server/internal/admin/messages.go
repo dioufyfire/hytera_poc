@@ -1,6 +1,10 @@
 package admin
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/dioufyfire/hytera_poc/server/internal/message"
+)
 
 type messageInput struct {
 	Group uint16 `json:"group"`
@@ -8,8 +12,22 @@ type messageInput struct {
 	Text  string `json:"text"`
 }
 
+// messageEntry ajoute l'employé ou le lieu à qui la radio était affectée quand elle a écrit.
+type messageEntry struct {
+	message.Message
+	FromHolder string `json:"from_holder,omitempty"`
+}
+
 func (a *API) listMessages(w http.ResponseWriter, _ *http.Request, _ string) error {
-	reply(w, http.StatusOK, a.messages.List())
+	list := a.messages.List()
+	out := make([]messageEntry, len(list))
+	for i, m := range list {
+		out[i].Message = m
+		if m.From != "" {
+			out[i].FromHolder = a.store.HolderAt(m.From, m.At)
+		}
+	}
+	reply(w, http.StatusOK, out)
 	return nil
 }
 

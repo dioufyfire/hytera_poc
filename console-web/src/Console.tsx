@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, PRIVATE_CALL, type Brand, type Device, type Group, type Message, type State } from './api'
+import { api, type Brand, type Device, type Group, type Message, type State } from './api'
 import { Alarms } from './Alarms'
 import { AppUpdates } from './AppUpdates'
 import { Access } from './Access'
 import { AutoAlerts, RulesDialog } from './AutoAlerts'
-import { BatteryLevel } from './Batteries'
 import { logoUrl } from './brand'
 import { NearbyDialog } from './NearbyDialog'
 import { BrandDialog } from './BrandDialog'
 import { ConsoleDialog } from './ConsoleDialog'
 import { Dashboard } from './Dashboard'
+import { DeviceList } from './DeviceList'
 import { DeviceDialog, RemoveDeviceDialog, RenewTokenDialog, TokenDialog } from './DeviceDialogs'
 import { GroupDialog, RemoveGroupDialog } from './GroupDialogs'
+import { AssignDialog, matches, nameOf, withHolders } from './Holder'
 import { History } from './History'
 import { Logs } from './Logs'
 import { Map } from './Map'
@@ -24,10 +25,11 @@ import { Replay } from './Replay'
 import { addPoint, ZoneDrawBar, ZoneSide, type ZoneDraft } from './Zones'
 import { Clock } from './Clock'
 import { MapSide, POIDialog } from './MapSide'
-import { IconButton } from './Icons'
 import { Reports } from './Reports'
 import { RecordingDialog } from './RecordingDialog'
 import { ServerStatus, type Pulse } from './ServerStatus'
+import { Staff } from './Staff'
+import { adminOnly, Tabs, type View } from './Tabs'
 import { TextsDialog } from './TextsDialog'
 import { Users } from './Users'
 import { VoiceBar } from './VoiceBar'
@@ -35,30 +37,32 @@ import { VoiceBar } from './VoiceBar'
 /** Fenêtre ouverte par-dessus la console. */
 type Open =
   | { kind: 'device'; device?: Device }
-  | { kind: 'remove-device' | 'renew-token'; device: Device }
+  | { kind: 'remove-device' | 'renew-token' | 'assign'; device: Device }
   | { kind: 'token'; id: string; token: string }
   | { kind: 'group'; group?: Group }
   | { kind: 'remove-group'; group: Group }
   | { kind: 'password' | 'console' | 'texts' | 'recording' | 'brand' | 'rules' | 'nearby' | 'background' | 'second-factor' | 'second-factor-offer' }
 
+const WITHOUT_GROUP: View[] = ['staff', 'users', 'logs', 'access', 'app', 'map']
 const SEEN = 'messages-vus' // dernier message vu, gardé par le navigateur
 
 type Props = { brand: Brand; onBrand: (b: Brand) => void; state: State; offline: boolean; pulse: Pulse; refresh: () => Promise<void>; logout: () => Promise<void> }
 
-export function Console({ brand, onBrand, state, offline, pulse, refresh, logout }: Props) {
+export function Console({ brand, onBrand, state: raw, offline, pulse, refresh, logout }: Props) {
+  const state = useMemo(() => ({ ...raw, devices: withHolders(raw.devices, raw.employees) }), [raw])
   const [selected, setSelected] = useState(0) // groupe choisi, 0 : toutes les radios
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<Open | null>(() => state.ask_second_factor ? { kind: 'second-factor-offer' } : null)
-  const [view, setView] = useState<'list' | 'map' | 'reports' | 'messages' | 'history' | 'users' | 'logs' | 'access' | 'dashboard' | 'app'>('list')
+  const [view, setView] = useState<View>('list')
   const [listening, setListening] = useState(0) // groupe écouté, 0 : aucun
   const [announcing, setAnnouncing] = useState(false) // annonce générale ouverte
   const admin = !state.operator
-  const shownView = !admin && ['users', 'logs', 'access', 'dashboard', 'app'].includes(view) ? 'list' : view // les droits peuvent changer en cours de route
+  const shownView = !admin && adminOnly(view) ? 'list' : view // les droits peuvent changer en cours de route
   useEffect(() => setMenu(false), [view])
   const select = (id: number) => {
     setSelected(id)
     setMenu(false)
-    if (view === 'users' || view === 'logs' || view === 'access' || view === 'app' || view === 'map') setView('list') // ces vues ne dépendent pas d'un groupe
+    if (WITHOUT_GROUP.includes(view)) setView('list') // ces vues ne dépendent pas d'un groupe
   }
   const heard = state.groups.find(g => g.id === listening)
   const [called, setCalled] = useState<Device | null>(null) // radio appelée en privé
@@ -91,6 +95,11 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
     localStorage.setItem(SEEN, String(last))
     setSeen(last)
   }, [view, selected, messages, seen])
+  const go = (next: View) => {
+    if (WITHOUT_GROUP.includes(next) || (next === 'messages' && unseen > 0)) setSelected(0)
+    if (next === 'map') setFocus(null)
+    setView(next)
+  }
   const [focus, setFocus] = useState<{ id: string } | null>(null)
   const [replay, setReplay] = useState<string | false>(false) // rejeu des trajets à la place des positions : la radio choisie, '' pour aucune
   const [hidden, setHidden] = useState<Set<string>>(() => new Set()) // radios cachées sur la carte
@@ -113,10 +122,11 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
   const [menu, setMenu] = useState(false) // menu de gauche déplié, sur un téléphone
   const sos = useMemo(() => new Set(state.alarms.map(a => a.device)), [state.alarms])
   const close = () => setOpen(null)
-  useEffect(() => { // le menu du compte se ferme d'un clic ailleurs
+  useEffect(() => { // les menus se ferment d'un clic ailleurs
     const shut = (e: MouseEvent) => {
-      const menu = document.querySelector<HTMLDetailsElement>('.menu')
-      if (menu?.open && !menu.contains(e.target as Node)) menu.open = false
+      for (const menu of document.querySelectorAll<HTMLDetailsElement>('.menu[open], .more[open]')) {
+        if (!menu.contains(e.target as Node)) menu.open = false
+      }
     }
     document.addEventListener('click', shut)
     return () => document.removeEventListener('click', shut)
@@ -132,11 +142,14 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
   }
 
   const group = state.groups.find(g => g.id === selected)
-  const mapDevices = state.devices.filter(d => !hidden.has(d.id)).filter(d => (d.label + ' ' + d.id).toLowerCase().includes(search.trim().toLowerCase()))
-  const text = search.trim().toLowerCase()
+  const found = (d: Device) => {
+    const e = state.employees.find(e => e.id === d.employee)
+    return matches(search, d.label, d.id, d.holder, d.place?.client, e?.role, e?.phone, e?.number)
+  }
+  const mapDevices = state.devices.filter(d => !hidden.has(d.id)).filter(d => found(d))
   const devices = state.devices
     .filter(d => !group || d.groups.includes(group.id))
-    .filter(d => (d.label + ' ' + d.id).toLowerCase().includes(text))
+    .filter(found)
     .sort((a, b) => Number(b.online) - Number(a.online) || a.label.localeCompare(b.label, 'fr', { numeric: true }))
 
   return (
@@ -168,7 +181,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
         listening={listening} onListen={setListening} />
       <AutoAlerts alerts={state.alerts} devices={state.devices} refresh={refresh} onLocate={locate} />
       {away ? null : called ? (
-        <VoiceBar key={called.id} name={called.label} target={{ call: called.id }} console={state.console} onStop={() => setCalled(null)} />
+        <VoiceBar key={called.id} name={nameOf(called)} target={{ call: called.id }} console={state.console} onStop={() => setCalled(null)} />
       ) : announcing ? (
         <VoiceBar key="annonce" name="Annonce générale" target={{ all: 1 }} console={state.console} onStop={() => setAnnouncing(false)} />
       ) : heard ? (
@@ -218,24 +231,8 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
         </aside>
 
         <main>
-          <nav className="tabs" aria-label="Affichage">
-            <button aria-pressed={view === 'list'} onClick={() => setView('list')}>Liste</button>
-            <button aria-pressed={view === 'map'} onClick={() => { setFocus(null); setSelected(0); setView('map') }}>Carte et zones</button>
-            <button aria-pressed={view === 'messages'} onClick={() => {
-              if (unseen > 0) setSelected(0)
-              setView('messages')
-            }}>
-              Messages{unseen > 0 && <b className="badge">{unseen}<span className="hidden"> non vus</span></b>}
-            </button>
-            <button aria-pressed={view === 'history'} onClick={() => setView('history')}>Historique</button>
-            <button aria-pressed={view === 'reports'} onClick={() => setView('reports')}>Rapports</button>
-            {admin && <button aria-pressed={view === 'dashboard'} onClick={() => setView('dashboard')}>Tableau de bord</button>}
-            {admin && <button aria-pressed={view === 'users'} onClick={() => { setSelected(0); setView('users') }}>Comptes</button>}
-            {admin && <button aria-pressed={view === 'app'} onClick={() => { setSelected(0); setView('app') }}>Application</button>}
-            {admin && <button aria-pressed={view === 'logs'} onClick={() => { setSelected(0); setView('logs') }}>Journal</button>}
-            {admin && <button aria-pressed={view === 'access'} onClick={() => { setSelected(0); setView('access') }}>Accès</button>}
-          </nav>
-          <div className="heading">
+          <Tabs view={shownView} admin={admin} unseen={unseen} onView={go} />
+          {shownView !== 'staff' && <div className="heading">
             <h1>{shownView === 'users' ? 'Comptes de la console' : shownView === 'logs' ? 'Journal du serveur' : shownView === 'access' ? 'Journal des accès' : shownView === 'app' ? 'Application des radios' : shownView === 'map' ? 'Carte des radios et des zones' : shownView === 'reports' ? 'Rapports' : group?.name ?? 'Toutes les radios'}</h1>
             {group && shownView === 'list' && (
               <>
@@ -246,12 +243,12 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             )}
             {(shownView === 'list' || shownView === 'map') && (
               <>
-                <input type="search" placeholder="Nom ou numéro de série" aria-label="Chercher une radio"
+                <input type="search" placeholder="Employé, lieu ou radio" aria-label="Chercher une radio"
                   value={search} onChange={e => setSearch(e.target.value)} />
                 {admin && <button className="primary" onClick={() => setOpen({ kind: 'device' })}>Ajouter une radio</button>}
               </>
             )}
-          </div>
+          </div>}
           {shownView === 'map' ? (
             replay !== false ? <Replay googleKey={state.google_map} devices={state.devices} device={replay || undefined} onClose={() => setReplay(false)} /> : (
               <>
@@ -263,6 +260,8 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
                     : addingPoi ? (lat, lon) => { setAddingPoi(false); setNewPoi({ lat, lon }) } : undefined} />
               </>
             )
+          ) : shownView === 'staff' ? (
+            <Staff employees={state.employees} devices={state.devices} admin={admin} refresh={refresh} />
           ) : shownView === 'reports' ? (
             <Reports brand={brand} group={group} />
           ) : shownView === 'messages' ? (
@@ -282,38 +281,16 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
             <History groups={state.groups} alarms={state.alarms} devices={state.devices} group={group} recording={state.recording}
               revision={state.history} onSettings={admin ? () => setOpen({ kind: 'recording' }) : undefined} />
           ) : devices.length === 0 ? (
-            <p className="empty">{text ? 'Aucune radio ne correspond à cette recherche.' : 'Aucune radio ici pour le moment.'}</p>
+            <p className="empty">{search.trim() ? 'Aucune radio ne correspond à cette recherche.' : 'Aucune radio ici pour le moment.'}</p>
           ) : (
-            <div className="scroll">
-              <table className="devices">
-                <thead>
-                  <tr><th>Radio</th><th>État</th><th>Batterie</th><th>Groupes autorisés</th><th>Priorité</th><th /></tr>
-                </thead>
-                <tbody>
-                  {devices.map(d => (
-                    <tr key={d.id} className={d.disabled ? 'disabled' : undefined}>
-                      <td><b>{d.label}</b><small>{d.id}</small></td>
-                      <td><Status device={d} groups={state.groups} /></td>
-                      <td><BatteryLevel device={d} low={state.rules.battery} /></td>
-                      <td>{state.groups.filter(g => d.groups.includes(g.id)).map(g => g.name).join(', ') || 'Aucun'}</td>
-                      <td>{d.priority}</td>
-                      <td className="actions">
-                        <IconButton icon="call" label={d.online ? `Appeler ${d.label}` : `${d.label} est hors ligne`} disabled={!d.online || !!called} onClick={() => setCalled(d)} />
-                        <IconButton icon="write" label={`Écrire à ${d.label}`} onClick={() => { setWriteTo(d.id); setView('messages') }} />
-                        {d.position && <IconButton icon="locate" label={`Voir ${d.label} sur la carte`} onClick={() => locate(d.id)} />}
-                        {admin && (
-                          <>
-                            <IconButton icon="edit" label={`Modifier ${d.label}`} onClick={() => setOpen({ kind: 'device', device: d })} />
-                            <IconButton icon="key" label={`Nouveau jeton de connexion pour ${d.label}`} onClick={() => setOpen({ kind: 'renew-token', device: d })} />
-                            <IconButton icon="remove" label={`Supprimer ${d.label}`} danger onClick={() => setOpen({ kind: 'remove-device', device: d })} />
-                          </>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DeviceList devices={devices} employees={state.employees} groups={state.groups} low={state.rules.battery} busy={!!called}
+              onCall={setCalled} onWrite={d => { setWriteTo(d.id); setView('messages') }} onLocate={d => locate(d.id)}
+              {...(admin && {
+                onAssign: (device: Device) => setOpen({ kind: 'assign', device }),
+                onEdit: (device: Device) => setOpen({ kind: 'device', device }),
+                onToken: (device: Device) => setOpen({ kind: 'renew-token', device }),
+                onRemove: (device: Device) => setOpen({ kind: 'remove-device', device }),
+              })} />
           )}
         </main>
       </div>
@@ -329,6 +306,9 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
       )}
       {open?.kind === 'token' && <TokenDialog id={open.id} token={open.token} onClose={close} />}
       {open?.kind === 'remove-device' && <RemoveDeviceDialog device={open.device} refresh={refresh} onClose={close} />}
+      {open?.kind === 'assign' && (
+        <AssignDialog device={open.device} devices={state.devices} employees={state.employees} pois={state.pois} refresh={refresh} onClose={close} />
+      )}
       {open?.kind === 'group' && <GroupDialog group={open.group} refresh={refresh} onClose={close} />}
       {open?.kind === 'remove-group' && (
         <RemoveGroupDialog group={open.group} refresh={refresh} onClose={close}
@@ -354,7 +334,7 @@ export function Console({ brand, onBrand, state, offline, pulse, refresh, logout
 type GroupRowProps = { name: string; devices: Device[]; online: Device[]; active: boolean; onSelect: () => void }
 
 function GroupRow({ name, devices, online, active, onSelect }: GroupRowProps) {
-  const speakers = online.filter(d => d.talking).map(d => d.label)
+  const speakers = online.filter(d => d.talking).map(d => d.holder ?? d.label)
   return (
     <li>
       <button aria-pressed={active} onClick={onSelect}>
@@ -363,16 +343,5 @@ function GroupRow({ name, devices, online, active, onSelect }: GroupRowProps) {
         {speakers.length > 0 && <span className="talking">{speakers.join(', ')} {speakers.length > 1 ? 'parlent' : 'parle'}</span>}
       </button>
     </li>
-  )
-}
-
-function Status({ device, groups }: { device: Device; groups: Group[] }) {
-  const where = device.group >= PRIVATE_CALL ? 'Appel privé' : groups.find(g => g.id === device.group)?.name
-  if (device.disabled) return <span className="status">Désactivée</span>
-  if (!device.online) return <span className="status">Hors ligne{device.off_duty && <small>Hors service</small>}</span>
-  return (
-    <span className={device.talking ? 'status talking' : 'status online'}>
-      {device.talking ? 'Parle' : device.off_duty ? 'Hors service' : 'En ligne'}{where && <small>{where}</small>}
-    </span>
   )
 }

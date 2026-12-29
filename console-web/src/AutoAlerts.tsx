@@ -1,3 +1,4 @@
+import { named } from './Holder'
 import { useEffect, useRef, useState } from 'react'
 import { api, type AutoAlert, type Device, type Rules } from './api'
 import { chime } from './siren'
@@ -79,7 +80,7 @@ export function AutoAlerts({ alerts, devices, refresh, onLocate }: Props) {
         <span className="alert-counts">
           {counts.map(f => <button key={f.name} className="chip" aria-pressed={open && only === f.name} onClick={() => pick(only === f.name && open ? null : f.name)}>{f.name} <b>{f.n}</b></button>)}
         </span>
-        <span className="alert-latest">Dernière : <b>{latest.label}</b>, {describe(latest)}, il y a {ago(latest.since)}</span>
+        <span className="alert-latest">Dernière : <b>{holderName(latest, devices)}</b>, {describe(latest)}, il y a {ago(latest.since)}</span>
         <button className={open ? undefined : 'primary'} aria-expanded={open} onClick={() => { setOpen(!open); setOnly(null) }}>{open ? 'Masquer' : 'Voir les alertes'}</button>
       </div>
       {open && (
@@ -98,6 +99,9 @@ export function AutoAlerts({ alerts, devices, refresh, onLocate }: Props) {
   )
 }
 
+/** L'affectation du moment : ces alertes sont en cours. */
+const holderName = (a: AutoAlert, devices: Device[]) => named(a.label, devices.find(d => d.id === a.device)?.holder)
+
 const TAGS: Record<Kind, string> = { zone_in: 'Zone', zone_out: 'Zone', offline: 'Hors ligne', speed: 'Vitesse', stop: 'Arrêt', battery: 'Batterie' }
 
 /** Une alerte, ou plusieurs radios dans le même cas (batterie faible, hors ligne). */
@@ -112,7 +116,7 @@ function Line({ alerts, devices, refresh, onLocate }: { alerts: AutoAlert[]; dev
     <li className={seen ? `seen ${a.kind}` : a.kind}>
       <span className="tag">{TAGS[a.kind]}</span>
       <span className="what">
-        {many ? <><b>{GROUPED[a.kind]!(alerts.length, a)}</b> : {alerts.map(x => a.kind === 'battery' ? `${x.label} (${x.value} %)` : x.label).join(', ')}</> : <><b>{a.label}</b> : {describe(a)}</>}
+        {many ? <><b>{GROUPED[a.kind]!(alerts.length, a)}</b> : {alerts.map(x => a.kind === 'battery' ? `${holderName(x, devices)} : ${x.value} %` : holderName(x, devices)).join(', ')}</> : <><b>{holderName(a, devices)}</b> : {describe(a)}</>}
       </span>
       <span className="when">il y a {ago(alerts.reduce((m, x) => x.since > m ? x.since : m, a.since))}</span>
       <span className="do">

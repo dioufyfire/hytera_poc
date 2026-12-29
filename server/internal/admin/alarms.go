@@ -16,6 +16,7 @@ type alarmState struct {
 	ID       uint32     `json:"id"`
 	Device   string     `json:"device"`
 	Label    string     `json:"label"`
+	Holder   string     `json:"holder,omitempty"` // employé ou lieu à qui la radio était affectée
 	Group    uint16     `json:"group"`
 	Reason   string     `json:"reason,omitempty"` // lone_worker : pas de réponse du travailleur isolé
 	RaisedAt time.Time  `json:"raised_at"`
@@ -30,7 +31,7 @@ func (a *API) alarmStates(onlyActive bool) []alarmState {
 		if onlyActive && !v.Active() {
 			continue
 		}
-		s := alarmState{ID: v.ID, Device: v.Device, Label: v.Label, Group: v.Group, Reason: v.Reason, RaisedAt: v.RaisedAt, AckedBy: v.AckedBy}
+		s := alarmState{ID: v.ID, Device: v.Device, Label: v.Label, Holder: a.store.HolderAt(v.Device, v.RaisedAt), Group: v.Group, Reason: v.Reason, RaisedAt: v.RaisedAt, AckedBy: v.AckedBy}
 		if !v.Active() {
 			s.AckedAt = &v.AckedAt
 		}

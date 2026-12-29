@@ -60,6 +60,13 @@ func (s *Store) RemovePOI(id int) error {
 			return ErrNotFound
 		}
 		next.POIs = slices.Delete(next.POIs, i, i+1)
+		for j := range next.Devices { // le numéro pourra resservir
+			if v := &next.Devices[j]; v.Place != nil && v.Place.POI == id {
+				place := *v.Place
+				place.POI = 0
+				v.Place = &place
+			}
+		}
 		return nil
 	})
 }

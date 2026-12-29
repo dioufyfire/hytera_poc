@@ -1,3 +1,4 @@
+import { named } from './Holder'
 import { useState } from 'react'
 import { api, type Brand, type Group, type ActivityReport } from './api'
 import { describe } from './AutoAlerts'
@@ -68,7 +69,7 @@ export function Reports({ brand, group }: Props) {
             ])}>CSV des radios</button>
             <button onClick={() => downloadCsv(`sos-${slug}.csv`, [
               ['Déclenché le', 'Radio', 'Cause', 'Pris en charge par', 'Pris en charge le', 'Délai (min)'],
-              ...report.alarms.map(a => [when(a.raised_at), a.label, a.reason === 'lone_worker' ? 'Travailleur isolé sans réponse' : 'SOS', a.acked_by ?? '', a.acked_at ? when(a.acked_at) : 'En cours',
+              ...report.alarms.map(a => [when(a.raised_at), named(a.label, a.holder), a.reason === 'lone_worker' ? 'Travailleur isolé sans réponse' : 'SOS', a.acked_by ?? '', a.acked_at ? when(a.acked_at) : 'En cours',
                 a.acked_at ? (Date.parse(a.acked_at) - Date.parse(a.raised_at)) / 60_000 : '']),
             ])}>CSV des SOS</button>
             <button onClick={() => downloadCsv(`alertes-${slug}.csv`, [
@@ -113,7 +114,7 @@ export function Reports({ brand, group }: Props) {
                 <thead><tr><th>Déclenché le</th><th>Radio</th><th>Cause</th><th>Pris en charge par</th><th>Délai</th></tr></thead>
                 <tbody>
                   {report.alarms.map(a => (
-                    <tr key={a.id}><td>{when(a.raised_at)}</td><td>{a.label}</td><td>{a.reason === 'lone_worker' ? 'Travailleur isolé sans réponse' : 'SOS'}</td>
+                    <tr key={a.id}><td>{when(a.raised_at)}</td><td>{named(a.label, a.holder)}</td><td>{a.reason === 'lone_worker' ? 'Travailleur isolé sans réponse' : 'SOS'}</td>
                       <td>{a.acked_by ?? 'En cours'}</td><td>{delay(a.raised_at, a.acked_at)}</td></tr>
                   ))}
                 </tbody>

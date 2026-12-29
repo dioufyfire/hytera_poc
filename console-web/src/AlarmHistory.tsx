@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type Alarm, type Group, type HistoryFilter } from './api'
+import { Named } from './Holder'
 import { useAction } from './ui'
 
 const when = (date: string) => new Date(date).toLocaleString('fr', { dateStyle: 'short', timeStyle: 'medium' })
@@ -38,7 +39,7 @@ export function AlarmHistory({ filter, groups, revision }: Props) {
           {shown.map(a => (
             <tr key={a.id}>
               <td>{when(a.raised_at)}</td>
-              <td><b>{a.label}</b></td>
+              <td><Named label={a.label} holder={a.holder} /></td>
               <td>{a.group === 0 ? 'Aucun' : groups.find(g => g.id === a.group)?.name ?? 'Groupe supprimé'}</td>
               <td>{a.acked_at ? `${a.acked_by}, le ${when(a.acked_at)}` : <span className="warning">En cours</span>}</td>
             </tr>

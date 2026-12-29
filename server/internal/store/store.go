@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -63,6 +64,10 @@ type Device struct {
 	LoneWorker int  `json:"lone_worker,omitempty"` // travailleur isolé : minutes entre deux appuis demandés, 0 : non
 
 	Usage string `json:"usage,omitempty"` // icône sur la carte de la console, vide : agent à pied
+
+	// Affectation, voir staff.go : un employé, un emplacement fixe, ou aucun des deux.
+	Employee int    `json:"employee,omitempty"`
+	Place    *Place `json:"place,omitempty"` // jamais modifié sur place
 }
 
 // usages sont les icônes connues de la console, voir Usage.tsx. L'agent à pied est gardé vide.
@@ -91,6 +96,9 @@ type data struct {
 	Zones     []Zone     `json:"zones,omitempty"`
 	POIs      []POI      `json:"pois,omitempty"`   // points d'intérêt
 	Nearby    *Nearby    `json:"nearby,omitempty"` // localisation sans GPS ; nil : par défaut
+
+	Employees []Employee `json:"employees,omitempty"`
+	Holders   []Holder   `json:"holders,omitempty"` // qui avait quelle radio, dans l'ordre
 }
 
 // Store peut être utilisé par plusieurs goroutines.
@@ -177,6 +185,7 @@ func (s *Store) update(change func(*data) error) error {
 	next := data{
 		slices.Clone(s.data.Groups), slices.Clone(s.data.Devices), slices.Clone(s.data.Admins), slices.Clone(s.data.Alarms),
 		s.data.Console, s.data.Recording, s.data.Brand, s.data.Logo, s.data.Rules, slices.Clone(s.data.Zones), slices.Clone(s.data.POIs), s.data.Nearby,
+		slices.Clone(s.data.Employees), slices.Clone(s.data.Holders),
 	}
 	if err := change(&next); err != nil {
 		return err
@@ -236,6 +245,7 @@ func (s *Store) AddDevice(d Device) (token string, err error) {
 	}
 	token = rand.Text()
 	d.TokenHash = hash(token)
+	d.Employee, d.Place = 0, nil // voir Assign
 	return token, s.update(func(next *data) error {
 		if next.device(d.ID) >= 0 {
 			return ErrExists
@@ -245,7 +255,7 @@ func (s *Store) AddDevice(d Device) (token string, err error) {
 	})
 }
 
-// SetDevice change les réglages d'une radio, sans toucher à son jeton.
+// SetDevice change les réglages d'une radio, sans toucher à son jeton ni à son affectation.
 func (s *Store) SetDevice(d Device) error {
 	if err := d.clean(); err != nil {
 		return err
@@ -255,7 +265,8 @@ func (s *Store) SetDevice(d Device) error {
 		if i < 0 {
 			return ErrNotFound
 		}
-		d.TokenHash = next.Devices[i].TokenHash
+		old := next.Devices[i]
+		d.TokenHash, d.Employee, d.Place = old.TokenHash, old.Employee, old.Place
 		next.Devices[i] = d
 		return nil
 	})
@@ -280,6 +291,7 @@ func (s *Store) RemoveDevice(id string) error {
 		if i < 0 {
 			return ErrNotFound
 		}
+		next.assign(i, 0, nil, time.Now())
 		next.Devices = slices.Delete(next.Devices, i, i+1)
 		return nil
 	})
@@ -317,9 +329,11 @@ func (s *Store) Settings(id string) (out Settings, ok bool) {
 	return out, true
 }
 
-// Equal dit si la radio peut garder ses réglages. L'usage ne sert qu'à la console : le changer ne la reconnecte pas.
+// Equal dit si la radio peut garder ses réglages. L'usage et l'affectation ne servent qu'à la console : les changer ne la reconnecte pas.
 func (s Settings) Equal(o Settings) bool {
 	s.Device.Usage, o.Device.Usage = "", ""
+	s.Device.Employee, o.Device.Employee = 0, 0
+	s.Device.Place, o.Device.Place = nil, nil
 	return reflect.DeepEqual(s, o)
 }
 

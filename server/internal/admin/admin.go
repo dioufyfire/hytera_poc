@@ -93,6 +93,10 @@ func (a *API) Handler() http.Handler {
 		"PUT /api/devices/{id}":           a.setDevice,
 		"DELETE /api/devices/{id}":        a.removeDevice,
 		"POST /api/devices/{id}/token":    a.renewToken,
+		"PUT /api/devices/{id}/holder":    a.assignDevice,
+		"POST /api/employees":             a.addEmployee,
+		"PUT /api/employees/{id}":         a.setEmployee,
+		"DELETE /api/employees/{id}":      a.removeEmployee,
 		"POST /api/groups":                a.addGroup,
 		"PUT /api/groups/{id}":            a.renameGroup,
 		"DELETE /api/groups/{id}":         a.removeGroup,
@@ -193,6 +197,9 @@ type deviceState struct {
 	Usage      string             `json:"usage"`
 	Position   *position.Position `json:"position,omitempty"` // dernière connue
 	Battery    *battery.State     `json:"battery,omitempty"`  // dernier niveau annoncé
+
+	Employee int          `json:"employee,omitempty"` // affectée à cet employé
+	Place    *store.Place `json:"place,omitempty"`    // ou à cet emplacement fixe
 }
 
 type state struct {
@@ -211,6 +218,8 @@ type state struct {
 	Rules   store.Rules   `json:"rules"`
 	Zones   []store.Zone  `json:"zones"`
 	POIs    []store.POI   `json:"pois"`
+
+	Employees []store.Employee `json:"employees"`
 	// Change avec chaque message : la console relit alors GET /api/messages.
 	Messages  int             `json:"messages"`
 	History   int64           `json:"history"` // de même avec GET /api/history
@@ -230,6 +239,9 @@ func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 	if out.Zones == nil {
 		out.Zones = []store.Zone{}
 	}
+	if out.Employees = a.store.Employees(); out.Employees == nil {
+		out.Employees = []store.Employee{}
+	}
 	if out.POIs == nil {
 		out.POIs = []store.POI{}
 	}
@@ -242,6 +254,7 @@ func (a *API) state(w http.ResponseWriter, _ *http.Request, user string) error {
 			ID: d.ID, Label: d.Label, Priority: d.Priority, Groups: d.Groups, Disabled: d.Disabled,
 			Online: ok, Group: s.Group, Talking: s.Talking, NoLocation: d.NoLocation, LoneWorker: d.LoneWorker, Usage: d.Usage, Battery: a.power.Get(d.ID),
 			OffDuty: a.duty.Off(d.ID), Locating: a.duty.Locating(d),
+			Employee: d.Employee, Place: d.Place,
 		}
 		if v.Locating {
 			v.Position = a.where.Get(d.ID)

@@ -1,3 +1,4 @@
+import { nameOf } from './Holder'
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import type { Device, POI, Position, Zone } from './api'
@@ -74,7 +75,7 @@ const LISTED = 12 // radios nommées dans la bulle d'un groupe
 const kindOf = (d: Placed, sos: Set<string>) =>
   sos.has(d.id) ? 'sos' : d.online && Date.now() - Date.parse(lastAt(d.position)) < STALE_MS ? 'fresh' : 'stale'
 
-const describe = (d: Placed) => `${d.label}, ${ago(lastAt(d.position))}${origin(d.position)}`
+const describe = (d: Placed) => `${nameOf(d)}, ${ago(lastAt(d.position))}${origin(d.position)}`
 
 /** Rond qui prend la couleur de l'état, avec l'usage de la radio ou le nombre de radios. */
 const pinIcon = (kind: string, inside: string, group: boolean, slot: number) => {
@@ -216,7 +217,7 @@ export function Map({ googleKey: mapKey, google, devices, zones, pois, onPick, s
         marker.bindTooltip(label, { permanent: kind === 'sos', direction: below ? 'bottom' : 'top', offset: [SLOT * slot, below ? away : -away], className: open ? 'folded' : kind })
         if (wasOpen) marker.openTooltip()
       } else marker.setTooltipContent(label)
-      marker.getElement()?.setAttribute('aria-label', group ? `${members.length} radios : ${members.map(d => d.label).join(', ')}` : describe(d))
+      marker.getElement()?.setAttribute('aria-label', group ? `${members.length} radios : ${members.map(nameOf).join(', ')}` : describe(d))
     }
     if (draft && draft.length > 0) {
       L.polygon(draft, { className: 'area draft', interactive: false }).addTo(layer.current!)
@@ -255,7 +256,7 @@ export function Map({ googleKey: mapKey, google, devices, zones, pois, onPick, s
 
   const secret = ground === 'osm' ? devices.filter(d => d.position && !shown(d.position, ground)) : []
   const older = secret.filter(d => d.position!.backup), absent = secret.filter(d => !d.position!.backup)
-  const names = (list: Device[]) => list.map(d => d.label).join(', ')
+  const names = (list: Device[]) => list.map(nameOf).join(', ')
   const missing = devices.filter(d => !d.position).length
   return (
     <>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, type Device, type Group, type Message } from './api'
+import { named, nameOf } from './Holder'
 import { useAction } from './ui'
 
 const MAX_TEXT = 200 // comme le serveur
@@ -26,7 +27,7 @@ export function Messages({ messages, groups, devices, group, to, onTo, onTexts }
   const list = useRef<HTMLOListElement>(null)
 
   const chosen = to ? 'd:' + to : target || 'g:' + (group?.id ?? groups[0]?.id ?? '')
-  const names = useMemo(() => new Map(devices.map(d => [d.id, d.label])), [devices])
+  const names = useMemo(() => new Map(devices.map(d => [d.id, nameOf(d)])), [devices])
   const name = (id: string) => names.get(id) ?? id
   // Un message privé apparaît dans le groupe des radios concernées.
   const members = useMemo(() => new Set(devices.filter(d => group && d.groups.includes(group.id)).map(d => d.id)), [devices, group])
@@ -52,14 +53,14 @@ export function Messages({ messages, groups, devices, group, to, onTo, onTexts }
           {shown.map(m => (
             <li key={m.id} className={m.from ? undefined : 'ours'}>
               <small>
-                <b>{m.label}</b>{m.by && ` (${m.by})`}
+                <b>{named(m.label, m.from_holder)}</b>{m.by && ` (${m.by})`}
                 {' à '}{m.group ? (groups.find(g => g.id === m.group)?.name ?? 'un groupe supprimé') : m.to ? name(m.to) : 'la console'}
                 , le {when(m.at)}
               </small>
               <p>{m.text}</p>
               <Progress message={m} name={name} />
               {m.from && names.has(m.from) && (
-                <button onClick={() => onTo(m.from!)} aria-label={`Répondre à ${m.label}`}>Répondre</button>
+                <button onClick={() => onTo(m.from!)} aria-label={`Répondre à ${named(m.label, m.from_holder)}`}>Répondre</button>
               )}
             </li>
           ))}
@@ -76,7 +77,7 @@ export function Messages({ messages, groups, devices, group, to, onTo, onTexts }
               {groups.map(g => <option key={g.id} value={'g:' + g.id}>{g.name}</option>)}
             </optgroup>
             <optgroup label="Radios">
-              {devices.map(d => <option key={d.id} value={'d:' + d.id}>{d.label}{d.online ? '' : ' (hors ligne)'}</option>)}
+              {devices.map(d => <option key={d.id} value={'d:' + d.id}>{nameOf(d)}{d.online ? '' : ' (hors ligne)'}</option>)}
             </optgroup>
           </select>
         </label>
