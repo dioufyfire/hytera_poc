@@ -80,7 +80,7 @@ func (a *API) showReport(w http.ResponseWriter, r *http.Request, user string) er
 			continue
 		}
 		d.SOS++
-		s := alarmState{ID: v.ID, Device: v.Device, Label: v.Label, Group: v.Group, Reason: v.Reason, RaisedAt: v.RaisedAt, AckedBy: v.AckedBy}
+		s := alarmState{ID: v.ID, Device: v.Device, Label: v.Label, Holder: a.store.HolderAt(v.Device, v.RaisedAt), Group: v.Group, Reason: v.Reason, RaisedAt: v.RaisedAt, AckedBy: v.AckedBy}
 		if !v.Active() {
 			s.AckedAt = &v.AckedAt
 		}

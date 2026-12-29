@@ -44,13 +44,26 @@ export type Device = DeviceSettings & {
   locating: boolean
   position?: Position
   battery?: Battery
+  /** Affectation : un employé, un emplacement fixe, ou aucun des deux. */
+  employee?: number
+  place?: Place
+  /** Nom de cet employé ou de ce lieu, ajouté par la console, voir Holder.tsx. */
+  holder?: string
 }
+
+/** Personne qui utilise une radio. Seul le nom est toujours rempli. */
+export type Employee = { id: number; name: string; role: string; phone: string; number: string }
+
+/** Emplacement fixe d'une radio. poi : point d'intérêt de la carte. */
+export type Place = { name: string; client: string; contact: string; poi?: number }
 
 /** Alerte SOS, en cours tant que acked_at est absent. */
 export type Alarm = {
   id: number
   device: string
   label: string
+  /** Employé ou lieu à qui la radio était affectée. */
+  holder?: string
   /** Groupe prévenu, 0 si aucun. */
   group: number
   /** lone_worker : le travailleur isolé n'a pas répondu. */
@@ -88,6 +101,8 @@ export type Message = {
   from?: string
   by?: string
   label: string
+  /** Employé ou lieu à qui la radio était affectée. */
+  from_holder?: string
   group?: number
   to?: string
   text: string
@@ -105,6 +120,9 @@ export type Entry = {
   from: Party
   group?: number
   to?: Party
+  /** Employés ou lieux à qui les radios étaient affectées à ce moment-là. */
+  from_holder?: string
+  to_holder?: string
   ms: number
   audio?: boolean
   call?: boolean
@@ -141,7 +159,7 @@ export type LogLine = { id: number; at: string; level: string; text: string; fie
 export type User = { user: string; operator: boolean; /** Double authentification active. */ second_factor?: boolean }
 export type AuditEntry = { at: string; user: string; action: string; target?: string; addr?: string }
 
-export type State = User & { /** Double authentification jamais proposée à ce compte. */ ask_second_factor: boolean; /** Codes de secours restants. */ recovery_left: number; console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; zones: Zone[]; pois: POI[]; messages: number; history: number; recording: Recording; /** Clé de la carte Google, si la localisation sans GPS est activée. */ google_map?: string }
+export type State = User & { /** Double authentification jamais proposée à ce compte. */ ask_second_factor: boolean; /** Codes de secours restants. */ recovery_left: number; console: Console; groups: Group[]; devices: Device[]; /** En cours seulement. */ alarms: Alarm[]; alerts: AutoAlert[]; rules: Rules; zones: Zone[]; pois: POI[]; employees: Employee[]; messages: number; history: number; recording: Recording; /** Clé de la carte Google, si la localisation sans GPS est activée. */ google_map?: string }
 
 /** Localisation sans GPS. Les clés ne reviennent jamais du serveur ; vides à l'envoi, elles ne changent pas. */
 export type Nearby = { enabled: boolean; monthly: number; reserve: number }
@@ -207,6 +225,11 @@ export const api = {
   setDevice: (device: DeviceSettings) => call('PUT', at(device.id), device),
   removeDevice: (id: string) => call('DELETE', at(id)),
   renewToken: (id: string) => call<{ token: string }>('POST', at(id) + '/token'),
+
+  assign: (id: string, to: { employee?: number; place?: Place }) => call('PUT', at(id) + '/holder', to),
+  addEmployee: (e: Omit<Employee, 'id'>) => call<Employee>('POST', '/employees', e),
+  setEmployee: (e: Employee) => call('PUT', `/employees/${e.id}`, e),
+  removeEmployee: (id: number) => call('DELETE', `/employees/${id}`),
 
   addGroup: (name: string) => call<Group>('POST', '/groups', { name }),
   renameGroup: (id: number, name: string) => call('PUT', `/groups/${id}`, { name }),

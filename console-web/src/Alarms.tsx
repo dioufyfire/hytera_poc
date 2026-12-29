@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type Alarm, type Device, type Group } from './api'
+import { named } from './Holder'
 import { ago, lastAt, origin } from './Map'
 import { setSiren, soundReady, unlockSound } from './siren'
 import { useAction } from './ui'
@@ -64,7 +65,7 @@ function ActiveAlarm({ alarm, group, device, refresh, onLocate, listening, onLis
   return (
     <div className="alarm" role="alert">
       <div>
-        <strong>{alarm.reason === 'lone_worker' ? `Travailleur isolé sans réponse : ${alarm.label}` : `SOS de ${alarm.label}`}</strong>
+        <strong>{alarm.reason === 'lone_worker' ? `Travailleur isolé sans réponse : ${named(alarm.label, alarm.holder)}` : `SOS de ${named(alarm.label, alarm.holder)}`}</strong>
         <span>{group ? `Groupe ${group}, d` : 'D'}éclenché le {when(alarm.raised_at)}</span>
         <span>{device?.position ? `Position relevée ${ago(lastAt(device.position))}, à ${Math.round(device.position.accuracy)} m près${origin(device.position)}` : 'Position inconnue'}</span>
         {error && <span>{error}</span>}

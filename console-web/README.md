@@ -28,6 +28,9 @@ Le serveur sert ensuite le résultat avec `ptt-server serve -console ../console-
 - `src/api.ts` : appels au serveur et types
 - `src/App.tsx` : connexion et mise à jour de l'état
 - `src/Console.tsx` : écran principal
+- `src/Tabs.tsx` : onglets et leurs pages ; une nouvelle page se range dans un des cinq onglets
+- `src/DeviceList.tsx` : liste des radios, en cartes ou en tuiles sur un téléphone
+- `src/Holder.tsx`, `src/Staff.tsx` : affectation des radios et employés
 - `src/Alarms.tsx`, `src/siren.ts` : alertes SOS et sirène
 - `src/ServerStatus.tsx` : indicateur « Serveur en ligne »
 - `src/Batteries.tsx` : niveau des batteries et alerte à 20 % et moins

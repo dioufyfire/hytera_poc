@@ -43,6 +43,10 @@ Toutes les demandes et réponses sont en JSON. Une erreur répond `{"error":"tex
 | `PUT /api/devices/{id}` | les mêmes champs, `id` ignoré | remplace les réglages d'une radio (admin) |
 | `POST /api/devices/{id}/token` | | renvoie un nouveau `token`, l'ancien est refusé (admin) |
 | `DELETE /api/devices/{id}` | | supprime la radio (admin) |
+| `PUT /api/devices/{id}/holder` | `employee`, ou `place` : `name`, `client`, `contact`, `poi` | affecte la radio à un employé ou à un emplacement fixe ; corps `{}` : à personne (admin), voir « Employés et affectation » |
+| `POST /api/employees` | `name`, `role`, `phone`, `number` | ajoute un employé et le renvoie avec son `id` (admin) ; seul `name` est obligatoire, `number` (matricule) est unique |
+| `PUT /api/employees/{id}` | les mêmes champs | modifie un employé (admin) |
+| `DELETE /api/employees/{id}` | | supprime un employé et libère sa radio (admin) |
 | `POST /api/groups` | `name` | ajoute un groupe (admin) |
 | `PUT /api/groups/{id}` | `name` | renomme un groupe (admin) |
 | `DELETE /api/groups/{id}` | | supprime le groupe et le retire des radios (admin) |
@@ -80,6 +84,12 @@ Facultative, par compte, pour les administrateurs comme pour les opérateurs. Da
 Dans `state`, une radio dont la position est connue porte `position` : `lat`, `lon`, `accuracy` en mètres et `at`. Une position qui ne vient pas du GPS porte `source` : `wifi` (Wi-Fi situés par nos radios) ou `google`. `seen` est la dernière heure où la radio captait toujours la même chose, donc n'avait pas bougé. Une position `google` porte aussi `backup`, la dernière position d'une autre source : c'est elle que montre la console quand la carte Google n'est pas affichée. `no_location` coupe le suivi de la radio et efface sa dernière position ; son trajet déjà enregistré reste jusqu'à la fin de la durée de conservation. `battery` donne de même `level` en pourcentage, `charging` et `at` ; ce niveau est oublié au redémarrage du serveur et revient quand la radio se reconnecte.
 
 La console redemande `state` toutes les 2 secondes, et tout de suite après un message de `events`. Un changement s'applique tout de suite : les radios concernées sont coupées et se reconnectent avec leurs nouveaux réglages.
+
+## Employés et affectation
+
+`state.employees` donne les employés, visibles aussi par les opérateurs. Une radio de `state` porte `employee` (un `id`) ou `place`, ou aucun des deux. Un employé n'a qu'une radio : lui en donner une autre libère la première. Une affectation ne coupe pas la radio, et ne change ni le nom affiché sur les radios ni ses réglages : `PUT /api/devices/{id}` la garde.
+
+Le serveur note qui a eu chaque radio et quand, dans `ptt.json`, pendant un an après la fin de l'affectation. L'historique (`from_holder`, `to_holder`), les messages (`from_holder`) et les SOS (`holder`) donnent ainsi l'employé ou le lieu du moment, pas celui d'aujourd'hui. Changer le nom d'un employé corrige ces lignes ; le supprimer les laisse.
 
 ## Alertes automatiques
 

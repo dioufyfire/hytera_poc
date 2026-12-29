@@ -14,6 +14,13 @@ import (
 
 const historyPage = 50
 
+// historyEntry ajoute l'employé ou le lieu à qui chaque radio était affectée à ce moment-là.
+type historyEntry struct {
+	history.Entry
+	FromHolder string `json:"from_holder,omitempty"`
+	ToHolder   string `json:"to_holder,omitempty"`
+}
+
 func (a *API) listHistory(w http.ResponseWriter, r *http.Request, _ string) error {
 	q := r.URL.Query()
 	f := history.Filter{Device: q.Get("device"), Limit: historyPage}
@@ -34,7 +41,15 @@ func (a *API) listHistory(w http.ResponseWriter, r *http.Request, _ string) erro
 	if err != nil {
 		return err
 	}
-	reply(w, http.StatusOK, list)
+	out := make([]historyEntry, len(list))
+	for i, e := range list {
+		at := time.UnixMilli(e.ID)
+		out[i] = historyEntry{Entry: e, FromHolder: a.store.HolderAt(e.From.Device, at)}
+		if e.To != nil {
+			out[i].ToHolder = a.store.HolderAt(e.To.Device, at)
+		}
+	}
+	reply(w, http.StatusOK, out)
 	return nil
 }
 

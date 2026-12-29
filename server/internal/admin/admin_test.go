@@ -794,3 +794,43 @@ func TestUsageSansReconnexion(t *testing.T) {
 		t.Errorf("usage : %+v, coupée : %q", got.Devices[0], p.closed)
 	}
 }
+
+func TestEmployesEtAffectation(t *testing.T) {
+	b := newBench(t)
+	b.login(password, 204)
+	b.call("POST", "/api/devices", `{"id":"A","label":"Radio 1","groups":[1]}`, 201, nil)
+	p := b.connect("A")
+	var awa store.Employee
+	b.call("POST", "/api/employees", `{"name":"Awa","role":"Agent","phone":"77"}`, 201, &awa)
+	b.call("PUT", "/api/devices/A/holder", fmt.Sprintf(`{"employee":%d}`, awa.ID), 204, nil)
+	if _, _, err := b.store.RaiseAlarm(store.Alarm{Key: "k", Device: "A", Label: "Radio 1", RaisedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	b.call("PUT", "/api/devices/A/holder", `{"place":{"name":"Entrepôt","client":"Alpha"}}`, 204, nil)
+	var got state
+	b.call("GET", "/api/state", "", 200, &got)
+	if p.closed != "" {
+		t.Error("une affectation ne doit pas couper la radio")
+	}
+	if d := got.Devices[0]; d.Employee != 0 || d.Place == nil || d.Place.Name != "Entrepôt" || len(got.Employees) != 1 {
+		t.Errorf("affectation : %+v", d)
+	}
+	if got.Alarms[0].Holder != "Awa" {
+		t.Errorf("le SOS garde le porteur du moment : %+v", got.Alarms[0])
+	}
+	b.call("PUT", fmt.Sprintf("/api/employees/%d", awa.ID), `{"name":"Awa Ndiaye"}`, 204, nil)
+	b.call("DELETE", fmt.Sprintf("/api/employees/%d", awa.ID), "", 204, nil)
+	b.call("DELETE", fmt.Sprintf("/api/employees/%d", awa.ID), "", 404, nil)
+	b.call("PUT", "/api/devices/A/holder", `{}`, 204, nil)
+
+	var op tokenlessUser
+	b.call("POST", "/api/users", `{"user":"op","operator":true}`, 201, &op)
+	w := b.call("POST", "/api/login", `{"user":"op","password":"`+op.Password+`"}`, 204, nil)
+	b.cookie = w.Result().Cookies()[0]
+	b.call("POST", "/api/employees", `{"name":"X"}`, 403, nil)
+	b.call("PUT", "/api/devices/A/holder", `{}`, 403, nil)
+}
+
+type tokenlessUser struct {
+	Password string `json:"password"`
+}
