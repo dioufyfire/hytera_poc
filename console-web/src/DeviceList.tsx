@@ -72,21 +72,18 @@ type One = Omit<Props, 'devices'> & { device: Device }
 const groupNames = (d: Device, groups: Group[]) => groups.filter(g => d.groups.includes(g.id)).map(g => g.name).join(', ') || 'Aucun groupe'
 
 function Card({ device: d, employees, groups, low, busy, ...on }: One) {
-  const allowed = groupNames(d, groups)
   return (
     <article className={['card', !d.holder && 'nobody', d.disabled && 'disabled'].filter(Boolean).join(' ')}>
       <div className="who">
-        <Avatar name={d.holder} place={!!d.place} />
+        <Holder device={d} onAssign={on.onAssign} />
         <span><b>{d.holder ?? 'Non affectée'}</b><small>{d.holder ? holderDetail(d, employees) : "En attente d'affectation"}</small></span>
         <Status device={d} groups={groups} />
       </div>
       <div className="radio">
-        <span><b>{d.label}</b> <small>{d.id}</small></span>
+        <span><b>{d.label}</b> <small title={`Groupes autorisés. Priorité ${d.priority}.`}>{groupNames(d, groups)}</small></span>
         <BatteryLevel device={d} low={low} />
       </div>
       <div className="foot">
-        <span className="allowed" title={`Groupes autorisés : ${allowed}. Priorité ${d.priority}.`}>{allowed}</span>
-        {!d.holder && on.onAssign && <button className="primary" onClick={() => on.onAssign!(d)}>Affecter</button>}
         <IconButton icon="call" label={d.online ? `Appeler ${d.label}` : `${d.label} est hors ligne`} disabled={!d.online || busy} onClick={() => on.onCall(d)} />
         <IconButton icon="write" label={`Écrire à ${d.label}`} onClick={() => on.onWrite(d)} />
         {d.position && <IconButton icon="locate" label={`Voir ${d.label} sur la carte`} onClick={() => on.onLocate(d)} />}
@@ -99,6 +96,16 @@ function Card({ device: d, employees, groups, low, busy, ...on }: One) {
         )}
       </div>
     </article>
+  )
+}
+
+/** Image de l'employé ou du lieu. Sans affectation, c'est un bouton (+) pour ceux qui peuvent affecter. */
+function Holder({ device: d, onAssign }: { device: Device; onAssign?: (d: Device) => void }) {
+  if (d.holder || !onAssign) return <Avatar name={d.holder} place={!!d.place} />
+  return (
+    <button type="button" className="avatar nobody" aria-label={`Affecter ${d.label}`} data-tip="Affecter" onClick={() => onAssign(d)}>
+      <Icon name="add" />
+    </button>
   )
 }
 
@@ -143,12 +150,12 @@ function Sheet({ device: d, employees, groups, low, busy, onClose, ...on }: One 
       onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="sheet-body">
         <div className="who">
-          <Avatar name={d.holder} place={!!d.place} />
+          <Holder device={d} onAssign={act(on.onAssign)} />
           <span><b>{d.holder ?? 'Non affectée'}</b><small>{d.holder ? holderDetail(d, employees) : "En attente d'affectation"}</small></span>
           <Status device={d} groups={groups} />
         </div>
         <dl>
-          <dt>Radio</dt><dd>{d.label}<small>{d.id}</small></dd>
+          <dt>Radio</dt><dd>{d.label}</dd>
           <dt>Batterie</dt><dd><BatteryLevel device={d} low={low} /></dd>
           <dt>Groupes</dt><dd>{groupNames(d, groups)}</dd>
           {phone && <><dt>{d.place ? 'Contact' : 'Téléphone'}</dt><dd>{phone}</dd></>}
