@@ -145,7 +145,9 @@ class WatchService : Service() {
 
     @SuppressLint("FullScreenIntentPolicy")
     private fun sos(nm: NotificationManager, id: Int, alarm: JSONObject) {
-        val who = alarm.optString("label").ifEmpty { alarm.optString("device") }
+        val radio = alarm.optString("label").ifEmpty { alarm.optString("device") }
+        val holder = alarm.optString("holder") // employé ou lieu à qui la radio est affectée
+        val who = if (holder.isEmpty()) radio else "$holder ($radio)"
         val why = if (alarm.optString("reason") == "lone_worker") "Travailleur isolé sans réponse" else "Appel de détresse"
         val n = Notification.Builder(this, SOS)
             .setSmallIcon(R.drawable.ic_notification)

@@ -4,7 +4,7 @@ import { ago } from './Map'
 /** Niveau d'une radio dans la liste. Hors ligne, c'est le dernier connu. low : seuil des alertes, 0 : aucun. */
 export function BatteryLevel({ device, low }: { device: Device; low: number }) {
   const b = device.battery
-  if (!b) return <span className="note">Inconnue</span>
+  if (!b) return <span className="note">Batterie ?</span>
   return (
     <span className={b.level <= low && !b.charging ? 'battery low' : 'battery'}>
       <meter min={0} max={100} value={b.level} aria-hidden="true" /> {b.level} %
