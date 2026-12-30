@@ -40,11 +40,11 @@ export function DeviceDialog({ device, groups, defaultGroup, refresh, onClose, o
           <small>Celui affiché par la commande « adb devices ».</small>
         </label>
       )}
-      {device && <label>Numéro de série<input value={device.id} readOnly /></label>}
       <label>
         Nom affiché
         <input value={form.label} onChange={e => set({ label: e.target.value })} required maxLength={40} autoComplete="off" />
       </label>
+      {device && <label>Numéro de série<input value={device.id} readOnly /></label>}
       <fieldset>
         <legend>Icône sur la carte</legend>
         <div className="usages">
